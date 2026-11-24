@@ -5,6 +5,7 @@ URL configuration for finance app.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
+from .kuickpay.platform import KuickpayPlatformStatusView
 from .views import (
     AccountViewSet, TransferViewSet,
     FeeStructureViewSet, FeePaymentViewSet,
@@ -36,6 +37,7 @@ router.register(r'gateway-config', PaymentGatewayConfigViewSet, basename='gatewa
 router.register(r'online-payments', OnlinePaymentViewSet, basename='online-payment')
 
 urlpatterns = [
+    path('kuickpay-status/', KuickpayPlatformStatusView.as_view(), name='kuickpay-platform-status'),
     path('reports/', FinanceReportsView.as_view(), name='finance-reports'),
     path('ai-chat/', FinanceAIChatView.as_view(), name='finance-ai-chat'),
     path('fee-predictor/', FeePredictorView.as_view(), name='fee-predictor'),
