@@ -369,6 +369,8 @@ export const classesApi = {
 
 // Finance API
 export const financeApi = {
+  // Platform admin (super admin only), read-only
+  getKuickpayStatus: () => api.get('/api/finance/kuickpay-status/'),
   // Fee Structures
   getFeeStructures: (params) => api.get('/api/finance/fee-structures/', { params }),
   createFeeStructure: (data) => api.post('/api/finance/fee-structures/', data),

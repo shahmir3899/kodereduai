@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import KuickpayTab from './admin/KuickpayTab'
 import { TONE } from '../components/ui/statusTones'
 import PageHeader from '../components/ui/PageHeader'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -591,6 +592,7 @@ export default function SuperAdminDashboard() {
     { key: 'organizations', label: 'Organizations' },
     { key: 'memberships', label: 'Memberships' },
     { key: 'activity', label: 'Activity' },
+    { key: 'kuickpay', label: 'Kuickpay' },
   ]
 
   return (
@@ -1353,6 +1355,8 @@ export default function SuperAdminDashboard() {
           )}
         </div>
       )}
+
+      {activeTab === 'kuickpay' && <KuickpayTab />}
 
       {/* ════════════════════ Activity Tab ════════════════════ */}
       {activeTab === 'activity' && (
