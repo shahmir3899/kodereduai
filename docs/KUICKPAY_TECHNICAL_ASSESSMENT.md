@@ -334,6 +334,9 @@ Bills store their own biller, so a switch never invalidates existing numbers. Wh
 
 To allow the same-cycle replacement, `uniq_kuickpay_bill_student_cycle` excludes `SUPERSEDED` bills (migration `finance/0035`); the one-open-bill constraint is unchanged. Activation (5.3 step 2) picks the cycle's open bill when a superseded one also exists. Code: `finance/kuickpay/switch.py`.
 
+### 5.3b Go-live from the platform admin — added 2026-11-29
+Billers and school mappings can be switched on/off from Platform Administration → Kuickpay (super admin only, `set-enabled` actions, audited), not only Django admin. Switching on runs `finance/kuickpay/go_live.py`: a biller needs a length that can issue numbers; a PROD biller also needs `EDU_KUICKPAY_ENABLED`, username/password, amount unit and HTTPS required on the server; a mapping runs `KuickpaySchoolMapping.clean()` (school's own Bank account, school contact email/phone) and records `enabled_at`. Switching off is never blocked.
+
 ### 5.4 Worked example (AD-1/AD-3, Rs. 5,000 monthly, one category)
 Jan row due 5,000 (bill Jan 5,000) → Feb row `previous_balance`5,000 + 5,000 = 10,000 (Jan bill SUPERSEDED, Feb bill 10,000) → Mar 15,000 (Feb SUPERSEDED). Ledger shows each month's row; student outstanding = latest row only (15,000) — liability neither lost nor duplicated.
 

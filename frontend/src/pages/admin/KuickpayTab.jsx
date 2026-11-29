@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { financeApi } from '../../services/api'
 import { useConfirmModal } from '../../components/ConfirmModal'
-import { BillerFormModal, MappingFormModal } from './KuickpayForms'
+import { BillerFormModal, EnableControl, MappingFormModal } from './KuickpayForms'
 import { RecordCard, CardGrid } from '../../components/cards'
 import { QueryError } from './adminShared'
 
@@ -44,6 +44,10 @@ function ResponsiveList({ cards, table }) {
   )
 }
 
+function RowActions({ children }) {
+  return <div className="flex items-center gap-3">{children}</div>
+}
+
 function EditButton({ onClick }) {
   return <button type="button" className="text-primary-600 hover:underline text-sm font-medium" onClick={onClick}>Edit</button>
 }
@@ -57,7 +61,7 @@ function CardHeader({ title, action, onAction }) {
   )
 }
 
-// Billers and mappings are editable here; go-live (is_enabled) stays in Django admin on purpose.
+// Billers and mappings are added, edited and switched on/off here; switching on runs server-side go-live checks.
 export default function KuickpayTab() {
   const { confirm, ConfirmModalRoot } = useConfirmModal()
   // undefined = closed, null = new, object = editing
@@ -74,6 +78,7 @@ export default function KuickpayTab() {
 
   const { settings, endpoints, billers, mappings, summary, recent_transactions: txns, recent_callbacks: logs } = data.data
   const schemes = data.data.check_digit_schemes ?? ['NONE']
+  const billerOff = (m) => !billers.find((b) => b.id === m.biller_id)?.is_enabled
   const mappingsEmpty = billers.length ? 'No schools mapped yet.' : 'Add a biller first, then map schools to it.'
   const stats = [
     ['Last request from Kuickpay', fmt(summary.last_request_at)],
@@ -120,7 +125,9 @@ export default function KuickpayTab() {
                     { label: 'Open bills', value: b.open_bills },
                   ]}
                   actions={[{ label: 'Edit', tone: 'info', onClick: () => setBillerForm(b) }]}
-                />
+                >
+                  <EnableControl kind="biller" item={b} confirm={confirm} schoolCount={b.schools} />
+                </RecordCard>
               ))}
             </CardGrid>
           ) : <p className="text-sm text-gray-500">No billers yet.</p>}
@@ -128,11 +135,11 @@ export default function KuickpayTab() {
             <Table
               empty="No billers yet."
               head={['Name', 'Prefix', 'Mode', 'Length', 'Schools', 'Open bills', 'Enabled', '']}
-              rows={billers.map((b) => [b.name, b.prefix, b.mode, b.consumer_number_length ?? 'not set', b.schools, b.open_bills, <Pill key={b.id} ok={b.is_enabled} />, <EditButton key={`e${b.id}`} onClick={() => setBillerForm(b)} />])}
+              rows={billers.map((b) => [b.name, b.prefix, b.mode, b.consumer_number_length ?? 'not set', b.schools, b.open_bills, <Pill key={b.id} ok={b.is_enabled} />, <RowActions key={`e${b.id}`}><EditButton onClick={() => setBillerForm(b)} /><EnableControl kind="biller" item={b} confirm={confirm} schoolCount={b.schools} /></RowActions>])}
             />
           )}
         />
-        <p className="text-xs text-gray-500 mt-3">Enable in Django admin. Going live is not done from this page.</p>
+        <p className="text-xs text-gray-500 mt-3">Enabling a Production biller first checks the server is ready (integration on, credentials and amount unit set, HTTPS required).</p>
       </div>
 
       <div className="card">
@@ -151,7 +158,9 @@ export default function KuickpayTab() {
                     { label: 'Due day', value: m.due_day },
                   ]}
                   actions={[{ label: 'Edit', tone: 'info', onClick: () => setMappingForm(m) }]}
-                />
+                >
+                  <EnableControl kind="mapping" item={m} confirm={confirm} billerOff={billerOff(m)} />
+                </RecordCard>
               ))}
             </CardGrid>
           ) : <p className="text-sm text-gray-500">{mappingsEmpty}</p>}
@@ -159,11 +168,11 @@ export default function KuickpayTab() {
             <Table
               empty={mappingsEmpty}
               head={['School', 'Biller', 'Settlement account', 'Due day', 'Enabled', '']}
-              rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, <Pill key={m.id} ok={m.is_enabled} />, <EditButton key={`e${m.id}`} onClick={() => setMappingForm(m)} />])}
+              rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, <Pill key={m.id} ok={m.is_enabled} />, <RowActions key={`e${m.id}`}><EditButton onClick={() => setMappingForm(m)} /><EnableControl kind="mapping" item={m} confirm={confirm} billerOff={billerOff(m)} /></RowActions>])}
             />
           )}
         />
-        <p className="text-xs text-gray-500 mt-3">Enable in Django admin. The school also needs a contact email and phone before it can go live.</p>
+        <p className="text-xs text-gray-500 mt-3">A school can go live once it has a contact email (up to 30 characters) and a phone starting 92 or 03. Its biller must be enabled too.</p>
       </div>
 
       <div className="card">

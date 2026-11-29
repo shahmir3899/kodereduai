@@ -32,7 +32,7 @@ function Label({ children, hint }) {
 function EnabledNote({ enabled }) {
   return (
     <p className="text-xs text-gray-500 border-t pt-3">
-      Enabled: <strong>{enabled ? 'Yes' : 'No'}</strong>. Enable in Django admin.
+      Enabled: <strong>{enabled ? 'Yes' : 'No'}</strong>. Switch it on or off with the Enable / Disable button in the list.
     </p>
   )
 }
@@ -304,5 +304,71 @@ function SwitchChoice({ loading, preview, value, onChange, errors }) {
       ))}
       <FieldError errors={errors} name="current_bills" />
     </div>
+  )
+}
+
+/**
+ * Enable / Disable for a biller or mapping. Switching on runs the server's go-live checks
+ * (finance.kuickpay.go_live); when they fail, the reasons are listed and nothing changes.
+ */
+export function EnableControl({ kind, item, confirm, billerOff = false, schoolCount = 0 }) {
+  const queryClient = useQueryClient()
+  const { showSuccess } = useToast()
+  const [problems, setProblems] = useState(null)
+  const isBiller = kind === 'biller'
+  const name = isBiller ? item.name : item.school
+  const call = isBiller ? financeApi.setKuickpayBillerEnabled : financeApi.setKuickpayMappingEnabled
+
+  const mutation = useMutation({
+    mutationFn: (enabled) => call(item.id, enabled),
+    onSuccess: (_, enabled) => {
+      queryClient.invalidateQueries({ queryKey: STATUS_KEY })
+      showSuccess(`${name} ${enabled ? 'enabled' : 'disabled'}`)
+    },
+    onError: (err) => {
+      const data = err.response?.data
+      setProblems(data?.problems || [firstError(data?.enabled) || firstError(data?.detail) || 'Could not change it. Try again.'])
+    },
+  })
+
+  const toggle = async () => {
+    const enabling = !item.is_enabled
+    let message
+    if (enabling && isBiller) {
+      message = item.mode === 'PROD'
+        ? `${name} is a PRODUCTION biller. Kuickpay and banks will be able to look up and pay real bills with prefix ${item.prefix}.`
+        : `${name} (UAT) will answer Kuickpay's test requests.`
+    } else if (enabling) {
+      message = `Parents of ${name} will be able to pay through Kuickpay.`
+        + (billerOff ? ' Its biller is still off, so bills cannot be looked up until the biller is enabled too.' : '')
+    } else {
+      message = isBiller
+        ? `Kuickpay will not be able to look up or pay any bill with prefix ${item.prefix}${schoolCount ? ` (${schoolCount} school${schoolCount > 1 ? 's' : ''})` : ''} until it is enabled again.`
+        : `Parents of ${name} will not be able to look up or pay bills through Kuickpay until it is enabled again.`
+    }
+    const ok = await confirm({
+      title: `${enabling ? 'Enable' : 'Disable'} ${name}?`,
+      message,
+      variant: enabling && !(isBiller && item.mode === 'PROD') ? 'primary' : 'warning',
+      confirmLabel: enabling ? 'Enable' : 'Disable',
+    })
+    if (ok) mutation.mutate(enabling)
+  }
+
+  return (
+    <>
+      <button type="button" onClick={toggle} disabled={mutation.isPending}
+        className={`text-sm font-medium disabled:opacity-50 ${item.is_enabled ? 'text-red-600 hover:underline' : 'text-green-700 hover:underline'}`}>
+        {mutation.isPending ? 'Saving...' : item.is_enabled ? 'Disable' : 'Enable'}
+      </button>
+      {problems && (
+        <Modal title={`Cannot enable ${name} yet`} size="md" layer="top" onClose={() => setProblems(null)}
+          footer={<button className="btn btn-primary" onClick={() => setProblems(null)}>OK</button>}>
+          <ul className="list-disc pl-5 space-y-1 text-sm text-gray-700">
+            {problems.map((p) => <li key={p}>{p}</li>)}
+          </ul>
+        </Modal>
+      )}
+    </>
   )
 }

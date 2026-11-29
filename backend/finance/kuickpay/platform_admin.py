@@ -1,11 +1,13 @@
 """Write endpoints for the platform admin's Kuickpay tab (super admin only).
 
-Billers and school mappings can be added and edited here. Go-live (is_enabled) stays in Django
-admin on purpose, and the Kuickpay username/password never pass through this API: they live in
-the environment, so these serializers have no field that could accept them.
+Billers and school mappings can be added, edited and switched on/off here. Switching on only goes
+through the set-enabled actions, which run the go-live checks (finance.kuickpay.go_live); the edit
+serializers keep is_enabled read-only. The Kuickpay username/password never pass through this API:
+they live in the environment, so no serializer has a field that could accept them.
 """
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -14,7 +16,7 @@ from rest_framework.views import APIView
 
 from core.audit import log_admin_action
 from core.permissions import IsSuperAdmin
-from finance.kuickpay import switch
+from finance.kuickpay import go_live, switch
 from finance.kuickpay.consumer_numbers import (
     CHECK_DIGIT_SCHEMES, MAX_TOTAL_LENGTH, ConsumerNumberConfigError, ConsumerNumberError, format_for_biller,
 )
@@ -155,17 +157,59 @@ class _AuditedWriteViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, vie
         return {}
 
 
-class KuickpayBillerAdminViewSet(_AuditedWriteViewSet):
+class _EnableActionMixin:
+    """POST {id}/set-enabled/ {enabled: bool}. Switching on runs go-live checks; off is never blocked."""
+
+    def go_live_problems(self, obj):
+        raise NotImplementedError
+
+    def on_enabled(self, obj, now):
+        pass
+
+    @action(detail=True, methods=['post'], url_path='set-enabled')
+    def set_enabled(self, request, pk=None):
+        obj = self.get_object()
+        enabled = request.data.get('enabled')
+        if not isinstance(enabled, bool):
+            raise serializers.ValidationError({'enabled': 'Send true or false.'})
+        if enabled == obj.is_enabled:
+            return Response(self.get_serializer(obj).data)
+        if enabled:
+            problems = self.go_live_problems(obj)
+            if problems:
+                raise serializers.ValidationError({'problems': problems})
+        obj.is_enabled = enabled
+        fields = ['is_enabled', 'updated_at']
+        if enabled:
+            fields += self.on_enabled(obj, timezone.now()) or []
+        obj.save(update_fields=fields)
+        log_admin_action(request, f"{self.audit_name}_{'enable' if enabled else 'disable'}", obj,
+                         metadata={'changes': {'is_enabled': [not enabled, enabled]}},
+                         school_id=getattr(obj, 'school_id', None))
+        return Response(self.get_serializer(obj).data)
+
+
+class KuickpayBillerAdminViewSet(_EnableActionMixin, _AuditedWriteViewSet):
     queryset = KuickpayBiller.objects.all()
     serializer_class = KuickpayBillerWriteSerializer
     audit_name = 'kuickpay_biller'
 
+    def go_live_problems(self, obj):
+        return go_live.biller_problems(obj)
 
-class KuickpayMappingAdminViewSet(_AuditedWriteViewSet):
+
+class KuickpayMappingAdminViewSet(_EnableActionMixin, _AuditedWriteViewSet):
     queryset = KuickpaySchoolMapping.objects.select_related('school', 'biller', 'settlement_account')
     serializer_class = KuickpayMappingWriteSerializer
     audit_name = 'kuickpay_mapping'
     http_method_names = ['get', 'post', 'patch']
+
+    def go_live_problems(self, obj):
+        return go_live.mapping_problems(obj)
+
+    def on_enabled(self, obj, now):
+        obj.enabled_at = now
+        return ['enabled_at']
 
     @action(detail=True, methods=['get'], url_path='switch-preview')
     def switch_preview(self, request, pk=None):
