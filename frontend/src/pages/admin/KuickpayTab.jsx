@@ -1,5 +1,10 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { financeApi } from '../../services/api'
+import { useConfirmModal } from '../../components/ConfirmModal'
+import { BillerFormModal, MappingFormModal } from './KuickpayForms'
+import { RecordCard, CardGrid } from '../../components/cards'
+import { QueryError } from './adminShared'
 
 const fmt = (v) => (v ? new Date(v).toLocaleString() : '—')
 
@@ -29,17 +34,47 @@ function Table({ head, rows, empty }) {
   )
 }
 
-// Read-only on purpose: go-live (enabling a PROD biller) stays in Django admin.
+// Setup lists: cards on phones, the table from sm up.
+function ResponsiveList({ cards, table }) {
+  return (
+    <>
+      <div className="sm:hidden">{cards}</div>
+      <div className="hidden sm:block">{table}</div>
+    </>
+  )
+}
+
+function EditButton({ onClick }) {
+  return <button type="button" className="text-primary-600 hover:underline text-sm font-medium" onClick={onClick}>Edit</button>
+}
+
+function CardHeader({ title, action, onAction }) {
+  return (
+    <div className="flex items-center justify-between gap-3 mb-3">
+      <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+      <button type="button" className="btn btn-primary text-sm" onClick={onAction}>{action}</button>
+    </div>
+  )
+}
+
+// Billers and mappings are editable here; go-live (is_enabled) stays in Django admin on purpose.
 export default function KuickpayTab() {
-  const { data, isLoading, isError } = useQuery({
+  const { confirm, ConfirmModalRoot } = useConfirmModal()
+  // undefined = closed, null = new, object = editing
+  const [billerForm, setBillerForm] = useState(undefined)
+  const [mappingForm, setMappingForm] = useState(undefined)
+  const statusQuery = useQuery({
     queryKey: ['kuickpayPlatformStatus'],
     queryFn: () => financeApi.getKuickpayStatus(),
     refetchInterval: 60 * 1000,
   })
+  const { data, isLoading, isError } = statusQuery
   if (isLoading) return <p className="text-sm text-gray-500">Loading…</p>
-  if (isError || !data?.data) return <p className="text-sm text-red-600">Could not load Kuickpay status.</p>
+  if (isError || !data?.data) return <QueryError query={statusQuery} what="Kuickpay status" />
 
   const { settings, endpoints, billers, mappings, summary, recent_transactions: txns, recent_callbacks: logs } = data.data
+  const schemes = data.data.check_digit_schemes ?? ['NONE']
+  const mappingsEmpty = billers.length ? 'No schools mapped yet.' : 'Add a biller first, then map schools to it.'
   const stats = [
     ['Last request from Kuickpay', fmt(summary.last_request_at)],
     ['Failed logins', summary.failed_logins],
@@ -69,21 +104,66 @@ export default function KuickpayTab() {
       </div>
 
       <div className="card">
-        <h2 className="text-lg font-semibold text-gray-900 mb-3">Billers</h2>
-        <Table
-          empty="No billers yet. Add one in Django admin."
-          head={['Name', 'Prefix', 'Mode', 'Length', 'Schools', 'Open bills', 'Enabled']}
-          rows={billers.map((b) => [b.name, b.prefix, b.mode, b.consumer_number_length ?? 'not set', b.schools, b.open_bills, <Pill key={b.id} ok={b.is_enabled} />])}
+        <CardHeader title="Billers" action="Add biller" onAction={() => setBillerForm(null)} />
+        <ResponsiveList
+          cards={billers.length ? (
+            <CardGrid>
+              {billers.map((b) => (
+                <RecordCard
+                  key={b.id}
+                  title={b.name}
+                  meta={`Prefix ${b.prefix} · ${b.mode}`}
+                  status={<Pill ok={b.is_enabled} yes="Enabled" no="Not enabled" />}
+                  fields={[
+                    { label: 'Length', value: b.consumer_number_length ?? 'not set' },
+                    { label: 'Schools', value: b.schools },
+                    { label: 'Open bills', value: b.open_bills },
+                  ]}
+                  actions={[{ label: 'Edit', tone: 'info', onClick: () => setBillerForm(b) }]}
+                />
+              ))}
+            </CardGrid>
+          ) : <p className="text-sm text-gray-500">No billers yet.</p>}
+          table={(
+            <Table
+              empty="No billers yet."
+              head={['Name', 'Prefix', 'Mode', 'Length', 'Schools', 'Open bills', 'Enabled', '']}
+              rows={billers.map((b) => [b.name, b.prefix, b.mode, b.consumer_number_length ?? 'not set', b.schools, b.open_bills, <Pill key={b.id} ok={b.is_enabled} />, <EditButton key={`e${b.id}`} onClick={() => setBillerForm(b)} />])}
+            />
+          )}
         />
+        <p className="text-xs text-gray-500 mt-3">Enable in Django admin. Going live is not done from this page.</p>
       </div>
 
       <div className="card">
-        <h2 className="text-lg font-semibold text-gray-900 mb-3">School mappings</h2>
-        <Table
-          empty="No schools mapped yet."
-          head={['School', 'Biller', 'Settlement account', 'Due day', 'Enabled']}
-          rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, <Pill key={m.id} ok={m.is_enabled} />])}
+        <CardHeader title="School mappings" action="Add mapping" onAction={() => setMappingForm(null)} />
+        <ResponsiveList
+          cards={mappings.length ? (
+            <CardGrid>
+              {mappings.map((m) => (
+                <RecordCard
+                  key={m.id}
+                  title={m.school}
+                  meta={m.biller}
+                  status={<Pill ok={m.is_enabled} yes="Enabled" no="Not enabled" />}
+                  fields={[
+                    { label: 'Settlement account', value: m.settlement_account },
+                    { label: 'Due day', value: m.due_day },
+                  ]}
+                  actions={[{ label: 'Edit', tone: 'info', onClick: () => setMappingForm(m) }]}
+                />
+              ))}
+            </CardGrid>
+          ) : <p className="text-sm text-gray-500">{mappingsEmpty}</p>}
+          table={(
+            <Table
+              empty={mappingsEmpty}
+              head={['School', 'Biller', 'Settlement account', 'Due day', 'Enabled', '']}
+              rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, <Pill key={m.id} ok={m.is_enabled} />, <EditButton key={`e${m.id}`} onClick={() => setMappingForm(m)} />])}
+            />
+          )}
         />
+        <p className="text-xs text-gray-500 mt-3">Enable in Django admin. The school also needs a contact email and phone before it can go live.</p>
       </div>
 
       <div className="card">
@@ -103,6 +183,26 @@ export default function KuickpayTab() {
           rows={logs.map((c) => [fmt(c.received_at), c.endpoint, <Pill key={c.id} ok={c.auth_ok} yes="OK" no="Failed" />, c.consumer_number || '—', c.result_code || '—', c.http_status ?? '—', c.latency_ms ?? '—'])}
         />
       </div>
+
+      {billerForm !== undefined && (
+        <BillerFormModal
+          key={billerForm?.id ?? 'new'}
+          biller={billerForm}
+          schemes={schemes}
+          confirm={confirm}
+          onClose={() => setBillerForm(undefined)}
+          onAddNew={() => setBillerForm(null)}
+        />
+      )}
+      {mappingForm !== undefined && (
+        <MappingFormModal
+          mapping={mappingForm}
+          billers={billers}
+          mappedSchoolIds={new Set(mappings.map((m) => m.school_id))}
+          onClose={() => setMappingForm(undefined)}
+        />
+      )}
+      <ConfirmModalRoot />
     </div>
   )
 }

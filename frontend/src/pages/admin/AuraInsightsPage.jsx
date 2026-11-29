@@ -4,6 +4,7 @@ import { Line, LineChart, ResponsiveContainer } from 'recharts'
 import LoadingState from '../../components/ui/LoadingState'
 import { useAuth } from '../../contexts/AuthContext'
 import { assistantApi } from '../../services/assistantApi'
+import { QueryError } from './adminShared'
 
 const STATUS_LABELS = { new: 'New', planned: 'Planned', built: 'Built', wont_do: "Won't do" }
 const STATUS_TONE = {
@@ -79,10 +80,11 @@ export default function AuraInsightsPage() {
   const [open, setOpen] = useState(null)
 
   const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== ''))
-  const { data, isLoading, error } = useQuery({
+  const insights = useQuery({
     queryKey: ['aura-insights', params],
     queryFn: () => assistantApi.getInsights(params).then((r) => r.data),
   })
+  const { data, isLoading, error } = insights
   const save = useMutation({
     mutationFn: ([id, body]) => assistantApi.updateInsightGroup(id, body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['aura-insights'] }),
@@ -125,6 +127,8 @@ export default function AuraInsightsPage() {
 
       {isLoading ? (
         <LoadingState label="Loading insights..." />
+      ) : error ? (
+        <QueryError query={insights} what="Aura insights" />
       ) : !data?.groups?.length ? (
         <p className="rounded border border-dashed border-gray-300 p-6 text-center text-sm text-gray-500">No gaps recorded yet.</p>
       ) : (

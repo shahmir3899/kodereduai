@@ -104,6 +104,7 @@ const [view, setView] = useViewPreference('students')
 | 4 | Ledger/nested shapes: Expenses, Transport Routes, Student/Child Fees (+ 6-month trend), Payroll (+ 6-month trend) | ✅ Done |
 | 5 | No-fallback batch: Exam Papers, Worksheets, Curriculum Coverage, Face Live Events, Student/Child Library history, Student/Child/Teacher Exam Schedule, Parent Leave Requests | ✅ Done |
 | 5b | No-fallback batch: Letter History (HR), Settings → Users | ✅ Done |
+| 5d | Platform Administration (`/admin`): Schools (bulk-select checkbox in the card's `leading` slot), Users, Organizations, Memberships with Table/Cards toggle; Overview school breakdown and Kuickpay billers/mappings are cards below `sm` | ✅ Done |
 | 5c | Remaining pages — mostly excluded by the two new exceptions below; anything left needs case-by-case review | Not started |
 
 ## Known exception: dashboard summary widgets

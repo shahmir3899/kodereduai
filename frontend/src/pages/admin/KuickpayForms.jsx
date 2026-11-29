@@ -1,0 +1,258 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Modal from '../../components/ui/Modal'
+import { useToast } from '../../components/Toast'
+import { financeApi, schoolsApi } from '../../services/api'
+
+const STATUS_KEY = ['kuickpayPlatformStatus']
+// Issued consumer numbers carry these, so the server refuses changes once a biller has bills.
+const LOCKED = ['prefix', 'mode', 'consumer_number_length', 'check_digit_scheme']
+
+const firstError = (v) => (Array.isArray(v) ? v[0] : typeof v === 'string' ? v : null)
+
+function FieldError({ errors, name }) {
+  const msg = firstError(errors?.[name])
+  return msg ? <p className="text-xs text-red-600 mt-1">{msg}</p> : null
+}
+
+function FormError({ errors }) {
+  const msg = firstError(errors?.non_field_errors) || firstError(errors?.detail)
+  return msg ? <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-lg text-sm">{msg}</div> : null
+}
+
+function Label({ children, hint }) {
+  return (
+    <label className="label">
+      {children}
+      {hint && <span className="block text-xs font-normal text-gray-500">{hint}</span>}
+    </label>
+  )
+}
+
+function EnabledNote({ enabled }) {
+  return (
+    <p className="text-xs text-gray-500 border-t pt-3">
+      Enabled: <strong>{enabled ? 'Yes' : 'No'}</strong>. Enable in Django admin.
+    </p>
+  )
+}
+
+function useSave({ create, update, id, onDone, successText }) {
+  const queryClient = useQueryClient()
+  const { showSuccess } = useToast()
+  return useMutation({
+    mutationFn: (data) => (id ? update(id, data) : create(data)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: STATUS_KEY })
+      showSuccess(successText)
+      onDone()
+    },
+  })
+}
+
+export function BillerFormModal({ biller, schemes, confirm, onClose, onAddNew }) {
+  const billed = biller?.total_bills > 0
+  const [form, setForm] = useState({
+    name: biller?.name ?? '',
+    prefix: biller?.prefix ?? '',
+    mode: biller?.mode ?? 'UAT',
+    consumer_number_length: biller?.consumer_number_length ?? '',
+    check_digit_scheme: biller?.check_digit_scheme ?? 'NONE',
+    institution_id: biller?.institution_id ?? '',
+    credentials_key: biller?.credentials_key ?? '',
+  })
+  const save = useSave({
+    create: financeApi.createKuickpayBiller,
+    update: financeApi.updateKuickpayBiller,
+    id: biller?.id,
+    onDone: onClose,
+    successText: biller ? 'Biller saved' : 'Biller added',
+  })
+  const errors = save.error?.response?.data
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+
+  const submit = async () => {
+    const data = { ...form, consumer_number_length: form.consumer_number_length === '' ? null : Number(form.consumer_number_length) }
+    if (billed) LOCKED.forEach((k) => delete data[k])
+    if (form.mode === 'PROD') {
+      const ok = await confirm({
+        title: 'Save a production biller?',
+        message: 'This biller is in PROD mode. Check the prefix and length against what Kuickpay confirmed before saving.',
+        variant: 'primary',
+        confirmLabel: 'Save',
+      })
+      if (!ok) return
+    }
+    save.mutate(data)
+  }
+
+  const lockedProps = billed ? { disabled: true, title: 'Locked: this biller already has bills' } : {}
+
+  return (
+    <Modal
+      title={biller ? 'Edit biller' : 'Add biller'}
+      onClose={onClose}
+      closeOnBackdrop={false}
+      footer={<>
+        <button className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Cancel</button>
+        <button className="btn btn-primary" onClick={submit} disabled={save.isPending || !form.name || !form.prefix}>
+          {save.isPending ? 'Saving...' : biller ? 'Save changes' : 'Add biller'}
+        </button>
+      </>}
+    >
+      <div className="space-y-4">
+        {billed && (
+          <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-sm">
+            This biller has {biller.total_bills} bills. Their consumer numbers already carry prefix {biller.prefix},
+            so prefix, mode, length and check digit scheme cannot change.{' '}
+            <button type="button" className="underline font-medium" onClick={onAddNew}>Add a new biller</button> instead.
+          </div>
+        )}
+        <div>
+          <Label>Name *</Label>
+          <input className="input" value={form.name} onChange={set('name')} maxLength={100} />
+          <FieldError errors={errors} name="name" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <Label hint="Digits only, up to 5">Prefix *</Label>
+            <input className="input" inputMode="numeric" maxLength={5} value={form.prefix}
+              onChange={(e) => setForm({ ...form, prefix: e.target.value.replace(/\D/g, '') })} {...lockedProps} />
+            <FieldError errors={errors} name="prefix" />
+          </div>
+          <div>
+            <Label hint="UAT for testing">Mode</Label>
+            <select className="input" value={form.mode} onChange={set('mode')} {...lockedProps}>
+              <option value="UAT">UAT</option>
+              <option value="PROD">Production</option>
+            </select>
+            <FieldError errors={errors} name="mode" />
+          </div>
+          <div>
+            <Label hint="Max 18. Leave empty until Kuickpay confirms it">Consumer number length</Label>
+            <input className="input" type="number" min={1} max={18} value={form.consumer_number_length}
+              onChange={set('consumer_number_length')} {...lockedProps} />
+            <FieldError errors={errors} name="consumer_number_length" />
+          </div>
+          <div>
+            <Label>Check digit scheme</Label>
+            <select className="input" value={form.check_digit_scheme} onChange={set('check_digit_scheme')} {...lockedProps}>
+              {schemes.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <FieldError errors={errors} name="check_digit_scheme" />
+          </div>
+          <div>
+            <Label>Institution ID</Label>
+            <input className="input" maxLength={32} value={form.institution_id} onChange={set('institution_id')} />
+            <FieldError errors={errors} name="institution_id" />
+          </div>
+          <div>
+            <Label hint="Name suffix of the Render env vars, not a secret">Credentials key</Label>
+            <input className="input" maxLength={50} value={form.credentials_key} onChange={set('credentials_key')} />
+            <FieldError errors={errors} name="credentials_key" />
+          </div>
+        </div>
+        <p className="text-xs text-gray-500">The Kuickpay username and password are never entered here. They stay in Render.</p>
+        <FormError errors={errors} />
+        <EnabledNote enabled={biller?.is_enabled} />
+      </div>
+    </Modal>
+  )
+}
+
+export function MappingFormModal({ mapping, billers, mappedSchoolIds, onClose }) {
+  const [form, setForm] = useState({
+    school: mapping?.school_id ?? '',
+    biller: mapping?.biller_id ?? '',
+    settlement_account: mapping?.settlement_account_id ?? '',
+    due_day: mapping?.due_day ?? 10,
+  })
+  const save = useSave({
+    create: financeApi.createKuickpayMapping,
+    update: financeApi.updateKuickpayMapping,
+    id: mapping?.id,
+    onDone: onClose,
+    successText: mapping ? 'Mapping saved' : 'Mapping added',
+  })
+  const errors = save.error?.response?.data
+
+  const { data: schoolsRes, isLoading: schoolsLoading } = useQuery({
+    queryKey: ['adminSchoolsAll'],
+    queryFn: () => schoolsApi.getAllSchools({ page_size: 9999 }),
+    enabled: !mapping,
+  })
+  const schools = (schoolsRes?.data?.results ?? schoolsRes?.data ?? []).filter((s) => !mappedSchoolIds.has(s.id))
+
+  const { data: accountsRes, isFetching: accountsLoading } = useQuery({
+    queryKey: ['kuickpayBankAccounts', form.school],
+    queryFn: () => financeApi.getKuickpayBankAccounts(form.school),
+    enabled: !!form.school,
+  })
+  const accounts = accountsRes?.data ?? []
+
+  const submit = () => {
+    const data = { biller: Number(form.biller), settlement_account: Number(form.settlement_account), due_day: Number(form.due_day) }
+    if (!mapping) data.school = Number(form.school)
+    if (mapping?.has_bills) delete data.biller
+    save.mutate(data)
+  }
+
+  return (
+    <Modal
+      title={mapping ? `Edit mapping: ${mapping.school}` : 'Add school mapping'}
+      onClose={onClose}
+      closeOnBackdrop={false}
+      footer={<>
+        <button className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Cancel</button>
+        <button className="btn btn-primary" onClick={submit}
+          disabled={save.isPending || !form.school || !form.biller || !form.settlement_account}>
+          {save.isPending ? 'Saving...' : mapping ? 'Save changes' : 'Add mapping'}
+        </button>
+      </>}
+    >
+      <div className="space-y-4">
+        <div>
+          <Label>School *</Label>
+          {mapping ? (
+            <input className="input" value={mapping.school} disabled title="A mapping's school cannot change" />
+          ) : (
+            <select className="input" value={form.school}
+              onChange={(e) => setForm({ ...form, school: e.target.value, settlement_account: '' })}>
+              <option value="">{schoolsLoading ? 'Loading…' : 'Choose a school'}</option>
+              {schools.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          )}
+          <FieldError errors={errors} name="school" />
+        </div>
+        <div>
+          <Label hint={mapping?.has_bills ? 'Locked: this school already has bills under this biller' : undefined}>Biller *</Label>
+          <select className="input" value={form.biller} onChange={(e) => setForm({ ...form, biller: e.target.value })}
+            disabled={mapping?.has_bills}>
+            <option value="">Choose a biller</option>
+            {billers.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.prefix}, {b.mode})</option>)}
+          </select>
+          <FieldError errors={errors} name="biller" />
+        </div>
+        <div>
+          <Label hint="Only this school's Bank accounts">Settlement account *</Label>
+          <select className="input" value={form.settlement_account}
+            onChange={(e) => setForm({ ...form, settlement_account: e.target.value })} disabled={!form.school}>
+            <option value="">
+              {!form.school ? 'Choose a school first' : accountsLoading ? 'Loading…' : accounts.length ? 'Choose an account' : 'This school has no Bank account'}
+            </option>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <FieldError errors={errors} name="settlement_account" />
+        </div>
+        <div>
+          <Label hint="Day of the month printed as the due date (1 to 28)">Due day *</Label>
+          <input className="input" type="number" min={1} max={28} value={form.due_day}
+            onChange={(e) => setForm({ ...form, due_day: e.target.value })} />
+          <FieldError errors={errors} name="due_day" />
+        </div>
+        <FormError errors={errors} />
+        <EnabledNote enabled={mapping?.is_enabled} />
+      </div>
+    </Modal>
+  )
+}

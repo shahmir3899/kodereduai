@@ -6,6 +6,9 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
 from .kuickpay.platform import KuickpayPlatformStatusView
+from .kuickpay.platform_admin import (
+    KuickpayBankAccountsView, KuickpayBillerAdminViewSet, KuickpayMappingAdminViewSet,
+)
 from .views import (
     AccountViewSet, TransferViewSet,
     FeeStructureViewSet, FeePaymentViewSet,
@@ -18,6 +21,12 @@ from .views import (
     FeeBreakdownView, FeeVoucherSettingsView,
     JazzCashCallbackView, EasypaisaCallbackView, PaymentStatusView,
 )
+
+# Super-admin Kuickpay setup (write side of the platform admin tab); kept off the main router
+# so it never shows up among the school-scoped finance endpoints.
+kuickpay_admin_router = DefaultRouter()
+kuickpay_admin_router.register(r'billers', KuickpayBillerAdminViewSet, basename='kuickpay-admin-biller')
+kuickpay_admin_router.register(r'mappings', KuickpayMappingAdminViewSet, basename='kuickpay-admin-mapping')
 
 router = DefaultRouter()
 router.register(r'accounts', AccountViewSet, basename='account')
@@ -39,6 +48,8 @@ router.register(r'online-payments', OnlinePaymentViewSet, basename='online-payme
 
 urlpatterns = [
     path('kuickpay-status/', KuickpayPlatformStatusView.as_view(), name='kuickpay-platform-status'),
+    path('kuickpay-admin/bank-accounts/', KuickpayBankAccountsView.as_view(), name='kuickpay-admin-bank-accounts'),
+    path('kuickpay-admin/', include(kuickpay_admin_router.urls)),
     path('reports/', FinanceReportsView.as_view(), name='finance-reports'),
     path('ai-chat/', FinanceAIChatView.as_view(), name='finance-ai-chat'),
     path('fee-predictor/', FeePredictorView.as_view(), name='fee-predictor'),

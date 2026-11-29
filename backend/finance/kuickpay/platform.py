@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions import IsSuperAdmin
+from finance.kuickpay.consumer_numbers import CHECK_DIGIT_SCHEMES
 from finance.models import (
     KuickpayBill, KuickpayBiller, KuickpayCallbackLog, KuickpaySchoolMapping, KuickpayTransaction,
 )
@@ -30,6 +31,7 @@ class KuickpayPlatformStatusView(APIView):
             'summary': self._summary(),
             'recent_transactions': self._transactions(),
             'recent_callbacks': self._callbacks(),
+            'check_digit_schemes': sorted(CHECK_DIGIT_SCHEMES),
         })
 
     @staticmethod
@@ -48,20 +50,25 @@ class KuickpayPlatformStatusView(APIView):
             KuickpayBill.objects.filter(status__in=KuickpayBill.OPEN_STATUSES)
             .values_list('biller_id').annotate(n=Count('id'))
         )
+        all_bills = dict(KuickpayBill.objects.values_list('biller_id').annotate(n=Count('id')))
         schools = dict(KuickpaySchoolMapping.objects.values_list('biller_id').annotate(n=Count('id')))
         return [{
             'id': b.id, 'name': b.name, 'prefix': b.prefix, 'mode': b.mode,
             'consumer_number_length': b.consumer_number_length,
             'check_digit_scheme': b.check_digit_scheme, 'is_enabled': b.is_enabled,
+            'institution_id': b.institution_id, 'credentials_key': b.credentials_key,
             'schools': schools.get(b.id, 0), 'open_bills': open_bills.get(b.id, 0),
+            'total_bills': all_bills.get(b.id, 0),
         } for b in KuickpayBiller.objects.all()]
 
     @staticmethod
     def _mappings():
+        billed_schools = set(KuickpayBill.objects.values_list('school_id', flat=True).distinct())
         return [{
             'id': m.id, 'school_id': m.school_id, 'school': m.school.name,
-            'biller': str(m.biller), 'settlement_account': m.settlement_account.name,
-            'due_day': m.due_day, 'is_enabled': m.is_enabled,
+            'biller': str(m.biller), 'biller_id': m.biller_id,
+            'settlement_account': m.settlement_account.name, 'settlement_account_id': m.settlement_account_id,
+            'due_day': m.due_day, 'is_enabled': m.is_enabled, 'has_bills': m.school_id in billed_schools,
         } for m in KuickpaySchoolMapping.objects.select_related('school', 'biller', 'settlement_account')]
 
     @staticmethod

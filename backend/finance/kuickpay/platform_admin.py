@@ -1,0 +1,158 @@
+"""Write endpoints for the platform admin's Kuickpay tab (super admin only).
+
+Billers and school mappings can be added and edited here. Go-live (is_enabled) stays in Django
+admin on purpose, and the Kuickpay username/password never pass through this API: they live in
+the environment, so these serializers have no field that could accept them.
+"""
+from django.core.exceptions import ValidationError as DjangoValidationError
+from rest_framework import mixins, serializers, viewsets
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.audit import log_admin_action
+from core.permissions import IsSuperAdmin
+from finance.kuickpay.consumer_numbers import (
+    CHECK_DIGIT_SCHEMES, MAX_TOTAL_LENGTH, ConsumerNumberConfigError, format_for_biller,
+)
+from finance.models import Account, KuickpayBill, KuickpayBiller, KuickpaySchoolMapping
+
+# Issued consumer numbers embed these, so changing one after bills exist would leave live
+# numbers that no longer match their biller.
+LOCKED_WHEN_BILLED = ('prefix', 'mode', 'consumer_number_length', 'check_digit_scheme')
+
+
+def _changes(instance, attrs):
+    """{field: [old, new]} for the fields this save actually changes."""
+    out = {}
+    for field, new in attrs.items():
+        old = getattr(instance, field, None) if instance else None
+        old_v = getattr(old, 'pk', old)
+        new_v = getattr(new, 'pk', new)
+        if old_v != new_v:
+            out[field] = [old_v, new_v]
+    return out
+
+
+def _raise_model_errors(exc):
+    errors = exc.message_dict if hasattr(exc, 'error_dict') else {'non_field_errors': exc.messages}
+    if '__all__' in errors:
+        errors['non_field_errors'] = errors.pop('__all__')
+    raise serializers.ValidationError(errors)
+
+
+class KuickpayBillerWriteSerializer(serializers.ModelSerializer):
+    check_digit_scheme = serializers.ChoiceField(choices=sorted(CHECK_DIGIT_SCHEMES), default='NONE')
+    consumer_number_length = serializers.IntegerField(
+        min_value=1, max_value=MAX_TOTAL_LENGTH, required=False, allow_null=True,
+    )
+
+    class Meta:
+        model = KuickpayBiller
+        fields = [
+            'id', 'name', 'prefix', 'mode', 'consumer_number_length', 'check_digit_scheme',
+            'institution_id', 'credentials_key', 'is_enabled',
+        ]
+        read_only_fields = ['id', 'is_enabled']
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is not None:
+            billed = instance.bills.count()
+            if billed:
+                locked = {
+                    f: (f'This biller already has {billed} bills and their numbers carry its '
+                        'prefix, so this cannot change. Add a new biller instead.')
+                    for f in LOCKED_WHEN_BILLED
+                    if f in attrs and attrs[f] != getattr(instance, f)
+                }
+                if locked:
+                    raise serializers.ValidationError(locked)
+
+        merged = KuickpayBiller(**{
+            f: attrs.get(f, getattr(instance, f) if instance else KuickpayBiller._meta.get_field(f).get_default())
+            for f in ('prefix', 'consumer_number_length', 'check_digit_scheme')
+        })
+        # A null length is allowed (not confirmed by Kuickpay yet); a set one must be issuable.
+        if merged.consumer_number_length is not None:
+            try:
+                format_for_biller(merged)
+            except ConsumerNumberConfigError as exc:
+                raise serializers.ValidationError({'consumer_number_length': str(exc)})
+        return attrs
+
+
+class KuickpayMappingWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = KuickpaySchoolMapping
+        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day', 'is_enabled']
+        read_only_fields = ['id', 'is_enabled']
+        extra_kwargs = {'due_day': {'min_value': 1, 'max_value': 28}}
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is not None:
+            if 'school' in attrs and attrs['school'].pk != instance.school_id:
+                raise serializers.ValidationError(
+                    {'school': 'The school of a mapping cannot change. Create a mapping for the other school.'})
+            if ('biller' in attrs and attrs['biller'].pk != instance.biller_id
+                    and KuickpayBill.objects.filter(school_id=instance.school_id).exists()):
+                raise serializers.ValidationError(
+                    {'biller': 'This school already has Kuickpay bills under its current biller, so it cannot move.'})
+
+        candidate = KuickpaySchoolMapping(
+            pk=instance.pk if instance else None,
+            is_enabled=instance.is_enabled if instance else False,
+            **{f: attrs.get(f, getattr(instance, f, None))
+               for f in ('school', 'biller', 'settlement_account', 'due_day') if f in attrs or instance},
+        )
+        try:
+            candidate.clean()
+        except DjangoValidationError as exc:
+            _raise_model_errors(exc)
+        return attrs
+
+
+class _AuditedWriteViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+    http_method_names = ['post', 'patch']
+    audit_name = ''
+
+    def perform_create(self, serializer):
+        changes = _changes(None, serializer.validated_data)
+        obj = serializer.save()
+        log_admin_action(self.request, f'{self.audit_name}_create', obj,
+                         metadata={'changes': changes}, school_id=getattr(obj, 'school_id', None))
+
+    def perform_update(self, serializer):
+        changes = _changes(serializer.instance, serializer.validated_data)
+        obj = serializer.save()
+        if changes:
+            log_admin_action(self.request, f'{self.audit_name}_update', obj,
+                             metadata={'changes': changes}, school_id=getattr(obj, 'school_id', None))
+
+
+class KuickpayBillerAdminViewSet(_AuditedWriteViewSet):
+    queryset = KuickpayBiller.objects.all()
+    serializer_class = KuickpayBillerWriteSerializer
+    audit_name = 'kuickpay_biller'
+
+
+class KuickpayMappingAdminViewSet(_AuditedWriteViewSet):
+    queryset = KuickpaySchoolMapping.objects.select_related('school', 'biller', 'settlement_account')
+    serializer_class = KuickpayMappingWriteSerializer
+    audit_name = 'kuickpay_mapping'
+
+
+class KuickpayBankAccountsView(APIView):
+    """A school's own Bank accounts: the only ones KuickpaySchoolMapping.clean() accepts."""
+    permission_classes = [IsAuthenticated, IsSuperAdmin]
+
+    def get(self, request):
+        school_id = request.query_params.get('school')
+        if not (school_id or '').isdigit():
+            return Response({'detail': 'school is required.'}, status=400)
+        accounts = Account.objects.filter(
+            school_id=int(school_id), account_type=Account.AccountType.BANK, is_active=True,
+        ).order_by('name')
+        return Response([{'id': a.id, 'name': a.name} for a in accounts])
