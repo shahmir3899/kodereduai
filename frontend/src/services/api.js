@@ -371,8 +371,13 @@ export const classesApi = {
 
 // Finance API
 export const financeApi = {
-  // Platform admin (super admin only), read-only
+  // Platform admin (super admin only). Go-live (is_enabled) is not writable here: Django admin only.
   getKuickpayStatus: () => api.get('/api/finance/kuickpay-status/'),
+  createKuickpayBiller: (data) => api.post('/api/finance/kuickpay-admin/billers/', data),
+  updateKuickpayBiller: (id, data) => api.patch(`/api/finance/kuickpay-admin/billers/${id}/`, data),
+  createKuickpayMapping: (data) => api.post('/api/finance/kuickpay-admin/mappings/', data),
+  updateKuickpayMapping: (id, data) => api.patch(`/api/finance/kuickpay-admin/mappings/${id}/`, data),
+  getKuickpayBankAccounts: (schoolId) => api.get('/api/finance/kuickpay-admin/bank-accounts/', { params: { school: schoolId } }),
   // Fee Structures
   getFeeStructures: (params) => api.get('/api/finance/fee-structures/', { params }),
   createFeeStructure: (data) => api.post('/api/finance/fee-structures/', data),
