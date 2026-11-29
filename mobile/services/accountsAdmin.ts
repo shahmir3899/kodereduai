@@ -1,5 +1,5 @@
 // Transfers between accounts and closing a month; port of the Transfers tab, TransferModal and the
-// Close Month dialog on the web Accounts page. Admin and principal only (accountants are read-only).
+// Close Month dialog on the web Accounts page. Admin and principal only (finance managers are read-only).
 // Pure logic, no React Native imports.
 
 export interface AccountOption { id: number; name: string; is_active?: boolean; school?: number | null }
@@ -27,6 +27,12 @@ export const transferToForm = (t: TransferRow): TransferForm => ({
 // organisation (no school) can still be paid into. Same rule as the web TransferModal.
 export function fromAccountOptions(accounts: AccountOption[], isPrincipal: boolean): AccountOption[] {
   return accounts.filter((a) => a.is_active !== false && (!isPrincipal || (a.school !== null && a.school !== undefined)));
+}
+
+// The Manage list: a principal sees the school's own accounts only, not the organisation's shared ones
+// (web Accounts page). Everyone else sees all.
+export function manageableAccounts<T extends { school?: number | null }>(accounts: T[], isPrincipal: boolean): T[] {
+  return isPrincipal ? accounts.filter((a) => a.school !== null && a.school !== undefined) : accounts;
 }
 
 export const toAccountOptions = (accounts: AccountOption[]): AccountOption[] => accounts.filter((a) => a.is_active !== false);

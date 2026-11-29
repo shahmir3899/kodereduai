@@ -116,3 +116,34 @@ def generate_payslips_task(self, school_id, user_id, month, year):
         logger.exception(f"Payslip generation failed: {e}")
         mark_task_failed(task_id, str(e))
         raise
+
+
+@shared_task(bind=True, time_limit=180)
+def scan_staff_document(self, document_id):
+    """Read one uploaded staff document and fill in its record."""
+    from core import document_scan
+    from hr.document_intake import apply_scan
+    from hr.models import StaffDocument
+
+    doc = StaffDocument.objects.filter(id=document_id).first()
+    if doc is None:
+        return
+    try:
+        apply_scan(doc)
+    except Exception:
+        # Never leave a record stuck on "Reading": hand it to the user instead.
+        logger.exception('Staff document scan failed for %s', document_id)
+        StaffDocument.objects.filter(id=document_id).update(
+            scan_status=StaffDocument.ScanStatus.NEEDS_REVIEW, scan_note=document_scan.FAILED_NOTE,
+        )
+
+
+@shared_task(time_limit=1800)
+def freeze_teacher_performance(school_ids=None, notify=True):
+    """1st of each month (Celery Beat): freeze last month's teacher performance report for every
+    school with HR, then tell each teacher. Manual fallback: run_scheduled_jobs --teacher-performance."""
+    from hr.performance.snapshots import freeze_previous_month_for_all
+
+    done = freeze_previous_month_for_all(school_ids=school_ids, notify=notify)
+    logger.info('Teacher performance frozen for %s schools', len(done))
+    return done

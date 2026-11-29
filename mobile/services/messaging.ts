@@ -1,3 +1,4 @@
+import { dayShort } from './dates';
 // Pure helpers for the staff Messages screens (/api/messaging/). No React imports.
 
 export interface Thread {
@@ -43,6 +44,16 @@ export function recipientLabel(r: Recipient): string {
   return r.student_name ? `${who} — ${r.student_name}` : who;
 }
 
+// The kind the web files a new thread under, chosen from who it goes to (the server stores it and
+// checks a teacher's parent and student threads against the classes they teach).
+export type MessageType = 'GENERAL' | 'TEACHER_PARENT' | 'TEACHER_STUDENT' | 'ADMIN_STAFF';
+export function messageTypeFor(r: Pick<Recipient, 'role'>): MessageType {
+  if (r.role === 'PARENT') return 'TEACHER_PARENT';
+  if (r.role === 'STUDENT') return 'TEACHER_STUDENT';
+  if (r.role && ['TEACHER', 'STAFF', 'MANAGER'].includes(r.role)) return 'ADMIN_STAFF';
+  return 'GENERAL';
+}
+
 // Newest activity first; a thread with no message yet sorts by its creation time.
 export function sortThreads(threads: Thread[]): Thread[] {
   const when = (t: Thread) => Date.parse(t.latest_message_at || t.created_at || '') || 0;
@@ -71,7 +82,7 @@ export function timeAgo(iso: string | null | undefined, now: number = Date.now()
   if (mins < 60) return `${mins}m`;
   if (mins < 60 * 24) return `${Math.floor(mins / 60)}h`;
   if (mins < 60 * 24 * 7) return `${Math.floor(mins / (60 * 24))}d`;
-  return new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return dayShort(t);
 }
 
 export function canSend(body: string, recipientId: number | null | undefined, isNew: boolean): boolean {

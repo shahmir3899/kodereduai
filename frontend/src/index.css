@@ -96,3 +96,45 @@ textarea[dir="rtl"] {
 .notif-progress {
   animation: notif-progress-fill 6s linear forwards;
 }
+
+/* Assistant orb: breathes when idle, a dashed ring in the working agent's colour spins while it works. */
+@keyframes assistant-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes assistant-spin { to { transform: rotate(360deg); } }
+@keyframes assistant-rise { from { opacity: 0; transform: translateY(16px) scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes assistant-sink { to { opacity: 0; transform: translateY(16px) scale(0.98); } }
+.assistant-orb-idle { animation: assistant-breathe 3.2s ease-in-out infinite; }
+.assistant-ring-spin { animation: assistant-spin 1.4s linear infinite; }
+.assistant-rise { animation: assistant-rise 180ms ease-out both; }
+.assistant-sink { animation: assistant-sink 180ms ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-orb-idle, .assistant-ring-spin, .assistant-rise, .assistant-sink { animation: none; }
+}
+
+/* Assistant orb while it speaks: the three bars move. */
+@keyframes assistant-bar { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1.35); } }
+.assistant-bar-speaking { animation: assistant-bar 0.7s ease-in-out infinite; transform-origin: bottom; }
+@media (prefers-reduced-motion: reduce) { .assistant-bar-speaking { animation: none; } }
+
+/* Talk mode orb: the thinking ring turns around its own centre. */
+.talk-spin { transform-box: fill-box; transform-origin: center; animation: assistant-spin 2.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .talk-spin { animation: none; } }
+
+/* Aura button: a slow ring that breathes outwards so it is easy to find; it rests when Aura is open or busy. */
+@keyframes assistant-fab-pulse { 0% { transform: scale(1); opacity: 0.35; } 100% { transform: scale(1.5); opacity: 0; } }
+.assistant-fab-pulse { animation: assistant-fab-pulse 2.4s ease-out infinite; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .assistant-fab-pulse { animation: none; opacity: 0; } }
+
+/* Talk orb: each state has its own motion so the orb, not a text box, tells where things stand. */
+@keyframes talk-ripple { 0% { transform: scale(0.7); opacity: 0.5; } 100% { transform: scale(1.18); opacity: 0; } }
+.talk-ripple { transform-box: fill-box; transform-origin: center; animation: talk-ripple 2.2s ease-out infinite; }
+@keyframes talk-glow { 0%, 100% { opacity: 0.18; transform: scale(0.96); } 50% { opacity: 0.4; transform: scale(1.04); } }
+.talk-glow { transform-box: fill-box; transform-origin: center; animation: talk-glow 3.2s ease-in-out infinite; }
+@keyframes talk-orbit { to { transform: rotate(360deg); } }
+.talk-orbit { transform-box: view-box; transform-origin: 80px 80px; animation: talk-orbit 1.6s linear infinite; }
+@keyframes talk-burst { 0% { transform: scale(0.8); opacity: 0.7; } 100% { transform: scale(1.35); opacity: 0; } }
+.talk-burst { transform-box: fill-box; transform-origin: center; animation: talk-burst 700ms ease-out 1 both; }
+@keyframes talk-count { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 402; } }
+.talk-count { transform-box: fill-box; transform-origin: center; transform: rotate(-90deg); animation: talk-count 3s linear 1 forwards; }
+@keyframes talk-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.talk-fade-in { animation: talk-fade-in 240ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .talk-ripple, .talk-glow, .talk-orbit, .talk-burst, .talk-count, .talk-fade-in { animation: none; } }

@@ -19,6 +19,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes as perm_classes
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import UserRateThrottle
 
@@ -36,6 +37,7 @@ from .models import (
     Book, Chapter, Topic, TopicSchedule, SubTopic, ContentBlock, Tag, ContentBlockTag, QuestionTag, LessonPlan, LearningObjective, LessonPlanObjective, CurriculumStandard, StandardObjective, TopicStandardAlignment, Assignment,
     AssignmentSubmission, TOCImportJob,
 )
+from .coverage import annotate_coverage, filter_by_coverage_status, taught_plan_q
 from .content_retrieval import retrieve_topics_for_ai, build_prompt, extract_text_from_blocks
 from .serializers import (
     BookReadSerializer, BookCreateSerializer,
@@ -701,9 +703,7 @@ class BookViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         for book in books:
             topics = Topic.objects.filter(chapter__book=book, is_active=True)
             book_total = topics.count()
-            book_covered = topics.filter(
-                lesson_plans__status='PUBLISHED',
-            ).distinct().count()
+            book_covered = topics.filter(taught_plan_q('lesson_plans__')).distinct().count()
             total_topics += book_total
             covered_topics += book_covered
             book_progress.append({
@@ -900,23 +900,36 @@ class TopicViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet
         
         # Filter by coverage status
         coverage = self.request.query_params.get('coverage')
+        # "Taught" = published, already-dated plan (lms.coverage), matching
+        # Topic.is_covered; scoped to the year when one is given.
+        taught_q = taught_plan_q('lesson_plans__', academic_year_id)
         if coverage == 'taught_only':
-            # Topics with lesson plans
-            queryset = queryset.filter(lesson_plans__is_active=True).distinct()
+            queryset = queryset.filter(taught_q).distinct()
         elif coverage == 'tested_only':
             # Topics with questions
             queryset = queryset.filter(test_questions__is_active=True).distinct()
         elif coverage == 'both':
-            # Topics with both lesson plans and questions
             queryset = queryset.filter(
-                lesson_plans__is_active=True,
-                test_questions__is_active=True
+                taught_q,
+                test_questions__is_active=True,
             ).distinct()
         elif coverage == 'uncovered':
-            # Topics with neither lesson plans nor questions
+            # Topics neither taught nor tested
+            taught_ids = Topic.objects.filter(taught_q).values('pk')
             queryset = queryset.exclude(
-                Q(lesson_plans__is_active=True) | Q(test_questions__is_active=True)
+                Q(pk__in=taught_ids) | Q(test_questions__is_active=True)
             ).distinct()
+
+        # Planned-vs-taught annotations + filter, only for the detailed
+        # (coverage page) profile -- the other profiles don't serialize them.
+        if (
+            self.action in ('list', 'retrieve')
+            and self.request.query_params.get('view') not in ('lesson_plan', 'exam_exercises')
+        ):
+            queryset = annotate_coverage(queryset, academic_year_id)
+            coverage_status = self.request.query_params.get('coverage_status')
+            if coverage_status and academic_year_id:
+                queryset = filter_by_coverage_status(queryset, coverage_status)
 
         # Controlled profile for exam-focused topic selection.
         if self.request.query_params.get('view') == 'exam_exercises':
@@ -1050,9 +1063,12 @@ class ContentBlockViewSet(ModuleAccessMixin, viewsets.ModelViewSet):
         return queryset.order_by('sequence_order', 'id')
 
     def perform_create(self, serializer):
-        serializer.save()
+        serializer.save(created_by=self.request.user)
 
     def perform_update(self, serializer):
+        # The revision signal reads this to fill ContentRevision.changed_by, which is how edits are
+        # credited in the teacher performance report.
+        serializer.instance._revision_changed_by = self.request.user
         serializer.save()
 
     def perform_destroy(self, instance):
@@ -1828,7 +1844,10 @@ class AssignmentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
     ViewSet for managing assignments.
 
     - Admins/Principals have full CRUD access.
-    - Teachers and Managers can create and edit assignments.
+    - Teachers can create and edit assignments.
+    - A Manager can only prepare DRAFTS: it cannot publish, close, or change a published
+      assignment, and it never picks the teacher (the subject's assigned teacher is used,
+      see lms.assignment_rules). A teacher or admin publishes.
     - Other authenticated users have read-only access.
     - `publish` action changes status to PUBLISHED.
     - `close` action changes status to CLOSED.
@@ -1902,6 +1921,114 @@ class AssignmentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
 
         return queryset
 
+    # ── Manager: drafts only, teacher from the subject assignment ───────────────
+
+    def _is_manager(self):
+        return get_effective_role(self.request) == 'MANAGER'
+
+    def _manager_data(self, instance=None):
+        """The request body for a manager's write: status forced to DRAFT, teacher resolved."""
+        data = self.request.data.copy()
+        wanted = data.get('status')
+        if wanted not in (None, '', Assignment.Status.DRAFT):
+            raise PermissionDenied('A manager can only save drafts. A teacher publishes the assignment.')
+        data['status'] = Assignment.Status.DRAFT
+
+        def pick(name):
+            value = data.get(name)
+            if value in (None, ''):
+                return getattr(instance, f'{name}_id', None) if instance else None
+            return int(value)
+
+        class_obj, subject = pick('class_obj'), pick('subject')
+        if 'session_class' in data:
+            section = int(data['session_class']) if data.get('session_class') not in (None, '') else None
+        else:
+            section = getattr(instance, 'session_class_id', None)
+        if instance is not None and (class_obj, subject, section) == (
+            instance.class_obj_id, instance.subject_id, instance.session_class_id,
+        ):
+            data['teacher'] = instance.teacher_id  # nothing that decides the teacher changed
+            return data
+        if not class_obj or not subject:
+            raise ValidationError({'detail': 'Choose a class and a subject.'})
+
+        from academic_sessions.models import AcademicYear
+        school_id = ensure_tenant_school_id(self.request) or self.request.user.school_id
+        year = data.get('academic_year') or (instance.academic_year_id if instance else None)
+        if not year:
+            current = AcademicYear.objects.filter(school_id=school_id, is_current=True, is_active=True).first()
+            year = current.id if current else None
+        from lms.assignment_rules import resolve_subject_teacher
+        teacher, problem = resolve_subject_teacher(school_id, year, class_obj, subject, section)
+        if problem:
+            raise ValidationError({'detail': problem})
+        data['teacher'] = teacher
+        return data
+
+    def _data_with_default_teacher(self):
+        """The request body with `teacher` filled when the caller left it out.
+
+        The web's Daily Diary never sent a teacher, so every diary was refused with "teacher:
+        required". A teacher writes as themselves (the phone already sends their own staff id);
+        anyone else gets the subject's assigned teacher, refused when that is not exactly one
+        person, the same rule a manager's drafts use.
+        """
+        data = self.request.data
+        if data.get('teacher') not in (None, ''):
+            return data
+        data = data.copy()
+        if get_effective_role(self.request) == 'TEACHER':
+            staff = getattr(self.request.user, 'staff_profile', None)
+            if staff is None:
+                raise ValidationError({'teacher': 'Your account is not linked to a staff record.'})
+            data['teacher'] = staff.id
+            return data
+        class_obj, subject = data.get('class_obj'), data.get('subject')
+        if not class_obj or not subject:
+            return data  # the serializer reports the missing fields
+        from academic_sessions.models import AcademicYear
+        from lms.assignment_rules import resolve_subject_teacher
+        school_id = ensure_tenant_school_id(self.request) or self.request.user.school_id
+        year = data.get('academic_year')
+        if not year:
+            current = AcademicYear.objects.filter(school_id=school_id, is_current=True, is_active=True).first()
+            year = current.id if current else None
+        section = data.get('session_class') or None
+        teacher, problem = resolve_subject_teacher(school_id, year, int(class_obj), int(subject), int(section) if section else None)
+        if problem:
+            raise ValidationError({'teacher': problem})
+        data['teacher'] = teacher
+        return data
+
+    def create(self, request, *args, **kwargs):
+        if not self._is_manager():
+            serializer = self.get_serializer(data=self._data_with_default_teacher())
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=self.get_success_headers(serializer.data))
+        serializer = self.get_serializer(data=self._manager_data())
+        serializer.is_valid(raise_exception=True)
+        self.perform_create(serializer)
+        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=self.get_success_headers(serializer.data))
+
+    def update(self, request, *args, **kwargs):
+        if not self._is_manager():
+            return super().update(request, *args, **kwargs)
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+        if instance.status != Assignment.Status.DRAFT:
+            raise PermissionDenied('A manager can only change drafts. This assignment is already published.')
+        serializer = self.get_serializer(instance, data=self._manager_data(instance), partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+    def destroy(self, request, *args, **kwargs):
+        if self._is_manager() and self.get_object().status != Assignment.Status.DRAFT:
+            raise PermissionDenied('A manager can only delete drafts.')
+        return super().destroy(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         """Auto-resolve academic year if not provided."""
         academic_year = serializer.validated_data.get('academic_year')
@@ -1929,6 +2056,8 @@ class AssignmentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
 
         POST /api/lms/assignments/{id}/publish/
         """
+        if self._is_manager():
+            raise PermissionDenied('A manager prepares drafts; a teacher or admin publishes them.')
         assignment = self.get_object()
 
         if assignment.status == Assignment.Status.PUBLISHED:
@@ -1961,6 +2090,8 @@ class AssignmentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
 
         POST /api/lms/assignments/{id}/close/
         """
+        if self._is_manager():
+            raise PermissionDenied('A manager cannot close assignments; a teacher or admin does.')
         assignment = self.get_object()
 
         if assignment.status == Assignment.Status.CLOSED:

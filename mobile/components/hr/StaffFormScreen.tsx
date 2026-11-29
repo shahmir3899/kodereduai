@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, Switch, StyleSheet } from 'react-native';
+import { View, Text, Switch, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { useDepartments, useDesignations, useHrActions, useNextEmployeeId, useStaffMember } from '../../hooks/useHrAdmin';
@@ -13,7 +13,10 @@ import Input from '../ui/Input';
 import Select from '../ui/Select';
 import DateField from '../ui/DateField';
 import Button from '../ui/Button';
+import FormScreen from '../ui/FormScreen';
 import Card from '../ui/Card';
+import StaffPhoto from './StaffPhoto';
+import StaffAccountSection from './StaffAccountSection';
 import ErrorState from '../ui/ErrorState';
 import Skeleton from '../ui/Skeleton';
 import { useToast } from '../ui/Toast';
@@ -87,7 +90,15 @@ export default function StaffFormScreen({ id }: { id: number | null }) {
   const desigOptions = designationsFor((designations.data ?? []).filter((d) => d.is_active || d.id === form.designation), form.department).map((d) => ({ value: d.id, label: d.name }));
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <FormScreen
+      submitLabel={creating ? 'Add staff member' : 'Save changes'}
+      onSubmit={submit}
+      busy={saving}
+      disabled={!seeded}
+      error={error}
+    >
+      <View style={styles.stack}>
+      {!creating && member.data ? <StaffPhoto staffId={member.data.id} name={member.data.full_name} photoUrl={(member.data as { photo_url?: string | null }).photo_url} /> : null}
       <Card style={styles.card}>
         <Text style={styles.section}>Personal</Text>
         <Input label="First name" value={form.firstName} onChangeText={(v) => set('firstName', v)} />
@@ -110,6 +121,13 @@ export default function StaffFormScreen({ id }: { id: number | null }) {
         <Select label="Employment type" value={form.employmentType} onChange={(v) => set('employmentType', String(v))} options={EMPLOYMENT_TYPES} />
         <Select label="Status" value={form.employmentStatus} onChange={(v) => set('employmentStatus', String(v))} options={EMPLOYMENT_STATUSES} />
         <DateField label="Date of joining" value={form.joined} onChange={(v) => set('joined', v)} />
+        <View style={styles.toggle}>
+          <View style={styles.flex}>
+            <Text style={styles.section}>Teaching staff</Text>
+            <Text style={styles.hint}>Shows in teacher pickers and the teaching headcount.</Text>
+          </View>
+          <Switch value={form.isTeaching} onValueChange={(v) => set('isTeaching', v)} accessibilityLabel="Teaching staff" />
+        </View>
       </Card>
 
       <Card style={styles.card}>
@@ -132,6 +150,12 @@ export default function StaffFormScreen({ id }: { id: number | null }) {
             <>
               <Input label="Username" value={form.username} onChangeText={(v) => set('username', v)} autoCapitalize="none" autoCorrect={false} />
               <Select label="Role" value={form.userRole} onChange={(v) => set('userRole', String(v))} options={accountRoles.map((r) => ({ value: r, label: roleLabel(r) }))} />
+              {form.userRole === 'MANAGER' ? (
+                <View style={styles.toggle}>
+                  <Text style={styles.hint}>Can manage finance and fees</Text>
+                  <Switch value={form.canManageFinance} onValueChange={(v) => set('canManageFinance', v)} accessibilityLabel="Can manage finance and fees" />
+                </View>
+              ) : null}
               <Input label="Password (8 or more characters)" value={form.password} onChangeText={(v) => set('password', v)} secureTextEntry autoCapitalize="none" />
               <Input label="Confirm password" value={form.confirm} onChangeText={(v) => set('confirm', v)} secureTextEntry autoCapitalize="none" />
             </>
@@ -139,24 +163,22 @@ export default function StaffFormScreen({ id }: { id: number | null }) {
         </Card>
       ) : null}
 
-      {!creating && member.data?.user_username ? <Text style={styles.hint}>{`Signs in as @${member.data.user_username}${member.data.user_role ? ` (${roleLabel(member.data.user_role)})` : ''}. Change roles under Settings, Users and roles.`}</Text> : null}
+      {!creating && member.data ? <StaffAccountSection member={member.data} /> : null}
 
-      {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-      <Button title={creating ? 'Add staff member' : 'Save changes'} onPress={submit} loading={saving} disabled={saving || !seeded} />
+      {/* Kept in the page, away from Save, so it is never tapped by mistake. */}
       {!creating && member.data ? (
         <Button title={staffHasLeft(member.data) ? 'Reactivate' : 'Deactivate'} variant={staffHasLeft(member.data) ? 'secondary' : 'danger'} onPress={toggleActive} />
       ) : null}
-    </ScrollView>
+      </View>
+    </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.lg, paddingBottom: Spacing.xxxl, gap: Spacing.md },
+  stack: { gap: Spacing.md },
   card: { gap: Spacing.md },
   section: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
   hint: { fontSize: FontSize.sm, color: Colors.textSecondary },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   flex: { flex: 1 },
-  error: { color: Colors.error, fontSize: FontSize.sm },
 });

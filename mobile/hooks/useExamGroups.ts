@@ -34,7 +34,16 @@ export function useDateSheetActions(groupId: number) {
       mutationFn: (v: { subjectId: number; date: string | null }) => examinationsApi.updateDateBySubject(groupId, { subject_id: v.subjectId, exam_date: v.date }),
       onSuccess: done,
     }),
+    trimPeriod: useMutation({
+      mutationFn: (patch: { start_date?: string; end_date?: string }) => examinationsApi.updateExamGroup(groupId, patch),
+      onSuccess: done,
+    }),
   };
+}
+
+export function useGroupBulkRemove() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (ids: number[]) => examinationsApi.bulkDeleteExamGroups(ids), onSuccess: () => refreshAll(qc) });
 }
 
 export function useGroupPublishing() {

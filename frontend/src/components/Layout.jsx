@@ -6,6 +6,8 @@ import { useToast } from './Toast'
 import FinanceChatWidget from './FinanceChatWidget'
 import AcademicsChatWidget from './AcademicsChatWidget'
 import CommunicationChatWidget from './CommunicationChatWidget'
+import AssistantOrb from './assistant/AssistantOrb'
+import { isAssistantEnabled } from './assistant/flag'
 import NotificationBell from './NotificationBell'
 import { TaskDrawerButton } from './TaskDrawer'
 import SchoolSwitcher from './SchoolSwitcher'
@@ -402,10 +404,12 @@ const SESSION_AWARE_PREFIXES = [
   '/academics/sessions',
   '/academics/calendar',
   '/school-setup',
+  '/student/fees', // student portal: fees follow the selected academic year
 ]
 
 export default function Layout() {
-  const { user, logout, activeSchool, effectiveRole, isSuperAdmin, isStaffMember, isPrincipal, isManager, isStaffLevel, isParent, isStudent, isModuleEnabled } = useAuth()
+  const { user, logout, activeSchool, effectiveRole, isSuperAdmin, isStaffMember, isPrincipal, isManager, canManageFinance, isStaffLevel, isParent, isStudent, isModuleEnabled } = useAuth()
+  const assistantOn = isAssistantEnabled()
   const { showSuccess } = useToast()
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -491,7 +495,7 @@ export default function Layout() {
 
   const isSessionAwarePage = SESSION_AWARE_PREFIXES.some(
     prefix => location.pathname === prefix || location.pathname.startsWith(prefix + '/')
-  )
+  ) || /^\/parent\/children\/[^/]+\/fees\/?$/.test(location.pathname) // parent fees follow the selected year
 
   const isActive = (href) => {
     if (!href.includes('?')) {
@@ -509,8 +513,8 @@ export default function Layout() {
 
   // Navigation structure: memoized to avoid re-creating on every render
   const navigationGroups = useMemo(() => buildStaffNavigation({
-    effectiveRole, isModuleEnabled, isStaffLevel, isManager, isTeacher, isStaff, isDriver: effectiveRole === 'DRIVER', isSchoolAdminNav, hasInventoryAssignments,
-  }, NAV_ICONS), [effectiveRole, isModuleEnabled, isStaffLevel, isManager, isTeacher, isStaff, isSchoolAdminNav, hasInventoryAssignments])
+    effectiveRole, isModuleEnabled, isStaffLevel, isManager, canManageFinance, isTeacher, isStaff, isDriver: effectiveRole === 'DRIVER', isSchoolAdminNav, hasInventoryAssignments,
+  }, NAV_ICONS), [effectiveRole, isModuleEnabled, isStaffLevel, isManager, canManageFinance, isTeacher, isStaff, isSchoolAdminNav, hasInventoryAssignments])
 
   // SuperAdmin only sees the Admin Panel link — no school-internal nav
   // Portal menus are fixed lists, so the Notifications item follows the school's module switch here (staff menus do it in buildStaffNavigation).
@@ -538,19 +542,19 @@ export default function Layout() {
           {isSuperAdmin ? (
             // Super admin sees platform branding
             <>
-              <img src="/Logo.jpeg" alt="Education AI" className="h-10 w-10 rounded-full object-cover flex-shrink-0" />
+              <img src="/logo-mark.png" alt="Education AI" className="h-10 w-10 object-contain flex-shrink-0" />
               <h1 className="text-lg font-bold text-primary-600 whitespace-nowrap overflow-hidden text-ellipsis">Education AI</h1>
             </>
           ) : (
             // School admin / staff / teacher sees their school branding
             <>
               <img
-                src={activeSchool?.logo || localStorage.getItem('currentSchoolLogo') || '/Logo.jpeg'}
+                src={activeSchool?.logo || localStorage.getItem('currentSchoolLogo') || '/logo-mark.png'}
                 alt={activeSchool?.name || 'School'}
                 className="h-10 w-10 rounded-full object-cover flex-shrink-0"
                 onError={(e) => {
                   e.currentTarget.onerror = null
-                  e.currentTarget.src = '/Logo.jpeg'
+                  e.currentTarget.src = '/logo-mark.png'
                 }}
               />
               <div className="flex flex-col min-w-0 flex-1">
@@ -625,6 +629,18 @@ export default function Layout() {
               >
                 <DocumentIcon />
                 <span className="ml-3 font-medium">Brochure Editor</span>
+              </Link>
+              <Link
+                to="/aura-insights"
+                className={`flex items-center px-4 py-2.5 mb-1 rounded-lg transition-colors text-sm ${
+                  isActive('/aura-insights')
+                    ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300'
+                    : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'
+                }`}
+                onClick={() => setSidebarOpen(false)}
+              >
+                <ChartIcon />
+                <span className="ml-3 font-medium">Aura insights</span>
               </Link>
               <Link
                 to="/guide"
@@ -773,10 +789,13 @@ export default function Layout() {
         </main>
       </div>
 
+      {/* The unified assistant orb replaces the per-module chat widgets wherever it is switched on. */}
+      {assistantOn && <AssistantOrb userId={user?.id} />}
+
       {/* Floating AI Chat widgets - context-specific */}
-      {location.pathname.startsWith('/finance') && !isStaffLevel && <FinanceChatWidget />}
-      {location.pathname.startsWith('/academics') && <AcademicsChatWidget />}
-      {location.pathname.startsWith('/notifications') && !isStaffLevel && !isParent && !isStudent && <CommunicationChatWidget />}
+      {!assistantOn && location.pathname.startsWith('/finance') && !isStaffLevel && <FinanceChatWidget />}
+      {!assistantOn && location.pathname.startsWith('/academics') && <AcademicsChatWidget />}
+      {!assistantOn && location.pathname.startsWith('/notifications') && !isStaffLevel && !isParent && !isStudent && <CommunicationChatWidget />}
     </div>
   )
 }

@@ -1,6 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../contexts/AuthContext';
+import { scopedKey } from '../services/queryRules';
 import { parentsApi, transportApi } from '../services/api';
 import { listOf } from '../services/academicYear';
+import type { KuickpayBillSummary } from '../services/kuickpayBill';
 import type {
   ChildAttendanceRow, ChildLeave, ChildLink, ChildOverview, ChildTimetableRow, TrackResponse,
 } from '../services/parentPortal';
@@ -21,6 +24,21 @@ export function useChildOverview(studentId: number, enabled = true) {
     (await parentsApi.getChildOverview(studentId)).data as ChildOverview, { enabled: enabled && !!studentId, staleTime: 60_000 });
 }
 
+// Every child's overview at once, under the same keys as useChildOverview so the child cards
+// and the attention strip share one request each.
+export function useChildOverviews(studentIds: number[]) {
+  const { activeSchool } = useAuth();
+  const schoolId = activeSchool?.id ?? 0;
+  return useQueries({
+    queries: studentIds.map((id) => ({
+      queryKey: scopedKey('childOverview', schoolId, [id]),
+      queryFn: async () => (await parentsApi.getChildOverview(id)).data as ChildOverview,
+      enabled: schoolId > 0 && !!id,
+      staleTime: 60_000,
+    })),
+  });
+}
+
 export function useChildAttendance(studentId: number, year: number, month: number) {
   return useScopedQuery('childAttendance', [studentId, year, month], async () =>
     listOf<ChildAttendanceRow>((await parentsApi.getChildAttendance(studentId, { month, year })).data), { staleTime: 60_000 });
@@ -29,6 +47,12 @@ export function useChildAttendance(studentId: number, year: number, month: numbe
 export function useChildFees(studentId: number) {
   return useScopedQuery('feeSummary', ['child', studentId], async () =>
     listOf<PortalFee>((await parentsApi.getChildFees(studentId)).data));
+}
+
+// Root 'childFees' so it is a money query: never served from a cache and cleared with the fees.
+export function useChildKuickpayBill(studentId: number) {
+  return useScopedQuery('childFees', ['kuickpayBill', studentId], async () =>
+    (await parentsApi.getChildKuickpayBill(studentId)).data as KuickpayBillSummary);
 }
 
 export function useChildTimetable(studentId: number) {

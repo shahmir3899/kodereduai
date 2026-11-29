@@ -96,7 +96,7 @@ Helper script: `run_both_servers.bat` starts backend + main frontend in separate
 ## Frontend/Backend Communication
 
 - **Multi-tenancy:** every request includes an `X-School-ID` header. `core.middleware.TenantMiddleware` resolves the active school from header → subdomain → user default. All querysets are filtered by `school_id`.
-- **Auth:** JWT (SimpleJWT). Login returns `{access, refresh, user}`. Access token has `user_id`, `role`, `school_id`. Roles: `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `MANAGER`, `ACCOUNTANT`, `TEACHER`, `STAFF`, `DRIVER`, `PARENT`, `STUDENT`. Lifetimes: 1 day access / 7 day refresh locally, 1 hour / 1 day in production.
+- **Auth:** JWT (SimpleJWT). Login returns `{access, refresh, user}`. Access token has `user_id`, `role`, `school_id`. Roles: `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `MANAGER`, `TEACHER`, `STAFF`, `DRIVER`, `PARENT`, `STUDENT`. The role list lives only in `backend/core/roles.py` and is served to web/mobile as `user.role_config`; never hand-copy it. Finance access is not a role: it is `can_manage_finance` on a `MANAGER` membership (`core.permissions.has_finance_access`). Lifetimes: 1 day access / 7 day refresh locally, 1 hour / 1 day in production.
 - `frontend/src/services/api.js` is a single Axios instance with request/response interceptors: attaches `Authorization`/`X-School-ID`, strips `Content-Type` on GET/HEAD, auto-refreshes the access token on 401 and retries once, dispatches a global `api-error` window event on 5xx/network errors. API calls are grouped into per-domain objects (e.g. `attendanceApi`), not one flat client.
 - **Pagination:** all list endpoints return `{count, next, previous, results}` via `core.pagination.FlexiblePageNumberPagination`, default `page_size=20`, override with `?page_size=N`.
 - **Errors:** DRF `EXCEPTION_HANDLER` is `core.views.custom_exception_handler` — don't bypass with ad hoc try/except in views.
@@ -193,7 +193,8 @@ Read on demand from `docs/` (not preloaded — these are large):
 - `docs/FRONTEND_COMPONENTS.md` — components, contexts, hooks, state management
 - `docs/ATTENDANCE_PIPELINE.md` — complete AI OCR flow with code references
 - `docs/ENV_AND_DEPLOYMENT.md` — env/deploy detail beyond this file
-- `docs/MOBILE.md` — mobile app architecture, commands, release and Play checklist (plan: `MOBILE_PLAN.md`, device script: `MOBILE_QA.md`)
+- `docs/MOBILE.md` — mobile app architecture, commands, release and Play checklist (open work: `MOBILE_WEB_BALANCE_PLAN.md`, device script: `MOBILE_QA.md`)
+- `docs/GUIDE_VIDEO_HOSTING.md` — where guide videos live (media host, file naming, variants, adding videos)
 - `docs/DEMO_SHOWCASE_DATA.md` — demo/showcase seed commands and cleanup rules
 
 ## Test Accounts (Dev)

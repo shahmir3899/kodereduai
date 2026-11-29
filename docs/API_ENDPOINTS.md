@@ -207,6 +207,12 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | POST | /api/hr/attendance/bulk_mark/ | |
 | GET | /api/hr/attendance/summary/ | |
 | GET/POST | /api/hr/appraisals/ | |
+| GET | /api/hr/teacher-performance/ | start, end (YYYY-MM-DD; default this month). Admin, principal. Ranked list, no missed items. A whole past month that was frozen returns the snapshot (`snapshot: true`, `frozen_at`) |
+| GET | /api/hr/teacher-performance/{staff_id}/ | start, end. Admin, principal. One teacher with per-measure missed items and `info` (not scored) |
+| GET | /api/hr/teacher-performance/my/ | start, end. The signed-in teacher's own breakdown; rank and out_of are null when the school hides positions; `{enabled: false}` when switched off for teachers; 404 when not on the report |
+| GET/PUT | /api/hr/teacher-performance/config/ | Admin, principal. Weights (must total 100), cut-off time, deadlines, targets, bands, show_rank_to_teachers, enabled |
+| GET | /api/hr/teacher-performance/explainer/ | Any staff. Info-button text built from the school's settings; `quickest_wins` for a teacher (this month) unless include_mine=0 |
+| POST | /api/hr/teacher-performance/export/ | Admin, principal. Body: {start, end, format: PDF\|XLSX}. Returns the file (Excel adds the information columns) |
 | GET/POST | /api/hr/qualifications/ | |
 | GET/POST | /api/hr/documents/ | |
 
@@ -331,7 +337,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | POST | /api/notifications/{id}/mark-read/ | Mark as read |
 | POST | /api/notifications/mark-all-read/ | Mark all read |
 | POST | /api/notifications/send/ | Send notification to single recipient |
-| POST | /api/notifications/broadcast/ | Broadcast notification to all users of a role. Body: {event_type, channel, recipient_type, title, body, context?}. recipient_type: PARENT\|TEACHER\|STAFF\|SCHOOL_ADMIN\|PRINCIPAL\|MANAGER\|ACCOUNTANT\|STUDENT. Returns {sent, failed, skipped, total_recipients} |
+| POST | /api/notifications/broadcast/ | Broadcast notification to all users of a role. Body: {event_type, channel, recipient_type, title, body, context?}. recipient_type: PARENT\|TEACHER\|STAFF\|SCHOOL_ADMIN\|PRINCIPAL\|MANAGER\|finance manager\|STUDENT. Returns {sent, failed, skipped, total_recipients} |
 | GET | /api/notifications/analytics/ | Analytics. Params: days (7\|30\|90, default=all time) |
 | POST | /api/notifications/ai-chat/ | Parent Communication AI chat. Body: `{message}`. Multi-round tool calling (15 tools), conversation history. See BACKEND_APPS.md → AI Chatbot Agents |
 
@@ -531,3 +537,15 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/face-attendance/status/ | Face recognition availability, thresholds, enrollment count |
 
 **NOTE:** Session IDs are UUIDs, not integers. Enrollment uses async Celery task — response returns task_id for tracking.
+
+## Assistant (Aura): learning loop
+
+Other `/api/assistant/` endpoints (conversations, stream, actions, voice) are not listed in this file yet; see `backend/assistant/urls.py`.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | /api/assistant/feedback/ | Thumbs on one of the caller's own assistant replies. Body: {message_id, rating (1 or -1), reason?}. 404 if the message is not the caller's in the active school. One row per person per message (a new rating replaces the old). Students/parents: rating stored, text never stored |
+| GET | /api/assistant/insights/ | Grouped "Aura could not do this" requests. SCHOOL_ADMIN/PRINCIPAL: own school only (`?school=` ignored); SUPER_ADMIN: all schools. Others: 403. Params: days (7/30/90), kind, agent, role, status, school (super admin only). Returns groups (counts for 7/30 days, roles/agents/languages/kinds, 30-day trend, up to 3 redacted examples), satisfaction {up, down}, filters; super admin also gets schools |
+| PATCH | /api/assistant/insights/groups/{id}/ | Owner decision on a group. Body: {status (new/planned/built/wont_do), note, baseline_question_id}. SUPER_ADMIN only |
+
+**NOTE:** insights endpoints are not hidden when a school switches the assistant off. Rows are deleted 90 days after creation (daily Celery Beat task).

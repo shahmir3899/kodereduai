@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { routeFor } from '../../navigation/routes';
 import { transportApi } from '../../services/api';
 import {
   getCurrentLocation, getPermissionState, requestPermissionState, resumeTracking, startBackgroundLocationUpdates,
@@ -15,9 +16,14 @@ import { apiErrorMessage } from '../../services/parentPortal';
 import { useMyVehicle, useRouteDetail, useRouteHistory } from '../../hooks/useDriver';
 import { useTrackedJourney } from '../../hooks/useTrackedJourney';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
+import { useUnreadNotifications } from '../../hooks/useStaff';
+import { OwnHrPanels, useOwnHr } from '../../components/hr/OwnHrHome';
+import StatTiles from '../../components/dashboard/StatTiles';
+import RecentNotifications from '../../components/dashboard/RecentNotifications';
 import { formatSlotTime } from '../../services/teacher';
 import LocationDisclosure from '../../components/driver/LocationDisclosure';
-import SchoolSwitcher from '../../components/nav/SchoolSwitcher';
+import HomeHero, { HomeShell } from '../../components/dashboard/HomeHero';
+import { splitTiles } from '../../services/homeHero';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import SegmentedTabs from '../../components/ui/SegmentedTabs';
@@ -26,10 +32,19 @@ import Skeleton from '../../components/ui/Skeleton';
 import ErrorState from '../../components/ui/ErrorState';
 import { useToast } from '../../components/ui/Toast';
 import { confirm } from '../../components/ui/confirm';
-import { Colors, FontSize, Spacing } from '../../constants/colors';
+import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
+import TileGrid from '../../components/ui/TileGrid';
+import type { IconName } from '../../components/ui/Icon';
 
 export default function DriverHome() {
-  const { user } = useAuth();
+  const { user, isModuleEnabled } = useAuth();
+  const hrOn = isModuleEnabled('hr');
+  const own = useOwnHr({
+    attendance: routeFor('driver', '/hr/attendance'),
+    leave: routeFor('driver', '/hr/leave'),
+    payslips: routeFor('driver', '/hr/payslips'),
+  });
+  const unreadNotes = useUnreadNotifications();
   const router = useRouter();
   const toast = useToast();
   const vehicle = useMyVehicle();
@@ -37,7 +52,7 @@ export default function DriverHome() {
   const detail = useRouteDetail(routeId);
   const history = useRouteHistory(routeId);
   const tracked = useTrackedJourney();
-  const refreshControl = useRefreshControl(vehicle.refetch, detail.refetch, history.refetch, tracked.refresh);
+  const refreshControl = useRefreshControl(vehicle.refetch, detail.refetch, history.refetch, tracked.refresh, ...own.refetch);
 
   const [type, setType] = useState<JourneyType>('TO_SCHOOL');
   const [starting, setStarting] = useState(false);
@@ -119,8 +134,9 @@ export default function DriverHome() {
     }
   };
 
-  if (vehicle.isLoading) return <Skeleton />;
-  if (vehicle.isError && !vehicle.data) return <ErrorState error={vehicle.error} onRetry={() => vehicle.refetch()} />;
+  const shellName = user?.first_name || user?.username || 'Driver';
+  if (vehicle.isLoading) return <HomeShell name={shellName}><Skeleton /></HomeShell>;
+  if (vehicle.isError && !vehicle.data) return <HomeShell name={shellName}><ErrorState error={vehicle.error} onRetry={() => vehicle.refetch()} /></HomeShell>;
 
   const v = vehicle.data;
   const route = detail.data?.route;
@@ -130,8 +146,8 @@ export default function DriverHome() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} refreshControl={refreshControl}>
-      <Text style={styles.greeting}>Hello, {name}</Text>
-      <SchoolSwitcher />
+      <HomeHero name={name} stats={hrOn ? splitTiles(own.tiles).hero : []} onPress={(r) => router.push(r as Href)} />
+      {hrOn ? <StatTiles tiles={splitTiles(own.tiles).rest} onPress={(r) => router.push(r as Href)} /> : null}
 
       {!v ? (
         <Card style={styles.card}>
@@ -214,6 +230,16 @@ export default function DriverHome() {
         </>
       )}
 
+      <TileGrid items={[
+          { label: 'My Profile', icon: 'person-outline' as IconName, route: '/(driver)/my-profile', show: true },
+          { label: 'Apply Leave', icon: 'calendar-outline' as IconName, route: routeFor('driver', '/hr/leave'), show: hrOn },
+          { label: 'Payslips', icon: 'receipt-outline' as IconName, route: routeFor('driver', '/hr/payslips'), show: hrOn },
+          { label: unreadNotes > 0 ? `Notifications (${unreadNotes})` : 'Notifications', icon: 'notifications-outline' as IconName, route: routeFor('driver', '/notifications'), show: isModuleEnabled('notifications') },
+        ].filter((a) => a.show).map((a) => ({ label: a.label, icon: a.icon, onPress: a.route ? () => router.push(a.route as Href) : undefined }))} />
+
+      {hrOn ? <OwnHrPanels balance={own.balance} payslips={own.payslips} /> : null}
+      <RecentNotifications enabled={isModuleEnabled('notifications')} onSeeAll={() => router.push('/(driver)/inbox' as Href)} />
+
       <LocationDisclosure visible={disclosure} onClose={() => setDisclosure(false)} onContinue={askPermission} busy={asking} denied={denied} />
     </ScrollView>
   );
@@ -224,7 +250,6 @@ const formatClock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
-  greeting: { fontSize: FontSize.xl, fontWeight: '700', color: Colors.text },
   card: { padding: Spacing.md, marginTop: Spacing.md },
   liveCard: { padding: Spacing.md, marginTop: Spacing.md, borderWidth: 1, borderColor: Colors.success },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },

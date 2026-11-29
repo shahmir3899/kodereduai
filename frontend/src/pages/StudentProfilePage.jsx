@@ -7,13 +7,14 @@ import { useAcademicYear } from '../contexts/AcademicYearContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useUpdateStudent } from '../hooks/useUpdateStudent'
 import { useStudentExit } from '../hooks/useStudentExit'
+import { durationLabel, singleReportFileName } from '../utils/reportFileNames'
 import { downloadInstantReport } from '../utils/downloadReport'
 import { canManageStudentLifecycle } from '../utils/accessPolicies'
 import Spinner from '../components/ui/Spinner'
 import StudentProfileHeader from './students/profile/StudentProfileHeader'
 import ProfileSections from './students/profile/ProfileSections'
 import StatusUpdateModal from './students/profile/StatusUpdateModal'
-import ParentInviteModal from './students/profile/ParentInviteModal'
+import ParentLinksDrawer from './students/parents/ParentLinksDrawer'
 import StudentExitWizard from './students/profile/StudentExitWizard'
 import ReadmitStudentModal from './students/profile/ReadmitStudentModal'
 import DeleteStudentModal from './students/components/DeleteStudentModal'
@@ -27,6 +28,7 @@ import {
   HistoryTab,
   DocumentsTab,
 } from './students/profile/ProfileTabs'
+import StudentOptionalFees from './students/profile/StudentOptionalFees'
 
 const TABS = ['Overview', 'Attendance', 'Fees', 'Academics', 'Assessment', 'History', 'Documents']
 
@@ -43,7 +45,9 @@ export default function StudentProfilePage() {
   const { showError, showSuccess } = useToast()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { user, isSchoolAdmin, isPrincipal, isSuperAdmin } = useAuth()
+  // Same roles that may write finance data (a finance manager reads only).
+  const canManageOptionalFees = !!(isSchoolAdmin || isPrincipal || isSuperAdmin)
   const canManageLifecycle = canManageStudentLifecycle(user?.role)
   const removeMutation = useMutation({
     mutationFn: ({ reason }) => studentsApi.deleteStudent(id, reason),
@@ -67,7 +71,7 @@ export default function StudentProfilePage() {
     try {
       await downloadInstantReport(
         { report_type: 'STUDENT_COMPREHENSIVE', parameters: { student_id: parseInt(id), ...periodParams } },
-        `${student?.name || 'student'}-report.pdf`,
+        singleReportFileName(student || {}, durationLabel(periodParams, activeAcademicYear?.name)),
       )
     } catch {
       showError('Failed to generate report')
@@ -288,6 +292,7 @@ export default function StudentProfilePage() {
       {/* Tab Content */}
       {tab === 'Overview' && <OverviewTab summary={summary} ai={ai} isLoading={summaryLoading} error={summaryIsError ? summaryError : null} />}
       {tab === 'Attendance' && <AttendanceTab awayPeriods={student.away_periods} data={attendanceData?.data} isLoading={attendanceLoading} error={attendanceIsError ? attendanceError : null} />}
+      {tab === 'Fees' && <StudentOptionalFees studentId={Number(id)} canEdit={canManageOptionalFees} />}
       {tab === 'Fees' && <FeesTab data={feeData?.data} isLoading={feeLoading} error={feeIsError ? feeError : null} />}
       {tab === 'Academics' && <AcademicsTab data={examData?.data} isLoading={examLoading} error={examIsError ? examError : null} />}
       {tab === 'Assessment' && (
@@ -340,7 +345,7 @@ export default function StudentProfilePage() {
       {exitPrefill && <StudentExitWizard student={student} prefill={exitPrefill} onClose={() => setExitPrefill(null)} />}
       {readmitPrefill && <ReadmitStudentModal student={student} prefill={readmitPrefill} onClose={() => setReadmitPrefill(null)} />}
       {showReclassifyModal && <ReclassifyStudentModal student={student} onClose={() => setShowReclassifyModal(false)} />}
-      {showInviteModal && <ParentInviteModal student={student} onClose={() => setShowInviteModal(false)} />}
+      {showInviteModal && <ParentLinksDrawer student={student} onClose={() => setShowInviteModal(false)} />}
     </div>
   )
 }

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, TextInput, Switch, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Switch, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import {
   ASSIGNMENT_TYPES, SINGLE_FORM_TYPES, STATUSES, TYPE_HELP, buildPayload, emptyForm, firstFieldError, formFromAssignment,
-  resolveDefaultTeacherId, setType, splitSectionId, validateForm, type AssignmentForm,
+  resolveDefaultTeacherId, setType, splitSectionId, teacherSelectOptions, validateForm, type AssignmentForm,
 } from '../../services/assignments';
 import type { ClassOption } from '../../services/attendanceEntry';
 import { useAuth } from '../../contexts/AuthContext';
@@ -12,7 +12,7 @@ import { useAssignment, useAssignmentActions, useSubjectList, useTeacherStaff } 
 import { useMyTimetable } from '../../hooks/useTeacher';
 import Select from '../ui/Select';
 import DateField from '../ui/DateField';
-import Button from '../ui/Button';
+import FormScreen from '../ui/FormScreen';
 import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
 import { useToast } from '../ui/Toast';
@@ -29,14 +29,14 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
   const router = useRouter();
   const navigation = useNavigation();
   const toast = useToast();
-  const { user, isTeacher } = useAuth();
+  const { user, isTeacher, isManager } = useAuth();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const editingId = id ? Number(id) : null;
 
   const { year, options, isLoading: classesLoading } = useAttendanceClassOptions(classOptions);
   const sessionClasses = useSessionClasses(year.current?.id);
   const subjects = useSubjectList();
-  const staff = useTeacherStaff();
+  const staff = useTeacherStaff(!isManager); // a manager cannot read the staff list and does not pick a teacher
   const timetable = useMyTimetable();
   const existing = useAssignment(editingId);
   const actions = useAssignmentActions();
@@ -68,11 +68,7 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
 
   // A teacher whose staff list is closed to them can still pick themselves, via the timetable.
   const selfId = isTeacher ? resolveDefaultTeacherId(staff.data ?? [], user?.id, timetable.data?.find((e) => e.teacher)?.teacher) : null;
-  const teacherOptions = useMemo(() => {
-    const list = (staff.data ?? []).map((s) => ({ value: s.id, label: s.full_name || `Staff #${s.id}` }));
-    if (selfId && !list.some((o) => o.value === selfId)) list.unshift({ value: selfId, label: 'Me' });
-    return list;
-  }, [staff.data, selfId]);
+  const teacherOptions = useMemo(() => teacherSelectOptions(staff.data ?? [], selfId), [staff.data, selfId]);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   const dirtyRef = useRef(false);
@@ -89,7 +85,7 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
   const set = <K extends keyof AssignmentForm>(key: K, value: AssignmentForm[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const submit = async () => {
-    const problem = validateForm(form);
+    const problem = validateForm(form, { teacherRequired: !isManager });
     if (problem) {
       toast.error(problem);
       return;
@@ -100,6 +96,7 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
       masterClassId: option.classObj ?? option.id,
       sessionClassId: option.isSession ? splitSectionId(option.id, sessionList) : null,
       academicYearId: year.current?.id,
+      draftOnly: isManager,
     });
     try {
       if (editingId) await actions.update.mutateAsync({ id: editingId, data: payload });
@@ -120,8 +117,12 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
   const types = baseline.assignment_type === 'DIARY' ? ASSIGNMENT_TYPES : SINGLE_FORM_TYPES;
 
   return (
-    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <FormScreen
+      submitLabel={editingId ? 'Save changes' : 'Create assignment'}
+      onSubmit={submit}
+      busy={actions.create.isPending || actions.update.isPending}
+      disabled={!dirty}
+    >
         <Text style={styles.label}>Title *</Text>
         <TextInput style={styles.input} value={form.title} onChangeText={(t) => set('title', t)} placeholder="Chapter 3 exercises"
           placeholderTextColor={Colors.textTertiary} />
@@ -130,8 +131,12 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
           onChange={(v) => set('classId', v)} placeholder="Select a class" />
         <Select label="Subject *" value={form.subject} options={(subjects.data ?? []).map((s) => ({ value: s.id, label: s.name }))}
           onChange={(v) => set('subject', v)} placeholder="Select a subject" />
-        <Select label="Teacher *" value={form.teacher} options={teacherOptions} onChange={(v) => set('teacher', v)}
-          placeholder="Select a teacher" searchable />
+        {isManager ? (
+          <Text style={styles.help}>Teacher: set automatically from the subject&apos;s assigned teacher. Saved as a draft; a teacher publishes it.</Text>
+        ) : (
+          <Select label="Teacher *" value={form.teacher} options={teacherOptions} onChange={(v) => set('teacher', v)}
+            placeholder="Select a teacher" searchable />
+        )}
         <Select label="Type" value={form.assignment_type} options={types.map((t) => ({ value: t, label: t[0] + t.slice(1).toLowerCase() }))}
           onChange={(v) => setForm((f) => setType(f, v))} />
         <Text style={styles.help}>{TYPE_HELP[form.assignment_type]}</Text>
@@ -160,21 +165,15 @@ export default function AssignmentFormScreen({ classOptions }: Props) {
           </>
         ) : null}
 
-        <Select label="Status" value={form.status} options={STATUSES.map((s) => ({ value: s, label: s[0] + s.slice(1).toLowerCase() }))}
-          onChange={(v) => set('status', v)} />
-      </ScrollView>
-
-      <View style={styles.footer}>
-        <Button title={editingId ? 'Save changes' : 'Create assignment'} onPress={submit}
-          loading={actions.create.isPending || actions.update.isPending} disabled={!dirty} fullWidth size="lg" />
-      </View>
-    </KeyboardAvoidingView>
+        {isManager ? null : (
+          <Select label="Status" value={form.status} options={STATUSES.map((s) => ({ value: s, label: s[0] + s.slice(1).toLowerCase() }))}
+            onChange={(v) => set('status', v)} />
+        )}
+    </FormScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.lg, paddingBottom: 110 },
   label: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: Spacing.xs },
   input: {
     backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md,
@@ -185,5 +184,4 @@ const styles = StyleSheet.create({
   help: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: -Spacing.sm, marginBottom: Spacing.lg },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.lg },
   switchLabel: { fontSize: FontSize.md, color: Colors.text },
-  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: Spacing.lg, backgroundColor: Colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
 });

@@ -56,9 +56,9 @@ class UserSchoolMembership(models.Model):
         SCHOOL_ADMIN = 'SCHOOL_ADMIN', 'School Admin'
         PRINCIPAL = 'PRINCIPAL', 'Principal'
         MANAGER = 'MANAGER', 'Manager'
-        ACCOUNTANT = 'ACCOUNTANT', 'Accountant'
         TEACHER = 'TEACHER', 'Teacher'
         STAFF = 'STAFF', 'Staff'
+        DRIVER = 'DRIVER', 'Driver'
         PARENT = 'PARENT', 'Parent'
         STUDENT = 'STUDENT', 'Student'
 
@@ -80,6 +80,11 @@ class UserSchoolMembership(models.Model):
     is_default = models.BooleanField(
         default=False,
         help_text="Which school loads on login",
+    )
+    # Finance access is a capability on a MANAGER membership, not a role of its own.
+    can_manage_finance = models.BooleanField(
+        default=False,
+        help_text="Managers only: grants finance and fee access",
     )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -149,6 +154,15 @@ def default_inventory_config():
     """Default inventory configuration per school."""
     return {
         "reorder_lookahead_days": 14,
+    }
+
+
+def default_finance_config():
+    """Default finance configuration per school (fee vouchers)."""
+    return {
+        "due_day": 10,
+        "voucher_bank_account_id": None,
+        "voucher_note": "",
     }
 
 
@@ -282,6 +296,15 @@ class School(models.Model):
         default=default_inventory_config,
         blank=True,
         help_text="Per-school inventory config: AI reorder lookahead window, etc."
+    )
+
+    # Finance configuration: fee voucher due day, bank account printed on vouchers, note.
+    # Kept on School (not a finance model) like the other per-school configs; finance owns the
+    # endpoint that edits it (finance.views.FeeVoucherSettingsView).
+    finance_config = models.JSONField(
+        default=default_finance_config,
+        blank=True,
+        help_text="Per-school finance config: voucher due day, bank account, note",
     )
 
     # Status

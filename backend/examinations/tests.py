@@ -1,10 +1,10 @@
 import base64
 import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 import importlib.util
 from decimal import Decimal
@@ -16,9 +16,7 @@ from academics.models import Subject
 from schools.models import Organization, School
 from students.models import Class, Student
 
-from .models import Exam, ExamGroup, ExamPaper, ExamSubject, ExamType, PaperFeedback, PaperQuestion, PaperUpload, Question, StudentMark, Worksheet, WorksheetItem, WorksheetUpload
-from .paper_ocr_processor import PaperOCRProcessor, _build_continuation_hint, _build_extraction_prompt, _parse_structured_paper
-from .tasks import _build_continuation_context
+from .models import Exam, ExamGroup, ExamPaper, ExamSubject, ExamType, PaperFeedback, PaperQuestion, PaperUpload, Question, StudentMark, Worksheet, WorksheetItem
 
 
 def _make_school(suffix=''):
@@ -105,85 +103,29 @@ class ExamPaperDraftAutosaveTests(TestCase):
         self.assertEqual(paper.structure[0]['slots_counted'], 5)
         self.assertEqual(paper.render_options.get('answer_lines'), True)
 
-    def test_autosave_creates_questions_and_snapshots(self):
+    def _old_paper_question(self, paper_id, text, marks='4'):
+        """An old-style (pre-block) paper row, as papers made before Phase 3 were stored."""
+        question = Question.objects.create(
+            school=self.school, subject=self.subject, question_text=text, question_type='SHORT',
+            difficulty_level='MEDIUM', marks=Decimal(marks), answer_text='F = ma',
+        )
+        link = PaperQuestion.objects.create(exam_paper_id=paper_id, question=question, question_order=1)
+        link.sync_question_snapshot()
+        return question
+
+    def test_autosave_with_the_old_question_list_is_refused(self):
+        """Phase 7: only an app build from before Phase 6 still sends manual_questions; it gets 409 and
+        nothing is saved."""
         draft = self._ensure_draft()
-
-        autosave_response = self.client.post(
+        response = self.client.post(
             f"/api/examinations/exam-papers/{draft['id']}/autosave/",
-            {
-                'manual_questions': [
-                    {
-                        'question_text': 'What is photosynthesis?',
-                        'question_type': 'SHORT',
-                        'difficulty_level': 'MEDIUM',
-                        'marks': '5',
-                        'answer_text': 'Process by which plants make food.',
-                        'question_order': 1,
-                        'section_key': 'sec_1',
-                        'marks_override': '5',
-                    }
-                ]
-            },
-            format='json',
-            **self.school_header,
+            {'manual_questions': [{'question_text': 'What is photosynthesis?', 'question_type': 'SHORT',
+                                   'difficulty_level': 'MEDIUM', 'marks': '5', 'answer_text': 'x'}]},
+            format='json', **self.school_header,
         )
-
-        self.assertEqual(autosave_response.status_code, 200)
-        data = autosave_response.json()
-        self.assertEqual(data['question_count'], 1)
-        self.assertEqual(len(data['paper_questions']), 1)
-        self.assertEqual(Question.objects.count(), 1)
-        self.assertEqual(data['paper_questions'][0]['section_key'], 'sec_1')
-
-        paper_question = PaperQuestion.objects.get(exam_paper_id=draft['id'])
-        self.assertEqual(paper_question.question.question_text, 'What is photosynthesis?')
-        self.assertEqual(paper_question.section_key, 'sec_1')
-        self.assertEqual(paper_question.question_snapshot['question_text'], 'What is photosynthesis?')
-        self.assertEqual(paper_question.question_snapshot['effective_marks'], '5.00')
-
-    def test_autosave_attaches_existing_bank_question_without_duplicating(self):
-        """A question already in the bank (not yet linked to this paper) must be
-        attached by reference, not raise, and not create a duplicate Question row —
-        this is the path used when attaching from the question-bank picker."""
-        draft = self._ensure_draft()
-        bank_question = Question.objects.create(
-            school=self.school,
-            subject=self.subject,
-            question_text='Pre-existing bank question',
-            question_type='SHORT',
-            difficulty_level='MEDIUM',
-            marks=Decimal('3'),
-        )
-
-        autosave_response = self.client.post(
-            f"/api/examinations/exam-papers/{draft['id']}/autosave/",
-            {
-                'manual_questions': [
-                    {
-                        'question_id': bank_question.id,
-                        'question_text': bank_question.question_text,
-                        'question_type': bank_question.question_type,
-                        'difficulty_level': bank_question.difficulty_level,
-                        'marks': '3',
-                        'question_order': 1,
-                        'section_key': 'sec_1',
-                        'marks_override': '5',
-                    }
-                ]
-            },
-            format='json',
-            **self.school_header,
-        )
-
-        self.assertEqual(autosave_response.status_code, 200)
-        data = autosave_response.json()
-        self.assertEqual(Question.objects.count(), 1, 'must reuse the bank question, not duplicate it')
-        self.assertEqual(len(data['paper_questions']), 1)
-        self.assertEqual(data['paper_questions'][0]['section_key'], 'sec_1')
-
-        paper_question = PaperQuestion.objects.get(exam_paper_id=draft['id'])
-        self.assertEqual(paper_question.question_id, bank_question.id)
-        self.assertEqual(paper_question.marks_override, Decimal('5'))
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('Update the app', response.json()['detail'])
+        self.assertEqual(Question.objects.count(), 0)
 
     def test_structure_marks_total_handles_choice_sections(self):
         paper = ExamPaper.objects.create(
@@ -208,27 +150,8 @@ class ExamPaperDraftAutosaveTests(TestCase):
 
     def test_retrieve_uses_snapshot_when_live_question_changes(self):
         draft = self._ensure_draft()
+        question = self._old_paper_question(draft['id'], 'Define evaporation.')
 
-        autosave_response = self.client.post(
-            f"/api/examinations/exam-papers/{draft['id']}/autosave/",
-            {
-                'manual_questions': [
-                    {
-                        'question_text': 'Define evaporation.',
-                        'question_type': 'SHORT',
-                        'difficulty_level': 'EASY',
-                        'marks': '2',
-                        'answer_text': 'Liquid changing to vapor.',
-                        'question_order': 1,
-                    }
-                ]
-            },
-            format='json',
-            **self.school_header,
-        )
-        self.assertEqual(autosave_response.status_code, 200)
-
-        question = Question.objects.get()
         question.question_text = 'LIVE VALUE SHOULD NOT LEAK'
         question.save(update_fields=['question_text'])
 
@@ -242,30 +165,13 @@ class ExamPaperDraftAutosaveTests(TestCase):
         self.assertEqual(paper_question['question_text'], 'Define evaporation.')
         self.assertEqual(paper_question['question_snapshot']['question_text'], 'Define evaporation.')
 
-    def test_generate_docx_download(self):
-        if importlib.util.find_spec('docx') is None:
-            self.skipTest('python-docx is not installed in this environment.')
+    def test_generate_docx_of_an_old_paper_uses_the_block_renderer(self):
+        """Phase 7: an old paper's Word file comes from the converter + block Word renderer (nothing saved)."""
+        import io
+        from docx import Document
 
         draft = self._ensure_draft()
-
-        autosave_response = self.client.post(
-            f"/api/examinations/exam-papers/{draft['id']}/autosave/",
-            {
-                'manual_questions': [
-                    {
-                        'question_text': 'State Newton second law.',
-                        'question_type': 'SHORT',
-                        'difficulty_level': 'MEDIUM',
-                        'marks': '4',
-                        'answer_text': 'F = ma',
-                        'question_order': 1,
-                    }
-                ]
-            },
-            format='json',
-            **self.school_header,
-        )
-        self.assertEqual(autosave_response.status_code, 200)
+        self._old_paper_question(draft['id'], 'State Newton second law.')
 
         response = self.client.get(
             f"/api/examinations/exam-papers/{draft['id']}/generate-docx/",
@@ -278,40 +184,23 @@ class ExamPaperDraftAutosaveTests(TestCase):
             'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         )
         self.assertIn('.docx', response['Content-Disposition'])
+        text = ' '.join(p.text for p in Document(io.BytesIO(response.content)).paragraphs)
+        self.assertIn('State Newton second law.', text)
+        self.assertFalse((ExamPaper.objects.get(id=draft['id']).document or {}).get('blocks'))
 
-    def test_generate_pdf_download(self):
-        if importlib.util.find_spec('reportlab') is None:
-            self.skipTest('reportlab is not installed in this environment.')
-
+    def test_generate_pdf_answers_409_for_every_paper(self):
+        """Phase 7: papers print on the device from print-html; an app from Phase 6 on prints on the phone
+        when it gets this 409."""
         draft = self._ensure_draft()
-
-        autosave_response = self.client.post(
-            f"/api/examinations/exam-papers/{draft['id']}/autosave/",
-            {
-                'manual_questions': [
-                    {
-                        'question_text': 'State Newton second law.',
-                        'question_type': 'SHORT',
-                        'difficulty_level': 'MEDIUM',
-                        'marks': '4',
-                        'answer_text': 'F = ma',
-                        'question_order': 1,
-                    }
-                ]
-            },
-            format='json',
-            **self.school_header,
-        )
-        self.assertEqual(autosave_response.status_code, 200)
+        self._old_paper_question(draft['id'], 'State Newton second law.')
 
         response = self.client.get(
             f"/api/examinations/exam-papers/{draft['id']}/generate-pdf/",
             **self.school_header,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response['Content-Type'], 'application/pdf')
-        self.assertIn('.pdf', response['Content-Disposition'])
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('Update the app', response.json()['detail'])
 
 
 class ExamPaperDraftRBACTests(TestCase):
@@ -922,253 +811,79 @@ FIXTURE_PAPER_JSON = {
 }
 
 
-class PaperOCRSchemaParsingTests(TestCase):
-    """Unit tests for the header/sections/computed_total_marks extraction schema."""
-
-    def test_parses_header_verbatim(self):
-        parsed = _parse_structured_paper(json.dumps(FIXTURE_PAPER_JSON))
-
-        self.assertEqual(parsed['header']['class_label'], 'FIFTH')
-        self.assertEqual(parsed['header']['subject_label'], 'SS')
-        self.assertIsNone(parsed['header']['detected_total_marks'])
-        self.assertEqual(len(parsed['sections']), 2)
-
-    def test_fill_in_the_blanks_heading_becomes_one_grouped_question(self):
-        """'Q1: Fill in the blanks (5)' + 5 blank lines -> ONE FILL_BLANK question, 5
-        marks, 5 items — not five separate questions."""
-        parsed = _parse_structured_paper(json.dumps(FIXTURE_PAPER_JSON))
-
-        section = parsed['sections'][0]
-        self.assertEqual(len(section['questions']), 1)
-        question = section['questions'][0]
-        self.assertEqual(question['question_type'], 'FILL_BLANK')
-        self.assertEqual(question['marks'], 5)
-        self.assertEqual(len(question['type_data']['items']), 5)
-
-    def test_attempt_any_n_sets_counted_count_independent_of_shown_count(self):
-        """'Attempt any five Questions (25)' over 7 printed questions -> shown_count=7,
-        counted_count=5, marks_per_question=5."""
-        parsed = _parse_structured_paper(json.dumps(FIXTURE_PAPER_JSON))
-
-        section = parsed['sections'][1]
-        self.assertEqual(section['shown_count'], 7)
-        self.assertEqual(section['counted_count'], 5)
-        self.assertEqual(section['marks_per_question'], 5)
-
-    def test_computed_total_marks_sums_counted_count_times_marks_per_question(self):
-        parsed = _parse_structured_paper(json.dumps(FIXTURE_PAPER_JSON))
-
-        # section 1: 1 * 5 = 5 ; section 2: 5 * 5 = 25 ; total = 30
-        self.assertEqual(parsed['computed_total_marks'], 30.0)
-
-    def test_flat_questions_array_kept_for_backward_compatibility(self):
-        parsed = _parse_structured_paper(json.dumps(FIXTURE_PAPER_JSON))
-
-        self.assertEqual(len(parsed['questions']), 1 + 7)
-        self.assertEqual(parsed['questions'][0]['question_type'], 'FILL_BLANK')
-
-    def test_never_trusts_printed_numbers_orders_by_position(self):
-        """Duplicate/out-of-order printed numbers must not affect ordering — sections
-        and questions are trusted only in the order the model returned them (page position)."""
-        duplicated = json.loads(json.dumps(FIXTURE_PAPER_JSON))
-        duplicated['sections'][1]['questions'][0]['question_text'] = 'Q1 duplicate number'
-        duplicated['sections'][1]['questions'][1]['question_text'] = 'Q1 duplicate number too'
-
-        parsed = _parse_structured_paper(json.dumps(duplicated))
-
-        # Order is preserved exactly as given, duplicate labels notwithstanding.
-        self.assertEqual(parsed['sections'][1]['questions'][0]['question_text'], 'Q1 duplicate number')
-        self.assertEqual(parsed['sections'][1]['questions'][1]['question_text'], 'Q1 duplicate number too')
-        self.assertEqual(len(parsed['sections'][1]['questions']), 7)
-
-    def test_invalid_question_type_falls_back_to_short(self):
-        malformed = json.loads(json.dumps(FIXTURE_PAPER_JSON))
-        malformed['sections'][0]['questions'][0]['question_type'] = 'NOT_A_REAL_TYPE'
-
-        parsed = _parse_structured_paper(json.dumps(malformed))
-
-        self.assertEqual(parsed['sections'][0]['questions'][0]['question_type'], 'SHORT')
-
-
-class PaperOCRProcessorLLMTests(TestCase):
-    """Tests the processor's LLM call plumbing, mocking the model call itself."""
-
-    @patch('examinations.paper_ocr_processor.requests.post')
-    def test_parse_paper_with_llm_uses_mocked_model_response(self, mock_post):
-        mock_response = mock_post.return_value
-        mock_response.raise_for_status.return_value = None
-        mock_response.json.return_value = {
-            'choices': [{'message': {'content': json.dumps(FIXTURE_PAPER_JSON)}}],
-        }
-
-        processor = PaperOCRProcessor(vision_provider='google')
-        parsed = processor._parse_paper_with_llm(
-            'irrelevant raw ocr text',
-            context={'class_name': 'Five', 'subject_name': 'Social Studies'},
-        )
-
-        mock_post.assert_called_once()
-        self.assertEqual(parsed['header']['class_label'], 'FIFTH')
-        self.assertEqual(len(parsed['sections']), 2)
-        self.assertEqual(parsed['sections'][1]['counted_count'], 5)
-        self.assertEqual(parsed['sections'][1]['shown_count'], 7)
-        self.assertEqual(parsed['computed_total_marks'], 30.0)
-
-    @patch('examinations.paper_ocr_processor.requests.post')
-    def test_parse_paper_with_llm_falls_back_on_bad_json(self, mock_post):
-        mock_response = mock_post.return_value
-        mock_response.raise_for_status.return_value = None
-        mock_response.json.return_value = {
-            'choices': [{'message': {'content': 'not valid json at all'}}],
-        }
-
-        processor = PaperOCRProcessor(vision_provider='google')
-        parsed = processor._parse_paper_with_llm('Q1. What is 2+2?\nQ2. Name a planet.', context=None)
-
-        # Falls back to pattern-based extraction, still shaped as header/sections/questions.
-        self.assertIn('header', parsed)
-        self.assertIn('sections', parsed)
-        self.assertIsInstance(parsed['questions'], list)
-
-
-class MultiPageContinuationPromptTests(TestCase):
-    """_build_continuation_hint / _build_extraction_prompt: page 2+ of a multi-page
-    capture must carry forward a summary of prior pages, and page 1 must not."""
-
-    def test_no_continuation_context_produces_empty_hint(self):
-        self.assertEqual(_build_continuation_hint(None), '')
-        self.assertEqual(_build_continuation_hint({}), '')
-
-    def test_continuation_hint_includes_page_number_and_last_section(self):
-        hint = _build_continuation_hint({
-            'page_number': 2,
-            'header': {'class_label': 'FIFTH', 'subject_label': 'SS'},
-            'last_section': {
-                'title': 'Section B',
-                'instruction': 'Attempt any five Questions',
-                'question_type_guess': 'SHORT',
-            },
-            'questions_so_far': 3,
-            'marks_so_far': 15,
-        })
-
-        self.assertIn('page 2', hint)
-        self.assertIn("class_label: 'FIFTH'", hint)
-        self.assertIn("'Section B'", hint)
-        self.assertIn('Attempt any five Questions', hint)
-        self.assertIn('3 question(s)', hint)
-        self.assertIn('15 mark(s)', hint)
-
-    def test_continuation_hint_handles_no_prior_sections(self):
-        hint = _build_continuation_hint({
-            'page_number': 2,
-            'header': {},
-            'last_section': None,
-            'questions_so_far': 0,
-            'marks_so_far': 0,
-        })
-
-        self.assertIn('no sections extracted yet', hint)
-
-    def test_prompt_omits_continuation_block_when_absent(self):
-        # Rule 8's static text always mentions "MULTI-PAGE CONTEXT" (it's a
-        # conditional instruction for the model to follow *if* present) -- so assert
-        # on the dynamic hint's own wording instead of that static phrase.
-        prompt = _build_extraction_prompt(ocr_text='some text', continuation_context=None)
-        self.assertNotIn('is page', prompt)
-        self.assertNotIn('Page(s) before this one', prompt)
-
-    def test_prompt_includes_continuation_block_when_present(self):
-        prompt = _build_extraction_prompt(
-            ocr_text='some text',
-            continuation_context={
-                'page_number': 2,
-                'header': {},
-                'last_section': None,
-                'questions_so_far': 0,
-                'marks_so_far': 0,
-            },
-        )
-        self.assertIn('MULTI-PAGE CONTEXT', prompt)
-
-
-class BuildContinuationContextFromPriorPagesTests(TestCase):
-    """tasks._build_continuation_context reads prior PaperUpload rows in the same
-    group_id, scoped to the same school, to feed the prompt builder above."""
+class PaperUploadGroupStatusTests(TestCase):
+    """GET paper-uploads/group-status/: the declared page count drives completeness."""
 
     @classmethod
     def setUpTestData(cls):
         cls.school = _make_school()
-        cls.other_school = _make_school(suffix='-cc')
+        cls.other_school = _make_school(suffix='-gs')
         cls.user = get_user_model().objects.create_superuser(
-            username='continuation_admin',
-            email='continuation_admin@test.com',
-            password='test12345',
+            username='group_status_admin', email='group_status_admin@test.com', password='test12345',
         )
 
-    def _make_upload(self, school, group_id, page_number, ai_extracted_json=None):
+    def setUp(self):
+        import uuid
+        self.group_id = uuid.uuid4()
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.header = {'HTTP_X_SCHOOL_ID': str(self.school.id)}
+
+    def _page(self, number, status_value=PaperUpload.Status.EXTRACTED, school=None, extracted=None):
         return PaperUpload.objects.create(
-            school=school,
-            uploaded_by=self.user,
-            image_url='https://example.test/p.png',
-            group_id=group_id,
-            page_number=page_number,
-            ai_extracted_json=ai_extracted_json,
-            status=PaperUpload.Status.EXTRACTED,
+            school=school or self.school, uploaded_by=self.user, image_url='https://example.test/p.png',
+            group_id=self.group_id, page_number=number, status=status_value,
+            ai_extracted_json=extracted if extracted is not None else {'scan_mode': 'blocks', 'header': {}, 'blocks': [
+                {'id': f'b{number}', 'type': 'section_heading', 'title': f'S{number}', 'data': {}}]},
         )
 
-    def test_returns_none_for_page_one(self):
-        import uuid
-        page1 = self._make_upload(self.school, uuid.uuid4(), 1)
-        self.assertIsNone(_build_continuation_context(page1))
-
-    def test_returns_none_when_group_id_absent(self):
-        page = PaperUpload.objects.create(
-            school=self.school,
-            uploaded_by=self.user,
-            image_url='https://example.test/p.png',
-            page_number=2,  # nonsensical without a group, but must still short-circuit
-            status=PaperUpload.Status.EXTRACTED,
+    def _get(self, total_pages):
+        return self.client.get(
+            '/api/examinations/paper-uploads/group-status/',
+            {'group_id': str(self.group_id), 'total_pages': total_pages}, **self.header,
         )
-        self.assertIsNone(_build_continuation_context(page))
 
-    def test_summarizes_prior_page_for_page_two(self):
-        import uuid
-        group_id = uuid.uuid4()
-        self._make_upload(self.school, group_id, 1, ai_extracted_json={
-            'header': {'class_label': 'FIFTH', 'subject_label': 'SS'},
-            'sections': [{'title': 'Section A', 'instruction': None, 'question_type_guess': 'MCQ'}],
-            'questions': [{'question_text': 'Q1'}, {'question_text': 'Q2'}],
-            'computed_total_marks': 10,
-        })
-        page2 = self._make_upload(self.school, group_id, 2)
+    def test_reports_missing_pages_and_withholds_the_result(self):
+        self._page(1)
+        body = self._get(3).json()
+        self.assertFalse(body['complete'])
+        self.assertEqual(body['missing_pages'], [2, 3])
+        self.assertIsNone(body['result'])
 
-        context = _build_continuation_context(page2)
+    def test_failed_page_blocks_completion_and_a_retry_replaces_it(self):
+        self._page(1)
+        self._page(2, PaperUpload.Status.FAILED)
+        body = self._get(2).json()
+        self.assertEqual(body['failed_pages'], [2])
+        self.assertFalse(body['complete'])
+        self._page(2)  # the retry is a newer upload for the same page number
+        body = self._get(2).json()
+        self.assertTrue(body['complete'])
+        self.assertEqual(body['failed_pages'], [])
 
-        self.assertEqual(context['page_number'], 2)
-        self.assertEqual(context['header']['class_label'], 'FIFTH')
-        self.assertEqual(context['last_section']['title'], 'Section A')
-        self.assertEqual(context['questions_so_far'], 2)
-        self.assertEqual(context['marks_so_far'], 10)
+    def test_returns_the_merged_blocks_once_every_declared_page_is_extracted(self):
+        self._page(2)
+        self._page(1)
+        body = self._get(2).json()
+        self.assertTrue(body['complete'])
+        self.assertEqual([b['title'] for b in body['result']['blocks']], ['S1', 'S2'])
 
-    def test_does_not_leak_another_schools_group_id_collision(self):
-        """A group_id that happens to also exist under another school must not
-        contribute that school's extraction data as continuation context."""
-        import uuid
-        group_id = uuid.uuid4()
-        self._make_upload(self.other_school, group_id, 1, ai_extracted_json={
-            'header': {'class_label': 'OTHER SCHOOL CLASS'},
-            'sections': [{'title': 'Other School Section', 'instruction': None, 'question_type_guess': 'MCQ'}],
-            'questions': [{'question_text': 'Q1'}],
-            'computed_total_marks': 5,
-        })
-        page2 = self._make_upload(self.school, group_id, 2)
+    def test_a_page_read_by_the_removed_old_scan_gives_no_result(self):
+        """Phase 7: a capture started by the old questions scan before the deploy is not mixed into blocks."""
+        self._page(1, extracted={'sections': [{'title': 'S1', 'questions': []}]})
+        body = self._get(1).json()
+        self.assertTrue(body['complete'])
+        self.assertIsNone(body['result'])
 
-        context = _build_continuation_context(page2)
+    def test_rejects_a_missing_or_out_of_range_page_count(self):
+        self.assertEqual(self._get(0).status_code, 400)
+        self.assertEqual(self._get(31).status_code, 400)
+        response = self.client.get('/api/examinations/paper-uploads/group-status/', **self.header)
+        self.assertEqual(response.status_code, 400)
 
-        # This school has no prior page in this group_id -- must come back None,
-        # not the other school's data.
-        self.assertIsNone(context)
+    def test_never_reads_another_schools_pages(self):
+        self._page(1, school=self.other_school)
+        self.assertEqual(self._get(1).json()['missing_pages'], [1])
 
 
 class PaperUploadContextPersistenceTests(TestCase):
@@ -1199,7 +914,7 @@ class PaperUploadContextPersistenceTests(TestCase):
         image = SimpleUploadedFile('paper.png', TINY_PNG_BYTES, content_type='image/png')
         response = self.client.post(
             '/api/examinations/paper-uploads/upload-image/',
-            {'image': image, 'class_obj': self.class_obj.id, 'subject': self.subject.id},
+            {'image': image, 'class_obj': self.class_obj.id, 'subject': self.subject.id, 'mode': 'blocks'},
             format='multipart',
             **self.school_header,
         )
@@ -1217,7 +932,7 @@ class PaperUploadContextPersistenceTests(TestCase):
         image = SimpleUploadedFile('paper.png', TINY_PNG_BYTES, content_type='image/png')
         response = self.client.post(
             '/api/examinations/paper-uploads/upload-image/',
-            {'image': image},
+            {'image': image, 'mode': 'blocks'},
             format='multipart',
             **self.school_header,
         )
@@ -1226,12 +941,26 @@ class PaperUploadContextPersistenceTests(TestCase):
         upload = PaperUpload.objects.get(id=response.json()['id'])
         self.assertIsNone(upload.context_class_id)
         self.assertIsNone(upload.context_subject_id)
+        self.assertEqual(upload.ai_extracted_json, {'scan_mode': 'blocks'})
+
+    @patch('examinations.tasks.process_paper_upload_ocr')
+    @patch('core.storage.SupabaseStorageService.upload_file')
+    def test_upload_without_the_blocks_mode_is_refused(self, mock_upload_file, mock_ocr_task):
+        """Phase 7: the old questions scan is gone; only an app from before Phase 6 sends no mode."""
+        image = SimpleUploadedFile('paper.png', TINY_PNG_BYTES, content_type='image/png')
+        response = self.client.post(
+            '/api/examinations/paper-uploads/upload-image/', {'image': image}, format='multipart',
+            **self.school_header,
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('Update the app', response.json()['detail'])
+        mock_upload_file.assert_not_called()
+        self.assertFalse(PaperUpload.objects.exists())
 
 
 class PaperUploadMultiPageGroupingTests(TestCase):
     """group_id/page_number let the frontend chain sequential page uploads into one
-    multi-page capture session -- see backend/examinations/tasks.py's continuation
-    context lookup, which relies on this grouping to find the prior page(s)."""
+    multi-page capture session; group-status joins the pages of one group."""
 
     @classmethod
     def setUpTestData(cls):
@@ -1249,7 +978,7 @@ class PaperUploadMultiPageGroupingTests(TestCase):
         self.school_header = {'HTTP_X_SCHOOL_ID': str(self.school.id)}
 
     def _upload(self, group_id=None, page_number=None):
-        data = {'image': SimpleUploadedFile('paper.png', TINY_PNG_BYTES, content_type='image/png')}
+        data = {'image': SimpleUploadedFile('paper.png', TINY_PNG_BYTES, content_type='image/png'), 'mode': 'blocks'}
         if group_id is not None:
             data['group_id'] = str(group_id)
         if page_number is not None:
@@ -1301,6 +1030,7 @@ class PaperUploadMultiPageGroupingTests(TestCase):
             {
                 'image': SimpleUploadedFile('paper.png', TINY_PNG_BYTES, content_type='image/png'),
                 'group_id': first['group_id'],
+                'mode': 'blocks',
             },
             format='multipart',
             **other_header,
@@ -1401,373 +1131,24 @@ class ConfirmExtractionFeedbackOnlyTests(TestCase):
         self.assertEqual(self.upload.status, PaperUpload.Status.CONFIRMED)
         self.assertEqual(self.upload.exam_paper_id, self.exam_paper.id)
 
-    def test_confirm_without_exam_paper_id_still_creates_everything_legacy(self):
+    def test_confirm_without_a_paper_or_worksheet_is_refused(self):
+        """Phase 7: the old one-shot confirm that created the paper itself was removed."""
         exam_paper_count_before = ExamPaper.objects.count()
-        question_count_before = Question.objects.count()
-
         response = self.client.post(
             f'/api/examinations/paper-uploads/{self.upload.id}/confirm/',
-            {
-                'confirmed_data': {
-                    'questions': [
-                        {'question_text': 'Brand new question', 'question_type': 'SHORT', 'marks': 3},
-                    ],
-                },
-                'paper_metadata': {
-                    'class_obj': self.class_obj.id,
-                    'subject': self.subject.id,
-                    'paper_title': 'Legacy Flow Paper',
-                },
-            },
+            {'confirmed_data': {'questions': [{'question_text': 'Brand new question', 'question_type': 'SHORT', 'marks': 3}]},
+             'paper_metadata': {'class_obj': self.class_obj.id, 'subject': self.subject.id}},
             format='json',
             **self.school_header,
         )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(ExamPaper.objects.count(), exam_paper_count_before + 1)
-        self.assertEqual(Question.objects.count(), question_count_before + 1)
-        self.assertEqual(response.json()['questions_created'], 1)
-
-
-class PaperExportLayoutTests(TestCase):
-    """Unit tests for the shared DOCX/PDF layout-plan builder."""
-
-    @classmethod
-    def setUpTestData(cls):
-        cls.school = _make_school()
-        cls.class_obj = Class.objects.create(school=cls.school, name='Class 5', grade_level=5)
-        cls.subject = Subject.objects.create(school=cls.school, name='Social Studies', code='SS')
-
-    def _make_paper(self, structure, render_options=None):
-        return ExamPaper.objects.create(
-            school=self.school,
-            class_obj=self.class_obj,
-            subject=self.subject,
-            paper_title='Term 2 Examination',
-            total_marks=Decimal('60'),
-            duration_minutes=90,
-            structure=structure,
-            render_options=render_options or {},
-        )
-
-    def _attach_question(self, paper, order, section_key, **kwargs):
-        question = Question.objects.create(
-            school=self.school,
-            subject=self.subject,
-            question_text=kwargs.pop('question_text', f'Question {order}'),
-            question_type=kwargs.pop('question_type', 'SHORT'),
-            marks=kwargs.pop('marks', 5),
-            **kwargs,
-        )
-        paper_question = PaperQuestion.objects.create(
-            exam_paper=paper,
-            question=question,
-            question_order=order,
-            section_key=section_key,
-            marks_override=question.marks,
-        )
-        paper_question.sync_question_snapshot()
-        return paper_question
-
-    def test_legacy_paper_returns_none(self):
-        from .paper_export_layout import build_export_layout
-
-        paper = self._make_paper(structure=[])
-        self.assertIsNone(build_export_layout(paper))
-
-    def test_fill_blank_group_becomes_one_question_with_generic_numbered_blanks(self):
-        from .paper_export_layout import build_export_layout
-
-        # type_data.items are the *answers* the teacher typed into the composer's "Answer
-        # for blank N" fields (QuestionSlotEditor.jsx) -- mirrored into
-        # type_data.accepted_answers for grading. Printing that text used to leak the
-        # answer straight onto the student paper (e.g. "The capital of Pakistan is" would
-        # actually be an answer like "Islamabad", printed right next to its own blank), so
-        # the export now only prints a generic numbered blank per item and never echoes
-        # its content -- the question stem (question_text) carries the actual prompt.
-        paper = self._make_paper(structure=[
-            {
-                'key': 'sec_fill', 'title': 'Q1', 'instruction': None,
-                'question_type': 'FILL_BLANK', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '5',
-            },
-        ])
-        self._attach_question(
-            paper, order=1, section_key='sec_fill',
-            question_text='Fill in the blanks:', question_type='FILL_BLANK', marks=5,
-            type_data={'items': ['Islamabad', '100', '']},  # third is a discarded empty blank
-        )
-
-        layout = build_export_layout(paper)
-        section = layout['blocks'][0]
-        self.assertEqual(section['section_marks'], Decimal('5'))
-        self.assertEqual(len(section['items']), 1)
-
-        item = section['items'][0]
-        self.assertEqual(item['question_type'], 'FILL_BLANK')
-        self.assertEqual(item['marks'], 5)
-        self.assertEqual(item['fill_blank_items'], [
-            'Blank 1: __________',
-            'Blank 2: __________',
-        ])
-
-    def test_matching_shuffle_is_deterministic_across_rebuilds(self):
-        from .paper_export_layout import build_export_layout
-
-        paper = self._make_paper(structure=[
-            {
-                'key': 'sec_match', 'title': 'Q2', 'instruction': None,
-                'question_type': 'MATCHING', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '5',
-            },
-        ])
-        self._attach_question(
-            paper, order=1, section_key='sec_match',
-            question_text='Match the columns:', question_type='MATCHING', marks=5,
-            type_data={'pairs': [
-                {'left': 'France', 'right': 'Paris'},
-                {'left': 'Japan', 'right': 'Tokyo'},
-                {'left': 'Italy', 'right': 'Rome'},
-                {'left': 'Egypt', 'right': 'Cairo'},
-            ]},
-        )
-
-        first = build_export_layout(paper)
-        second = build_export_layout(paper)
-
-        first_pairs = first['blocks'][0]['items'][0]['matching_pairs']
-        second_pairs = second['blocks'][0]['items'][0]['matching_pairs']
-
-        self.assertEqual(first_pairs, second_pairs, 're-exports must reproduce the same shuffle')
-        self.assertEqual([p['left'] for p in first_pairs], ['France', 'Japan', 'Italy', 'Egypt'])
-        self.assertEqual(
-            {p['right'] for p in first_pairs},
-            {'Paris', 'Tokyo', 'Rome', 'Cairo'},
-        )
-
-    def test_choice_section_renders_all_shown_counts_marks_by_counted(self):
-        from .paper_export_layout import build_export_layout
-
-        paper = self._make_paper(structure=[
-            {
-                'key': 'sec_choice', 'title': 'Q4', 'instruction': 'Attempt any five Questions.',
-                'question_type': 'SHORT', 'slots_shown': 7, 'slots_counted': 5,
-                'marks_per_question': '5',
-            },
-        ])
-        for i in range(7):
-            self._attach_question(paper, order=i + 1, section_key='sec_choice', marks=5)
-
-        layout = build_export_layout(paper)
-        section = layout['blocks'][0]
-
-        self.assertEqual(len(section['items']), 7, 'all attached questions must render, not just the counted number')
-        self.assertEqual(section['section_marks'], Decimal('25'))
-
-    def test_answer_lines_toggle(self):
-        from .paper_export_layout import build_export_layout
-
-        structure = [
-            {
-                'key': 'sec_short', 'title': 'Q1', 'instruction': None,
-                'question_type': 'SHORT', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '5',
-            },
-        ]
-        paper_with_lines = self._make_paper(structure=structure, render_options={'answer_lines': True})
-        self._attach_question(paper_with_lines, order=1, section_key='sec_short', question_type='SHORT', marks=5)
-
-        paper_without_lines = self._make_paper(structure=structure, render_options={'answer_lines': False})
-        self._attach_question(paper_without_lines, order=1, section_key='sec_short', question_type='SHORT', marks=5)
-
-        with_lines = build_export_layout(paper_with_lines)
-        without_lines = build_export_layout(paper_without_lines)
-
-        self.assertEqual(with_lines['blocks'][0]['items'][0]['answer_lines'], 3)
-        self.assertEqual(without_lines['blocks'][0]['items'][0]['answer_lines'], 0)
-
-    def test_unassigned_questions_render_in_trailing_block(self):
-        from .paper_export_layout import build_export_layout
-
-        paper = self._make_paper(structure=[
-            {
-                'key': 'sec_a', 'title': 'Q1', 'instruction': None,
-                'question_type': 'SHORT', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '5',
-            },
-        ])
-        self._attach_question(paper, order=1, section_key='sec_a', question_type='SHORT', marks=5)
-        self._attach_question(paper, order=2, section_key='', question_type='SHORT', marks=3)
-
-        layout = build_export_layout(paper)
-        self.assertEqual(len(layout['blocks']), 2)
-        self.assertEqual(layout['blocks'][0]['type'], 'section')
-        self.assertEqual(layout['blocks'][1]['type'], 'unstructured')
-        self.assertEqual(len(layout['blocks'][1]['items']), 1)
-        # The lone section is question group 1, so its one item is its first lettered
-        # part; the unassigned question has no section to belong to, so it just gets
-        # the next plain group number with no letter.
-        self.assertEqual(layout['blocks'][0]['items'][0]['number'], '1(a)')
-        self.assertEqual(layout['blocks'][1]['items'][0]['number'], '2')
-
-    def test_docx_generation_smoke_test_structured_and_legacy(self):
-        if importlib.util.find_spec('docx') is None:
-            self.skipTest('python-docx is not installed in this environment.')
-
-        from .docx_generator import ExamPaperDOCXGenerator
-
-        structured_paper = self._make_paper(structure=[
-            {
-                'key': 'sec_a', 'title': 'Q1', 'instruction': None,
-                'question_type': 'SHORT', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '5',
-            },
-        ], render_options={'answer_lines': True})
-        self._attach_question(structured_paper, order=1, section_key='sec_a', question_type='SHORT', marks=5)
-
-        legacy_paper = self._make_paper(structure=[])
-        self._attach_question(legacy_paper, order=1, section_key='', question_type='SHORT', marks=5)
-
-        self.assertGreater(len(ExamPaperDOCXGenerator(structured_paper).generate()), 0)
-        self.assertGreater(len(ExamPaperDOCXGenerator(legacy_paper).generate()), 0)
-
-    def test_render_item_carries_question_and_option_diagram_urls(self):
-        """Diagram Mode: question_image_url and per-option *_image_url should flow
-        through into the render item unchanged, so PDF/DOCX generators can draw them."""
-        from .paper_export_layout import build_export_layout
-
-        paper = self._make_paper(structure=[
-            {
-                'key': 'sec_mcq', 'title': 'Q1', 'instruction': None,
-                'question_type': 'MCQ', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '1',
-            },
-        ])
-        self._attach_question(
-            paper, order=1, section_key='sec_mcq', question_type='MCQ', marks=1,
-            question_image_url='https://cdn.test/question.png',
-            option_a='Square', option_b='Circle', option_c='', option_d='',
-            option_a_image_url='https://cdn.test/option_a.png',
-        )
-
-        layout = build_export_layout(paper)
-        item = layout['blocks'][0]['items'][0]
-
-        self.assertEqual(item['question_image_url'], 'https://cdn.test/question.png')
-        self.assertEqual(item['option_images']['A'], 'https://cdn.test/option_a.png')
-        self.assertIsNone(item['option_images']['B'])
-
-    def test_render_item_option_images_none_when_no_option_has_one(self):
-        from .paper_export_layout import build_export_layout
-
-        paper = self._make_paper(structure=[
-            {
-                'key': 'sec_mcq', 'title': 'Q1', 'instruction': None,
-                'question_type': 'MCQ', 'slots_shown': 1, 'slots_counted': 1,
-                'marks_per_question': '1',
-            },
-        ])
-        self._attach_question(
-            paper, order=1, section_key='sec_mcq', question_type='MCQ', marks=1,
-            option_a='Square', option_b='Circle', option_c='Triangle', option_d='Hexagon',
-        )
-
-        layout = build_export_layout(paper)
-        item = layout['blocks'][0]['items'][0]
-        self.assertIsNone(item['option_images'])
-
-
-class DiagramModeExportRenderingTests(TestCase):
-    """PDF/DOCX must actually draw a Diagram Mode image, not just carry its URL
-    through the layout plan -- see pdf_generator._load_image_stream and
-    docx_generator._fetch_image_stream for why the URL can't be handed to
-    ReportLab/python-docx directly."""
-
-    @classmethod
-    def setUpTestData(cls):
-        cls.school = _make_school('_diagram_export')
-        cls.class_obj = Class.objects.create(school=cls.school, name='Class 6', grade_level=6)
-        cls.subject = Subject.objects.create(school=cls.school, name='Mathematics', code='MATH_DIAG')
-
-    # 1x1 transparent PNG -- smallest input ReportLab/Pillow will actually decode,
-    # so the smoke test exercises the real Image()/add_picture() call, not a mock.
-    _PNG_BYTES = base64.b64decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
-    )
-
-    def _make_paper(self):
-        return ExamPaper.objects.create(
-            school=self.school,
-            class_obj=self.class_obj,
-            subject=self.subject,
-            paper_title='Geometry Quiz',
-            total_marks=Decimal('1'),
-            duration_minutes=20,
-            structure=[
-                {
-                    'key': 'sec_mcq', 'title': 'Q1', 'instruction': None,
-                    'question_type': 'MCQ', 'slots_shown': 1, 'slots_counted': 1,
-                    'marks_per_question': '1',
-                },
-            ],
-        )
-
-    def _attach_mcq_with_diagrams(self, paper):
-        question = Question.objects.create(
-            school=self.school,
-            subject=self.subject,
-            question_text='Which of these is a rhombus?',
-            question_type='MCQ',
-            marks=1,
-            question_image_url='https://cdn.test/question.png',
-            option_a='', option_b='Circle', option_c='', option_d='',
-            option_a_image_url='https://cdn.test/option_a.png',
-        )
-        paper_question = PaperQuestion.objects.create(
-            exam_paper=paper, question=question, question_order=1,
-            section_key='sec_mcq', marks_override=1,
-        )
-        paper_question.sync_question_snapshot()
-        return paper_question
-
-    def test_pdf_generation_embeds_question_and_option_diagrams(self):
-        if importlib.util.find_spec('reportlab') is None:
-            self.skipTest('reportlab is not installed in this environment.')
-
-        from .pdf_generator import ExamPaperPDFGenerator
-
-        paper = self._make_paper()
-        self._attach_mcq_with_diagrams(paper)
-
-        with patch('examinations.pdf_generator.requests.get') as mock_get:
-            mock_get.return_value.content = self._PNG_BYTES
-            mock_get.return_value.raise_for_status = lambda: None
-            pdf_bytes = ExamPaperPDFGenerator(paper).generate()
-
-        self.assertGreater(len(pdf_bytes), 0)
-        self.assertGreaterEqual(mock_get.call_count, 2)  # question image + option A image
-
-    def test_docx_generation_embeds_question_and_option_diagrams(self):
-        if importlib.util.find_spec('docx') is None:
-            self.skipTest('python-docx is not installed in this environment.')
-
-        from .docx_generator import ExamPaperDOCXGenerator
-
-        paper = self._make_paper()
-        self._attach_mcq_with_diagrams(paper)
-
-        with patch('examinations.docx_generator.requests.get') as mock_get:
-            mock_get.return_value.content = self._PNG_BYTES
-            mock_get.return_value.raise_for_status = lambda: None
-            docx_bytes = ExamPaperDOCXGenerator(paper).generate()
-
-        self.assertGreater(len(docx_bytes), 0)
-        self.assertGreaterEqual(mock_get.call_count, 2)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(ExamPaper.objects.count(), exam_paper_count_before)
+        self.upload.refresh_from_db()
+        self.assertEqual(self.upload.status, PaperUpload.Status.EXTRACTED)
 
 
 class WorksheetLifecycleTests(TestCase):
-    """Mirrors ExamPaperDraftAutosaveTests -- ensure-draft -> autosave (manual
-    items) -> generate-pdf/docx -> duplicate, for the Worksheet sibling model."""
+    """ensure-draft, the old app's autosave (409), print/Word and duplicate for worksheets."""
 
     @classmethod
     def setUpTestData(cls):
@@ -1829,90 +1210,31 @@ class WorksheetLifecycleTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_autosave_creates_items_and_snapshots(self):
-        draft = self._ensure_draft(
-            structure=[
-                {
-                    'key': 'sec_1',
-                    'title': 'Section A',
-                    'question_type': 'SHORT',
-                    'slots_shown': 3,
-                    'slots_counted': 3,
-                    'marks_per_question': '0',
-                }
-            ],
+    def _old_item(self, worksheet_id, text):
+        """An old-style (pre-block) worksheet row, as worksheets made before Phase 6b were stored."""
+        question = Question.objects.create(
+            school=self.school, subject=self.subject, question_text=text, question_type='SHORT',
+            difficulty_level='EASY', marks=Decimal('1'),
         )
+        item = WorksheetItem.objects.create(worksheet_id=worksheet_id, question=question, item_order=1)
+        item.sync_item_snapshot()
+        return item
 
-        autosave_response = self.client.post(
-            f"/api/examinations/worksheets/{draft['id']}/autosave/",
-            {
-                'manual_items': [
-                    {
-                        'question_text': 'Simplify 4/8.',
-                        'question_type': 'SHORT',
-                        'difficulty_level': 'EASY',
-                        'marks': '0',
-                        'answer_text': '1/2',
-                        'item_order': 1,
-                        'section_key': 'sec_1',
-                    }
-                ]
-            },
-            format='json',
-            **self.school_header,
-        )
-
-        self.assertEqual(autosave_response.status_code, 200, autosave_response.content)
-        data = autosave_response.json()
-        self.assertEqual(data['item_count'], 1)
-        self.assertEqual(len(data['items']), 1)
-        self.assertEqual(Question.objects.count(), 1)
-        self.assertEqual(data['items'][0]['section_key'], 'sec_1')
-
-        item = WorksheetItem.objects.get(worksheet_id=draft['id'])
-        self.assertEqual(item.question.question_text, 'Simplify 4/8.')
-        self.assertEqual(item.item_snapshot['question_text'], 'Simplify 4/8.')
-
-    def test_autosave_attaches_existing_bank_question_without_duplicating(self):
+    def test_autosave_with_the_old_item_list_is_refused(self):
+        """Phase 7: only an app build from before Phase 6 still sends manual_items."""
         draft = self._ensure_draft()
-        bank_question = Question.objects.create(
-            school=self.school,
-            subject=self.subject,
-            question_text='Pre-existing bank question',
-            question_type='SHORT',
-            difficulty_level='MEDIUM',
-            marks=Decimal('0'),
-        )
-
-        autosave_response = self.client.post(
+        response = self.client.post(
             f"/api/examinations/worksheets/{draft['id']}/autosave/",
-            {
-                'manual_items': [
-                    {
-                        'question_id': bank_question.id,
-                        'question_text': bank_question.question_text,
-                        'question_type': bank_question.question_type,
-                        'item_order': 1,
-                    }
-                ]
-            },
+            {'manual_items': [{'question_text': 'Simplify 4/8.', 'question_type': 'SHORT', 'item_order': 1}]},
             format='json',
             **self.school_header,
         )
-
-        self.assertEqual(autosave_response.status_code, 200, autosave_response.content)
-        self.assertEqual(Question.objects.count(), 1, 'must reuse the bank question, not duplicate it')
-        item = WorksheetItem.objects.get(worksheet_id=draft['id'])
-        self.assertEqual(item.question_id, bank_question.id)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(Question.objects.count(), 0)
 
     def test_duplicate_copies_items_as_new_draft(self):
         draft = self._ensure_draft()
-        self.client.post(
-            f"/api/examinations/worksheets/{draft['id']}/autosave/",
-            {'manual_items': [{'question_text': 'Q1', 'question_type': 'SHORT', 'item_order': 1}]},
-            format='json',
-            **self.school_header,
-        )
+        self._old_item(draft['id'], 'Q1')
 
         response = self.client.post(
             f"/api/examinations/worksheets/{draft['id']}/duplicate/",
@@ -1927,101 +1249,303 @@ class WorksheetLifecycleTests(TestCase):
         self.assertEqual(clone['item_count'], 1)
         self.assertEqual(Worksheet.objects.count(), 2)
 
-    def test_generate_pdf_and_docx_smoke(self):
-        if importlib.util.find_spec('reportlab') is None or importlib.util.find_spec('docx') is None:
-            self.skipTest('reportlab/python-docx not installed in this environment.')
+    def test_old_worksheet_pdf_is_409_and_word_comes_from_the_block_renderer(self):
+        import io
+        from docx import Document
 
-        draft = self._ensure_draft(
-            structure=[
-                {
-                    'key': 'sec_1', 'title': 'Section A', 'question_type': 'SHORT',
-                    'slots_shown': 1, 'slots_counted': 1, 'marks_per_question': '0',
-                }
-            ],
-        )
-        self.client.post(
-            f"/api/examinations/worksheets/{draft['id']}/autosave/",
-            {'manual_items': [{'question_text': 'Q1', 'question_type': 'SHORT', 'item_order': 1, 'section_key': 'sec_1'}]},
-            format='json',
-            **self.school_header,
-        )
+        draft = self._ensure_draft()
+        self._old_item(draft['id'], 'Simplify 4/8.')
 
         pdf_response = self.client.get(
             f"/api/examinations/worksheets/{draft['id']}/generate-pdf/",
             **self.school_header,
         )
-        self.assertEqual(pdf_response.status_code, 200)
-        self.assertEqual(pdf_response['Content-Type'], 'application/pdf')
+        self.assertEqual(pdf_response.status_code, 409)
 
         docx_response = self.client.get(
             f"/api/examinations/worksheets/{draft['id']}/generate-docx/",
             **self.school_header,
         )
         self.assertEqual(docx_response.status_code, 200)
+        text = ' '.join(p.text for p in Document(io.BytesIO(docx_response.content)).paragraphs)
+        self.assertIn('Simplify 4/8.', text)
+
+    def test_worksheet_uploads_endpoint_is_gone(self):
+        response = self.client.get('/api/examinations/worksheet-uploads/', **self.school_header)
+        self.assertEqual(response.status_code, 404)
 
 
-class WorksheetUploadTests(TestCase):
-    """Upload -> OCR (mocked) -> confirm, mirroring PaperUploadContextPersistenceTests
-    but against WorksheetUpload/Worksheet."""
+class PaperOcrReliabilityTests(SimpleTestCase):
+    def test_call_task_does_not_rerun_when_eager_delay_already_ran(self):
+        """.delay() in eager mode runs the task inline; an error raised afterwards (bad
+        result-backend URL) must not trigger a second run -- that doubled OCR cost."""
+        from core.task_utils import call_task
 
+        calls = []
+
+        def task_body(upload_id):
+            calls.append(upload_id)
+
+        task_body.delay = lambda *a, **k: (task_body(*a, **k), (_ for _ in ()).throw(RuntimeError('bad rediss url')))
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            self.assertFalse(call_task(task_body, 5))
+        self.assertEqual(calls, [5])
+
+    @patch('examinations.tasks.process_paper_upload_ocr')
+    def test_start_paper_ocr_runs_once_when_eager(self, mock_task):
+        from examinations.tasks import start_paper_ocr
+
+        with override_settings(CELERY_TASK_ALWAYS_EAGER=True):
+            start_paper_ocr(7)
+        mock_task.assert_called_once_with(7)
+
+    def test_org_ids_are_masked_in_provider_errors(self):
+        from examinations.paper_ocr_processor import _mask_provider_ids
+
+        self.assertEqual(_mask_provider_ids('organization `org_01kffk1mhce8` x'), 'organization `org_***` x')
+
+
+# ---------------------------------------------------------------------------
+# Paper page photos: compressed storage, page photos in group-status, source-pages,
+# cleanup of unsaved pages
+# ---------------------------------------------------------------------------
+import io
+from datetime import timedelta
+from unittest.mock import PropertyMock
+
+from django.core.management import call_command
+from django.utils import timezone
+from PIL import Image
+
+
+def _image_bytes(size, fmt='JPEG', mode='RGB', exif_orientation=None):
+    image = Image.new(mode, size, (200, 120, 40) if mode == 'RGB' else (200, 120, 40, 255))
+    buffer = io.BytesIO()
+    kwargs = {}
+    if exif_orientation:
+        exif = Image.Exif()
+        exif[0x0112] = exif_orientation
+        kwargs['exif'] = exif
+    image.save(buffer, format=fmt, **kwargs)
+    return buffer.getvalue()
+
+
+class PaperImageCompressionTests(SimpleTestCase):
+    def _compress(self, data, content_type='image/jpeg'):
+        from core.storage import _compress_if_needed
+        return _compress_if_needed(data, content_type, 2000)
+
+    def test_oversized_photo_is_scaled_down_and_stored_as_jpeg(self):
+        data, content_type = self._compress(_image_bytes((4000, 3000), 'PNG'), 'image/png')
+        image = Image.open(io.BytesIO(data))
+        self.assertEqual(content_type, 'image/jpeg')
+        self.assertEqual(image.format, 'JPEG')
+        self.assertEqual(max(image.size), 2000)
+
+    def test_small_jpeg_is_stored_untouched(self):
+        original = _image_bytes((1200, 900))
+        data, content_type = self._compress(original)
+        self.assertEqual(data, original)
+        self.assertEqual(content_type, 'image/jpeg')
+
+    def test_camera_rotation_is_applied(self):
+        # Landscape pixels with EXIF orientation 6 (rotate 90 clockwise) must come out portrait.
+        data, _ = self._compress(_image_bytes((3000, 2000), exif_orientation=6))
+        width, height = Image.open(io.BytesIO(data)).size
+        self.assertGreater(height, width)
+
+    def test_transparent_png_is_flattened_to_rgb(self):
+        data, _ = self._compress(_image_bytes((2500, 1800), 'PNG', mode='RGBA'), 'image/png')
+        self.assertEqual(Image.open(io.BytesIO(data)).mode, 'RGB')
+
+    def test_a_file_that_is_not_an_image_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self._compress(b'not an image at all', 'application/pdf')
+
+    def test_upload_file_sends_the_compressed_bytes(self):
+        from core.storage import SupabaseStorageService
+
+        bucket = MagicMock()
+        client = MagicMock()
+        client.storage.from_.return_value = bucket
+        bucket.get_public_url.return_value = 'https://example.test/p.jpg'
+        service = SupabaseStorageService.__new__(SupabaseStorageService)
+        service.bucket = 'b'
+        with patch.object(SupabaseStorageService, 'is_configured', return_value=True), \
+                patch.object(SupabaseStorageService, 'client', new_callable=PropertyMock, return_value=client):
+            upload = SimpleUploadedFile('big.png', _image_bytes((4000, 3000), 'PNG'), content_type='image/png')
+            url = service.upload_file(upload, 'papers/1', 'paper_x.jpg', max_image_dimension=2000)
+        self.assertEqual(url, 'https://example.test/p.jpg')
+        kwargs = bucket.upload.call_args.kwargs
+        self.assertEqual(kwargs['file_options']['content-type'], 'image/jpeg')
+        self.assertEqual(kwargs['file_options']['upsert'], 'true')
+        self.assertEqual(max(Image.open(io.BytesIO(kwargs['file'])).size), 2000)
+        bucket.remove.assert_not_called()  # the pre-upload DELETE is gone
+
+
+class PaperPagePhotoApiTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.school = _make_school('_worksheet_upload')
+        cls.school = _make_school(suffix='-photo')
+        cls.other_school = _make_school(suffix='-photo2')
         cls.class_obj = Class.objects.create(school=cls.school, name='Class 5', grade_level=5)
-        cls.subject = Subject.objects.create(school=cls.school, name='English', code='ENG_WS')
+        cls.subject = Subject.objects.create(school=cls.school, name='Maths', code='MTH')
         cls.user = get_user_model().objects.create_superuser(
-            username='worksheet_upload_admin',
-            email='worksheet_upload_admin@test.com',
-            password='test12345',
+            username='photo_admin', email='photo_admin@test.com', password='test12345',
         )
 
     def setUp(self):
+        import uuid
+        self.group_id = uuid.uuid4()
         self.client = APIClient()
         self.client.force_authenticate(self.user)
-        self.school_header = {'HTTP_X_SCHOOL_ID': str(self.school.id)}
+        self.header = {'HTTP_X_SCHOOL_ID': str(self.school.id)}
 
-    def test_confirm_links_worksheet_and_marks_confirmed(self):
-        worksheet = Worksheet.objects.create(
-            school=self.school,
-            class_obj=self.class_obj,
-            subject=self.subject,
-            title='Scanned Worksheet',
-            source=Worksheet.Source.SCAN,
-        )
-        upload = WorksheetUpload.objects.create(
-            school=self.school,
-            uploaded_by=self.user,
-            image_url='https://cdn.test/worksheet.png',
-            status=WorksheetUpload.Status.EXTRACTED,
-            ai_extracted_json={'questions': []},
+    def _page(self, number, **extra):
+        return PaperUpload.objects.create(
+            school=self.school, uploaded_by=self.user, image_url=f'https://example.test/p{number}.jpg',
+            group_id=self.group_id, page_number=number, status=PaperUpload.Status.EXTRACTED,
+            ai_extracted_json={'scan_mode': 'blocks', 'header': {}, 'blocks': [
+                {'id': f'b{number}', 'type': 'section_heading', 'title': f'S{number}', 'data': {}}]},
+            **extra,
         )
 
-        response = self.client.post(
-            f"/api/examinations/worksheet-uploads/{upload.id}/confirm/",
-            {'worksheet_id': worksheet.id},
-            format='json',
-            **self.school_header,
-        )
+    def test_group_status_returns_each_pages_photo_and_each_blocks_page(self):
+        self._page(1)
+        self._page(2)
+        body = self.client.get(
+            '/api/examinations/paper-uploads/group-status/',
+            {'group_id': str(self.group_id), 'total_pages': 2}, **self.header,
+        ).json()
+        self.assertEqual([p['image_url'] for p in body['pages']],
+                         ['https://example.test/p1.jpg', 'https://example.test/p2.jpg'])
+        self.assertEqual([b['page_number'] for b in body['result']['blocks']], [1, 2])
 
-        self.assertEqual(response.status_code, 200, response.content)
-        upload.refresh_from_db()
-        self.assertEqual(upload.status, WorksheetUpload.Status.CONFIRMED)
-        self.assertEqual(upload.worksheet_id, worksheet.id)
+    def test_source_pages_lists_the_photos_of_a_saved_paper_in_page_order(self):
+        paper = ExamPaper.objects.create(
+            school=self.school, class_obj=self.class_obj, subject=self.subject, paper_title='Scanned',
+        )
+        self._page(2, exam_paper=paper)
+        self._page(1, exam_paper=paper)
+        response = self.client.get(f'/api/examinations/exam-papers/{paper.id}/source-pages/', **self.header)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([p['page_number'] for p in response.json()], [1, 2])
+        self.assertEqual(response.json()[0]['image_url'], 'https://example.test/p1.jpg')
 
-    def test_confirm_requires_extracted_status(self):
-        worksheet = Worksheet.objects.create(
-            school=self.school, class_obj=self.class_obj, subject=self.subject, title='X',
+    def test_source_pages_is_not_readable_from_another_school(self):
+        paper = ExamPaper.objects.create(
+            school=self.school, class_obj=self.class_obj, subject=self.subject, paper_title='Scanned',
         )
-        upload = WorksheetUpload.objects.create(
-            school=self.school, uploaded_by=self.user,
-            image_url='https://cdn.test/worksheet.png',
-            status=WorksheetUpload.Status.PENDING,
-        )
+        other_header = {'HTTP_X_SCHOOL_ID': str(self.other_school.id)}
+        response = self.client.get(f'/api/examinations/exam-papers/{paper.id}/source-pages/', **other_header)
+        self.assertEqual(response.status_code, 404)
 
-        response = self.client.post(
-            f"/api/examinations/worksheet-uploads/{upload.id}/confirm/",
-            {'worksheet_id': worksheet.id},
-            format='json',
-            **self.school_header,
-        )
+    def test_upload_rejects_a_file_that_is_not_an_image_with_a_clear_message(self):
+        from core.storage import SupabaseStorageService
+
+        class _Bucket:
+            def upload(self, *a, **k):
+                raise AssertionError('must not upload a non-image')
+
+            def get_public_url(self, *a, **k):
+                return ''
+
+        client = MagicMock()
+        client.storage.from_.return_value = _Bucket()
+        with patch.object(SupabaseStorageService, 'is_configured', return_value=True), \
+                patch.object(SupabaseStorageService, 'client', new_callable=PropertyMock, return_value=client):
+            response = self.client.post(
+                '/api/examinations/paper-uploads/upload-image/',
+                {'image': SimpleUploadedFile('x.png', b'definitely not a png', content_type='image/png'), 'mode': 'blocks'},
+                format='multipart', **self.header,
+            )
+        # Either the serializer's image validation or the storage guard rejects it: a 400, never a 500.
         self.assertEqual(response.status_code, 400)
+
+
+class CleanupPaperUploadsCommandTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.school = _make_school(suffix='-clean')
+        cls.class_obj = Class.objects.create(school=cls.school, name='Class 5', grade_level=5)
+        cls.subject = Subject.objects.create(school=cls.school, name='Maths', code='MTH')
+
+    def _upload(self, status_value, days_old, exam_paper=None):
+        upload = PaperUpload.objects.create(
+            school=self.school, image_url='https://x.supabase.co/storage/v1/object/public/atten-reg/papers/1/a.jpg',
+            status=status_value, exam_paper=exam_paper,
+        )
+        PaperUpload.objects.filter(pk=upload.pk).update(created_at=timezone.now() - timedelta(days=days_old))
+        return upload
+
+    def test_dry_run_changes_nothing(self):
+        stale = self._upload(PaperUpload.Status.FAILED, 40)
+        out = io.StringIO()
+        call_command('cleanup_paper_uploads', stdout=out)
+        self.assertTrue(PaperUpload.objects.filter(pk=stale.pk).exists())
+        self.assertIn('Dry run', out.getvalue())
+
+    def test_apply_deletes_only_old_unsaved_pages(self):
+        paper = ExamPaper.objects.create(
+            school=self.school, class_obj=self.class_obj, subject=self.subject, paper_title='Kept',
+        )
+        old_failed = self._upload(PaperUpload.Status.FAILED, 40)
+        old_unsaved = self._upload(PaperUpload.Status.EXTRACTED, 40)
+        recent = self._upload(PaperUpload.Status.FAILED, 5)
+        confirmed = self._upload(PaperUpload.Status.CONFIRMED, 90, exam_paper=paper)
+        linked_odd_status = self._upload(PaperUpload.Status.EXTRACTED, 90, exam_paper=paper)
+
+        with patch('examinations.management.commands.cleanup_paper_uploads.SupabaseStorageService') as service_cls:
+            service = service_cls.return_value
+            service._extract_storage_path.return_value = 'papers/1/a.jpg'
+            service.delete_file.return_value = True
+            call_command('cleanup_paper_uploads', '--apply', stdout=io.StringIO())
+
+        remaining = set(PaperUpload.objects.values_list('pk', flat=True))
+        self.assertEqual(remaining, {recent.pk, confirmed.pk, linked_odd_status.pk})
+        self.assertNotIn(old_failed.pk, remaining)
+        self.assertNotIn(old_unsaved.pk, remaining)
+        self.assertEqual(service.delete_file.call_count, 2)
+
+    def test_a_photo_that_could_not_be_deleted_keeps_its_row_for_the_next_run(self):
+        stale = self._upload(PaperUpload.Status.FAILED, 40)
+        with patch('examinations.management.commands.cleanup_paper_uploads.SupabaseStorageService') as service_cls:
+            service = service_cls.return_value
+            service._extract_storage_path.return_value = 'papers/1/a.jpg'
+            service.delete_file.return_value = False
+            call_command('cleanup_paper_uploads', '--apply', stdout=io.StringIO())
+        self.assertTrue(PaperUpload.objects.filter(pk=stale.pk).exists())
+
+
+# ---------------------------------------------------------------------------
+# Block scan language hints
+# ---------------------------------------------------------------------------
+class ScanLanguageHintTests(TestCase):
+    """Vision language hints for the block scan (moved from the removed old scan in Phase 7)."""
+    @classmethod
+    def setUpTestData(cls):
+        from lms.models import Book
+        cls.school = _make_school(suffix='-layout')
+        cls.class_obj = Class.objects.create(school=cls.school, name='Class 5', grade_level=5)
+        cls.urdu = Subject.objects.create(school=cls.school, name='Urdu', code='URD')
+        cls.maths = Subject.objects.create(school=cls.school, name='Maths', code='MTH')
+        cls.islamiyat = Subject.objects.create(school=cls.school, name='Islamiyat', code='ISL')
+        cls.book_subject = Subject.objects.create(school=cls.school, name='Reading', code='RDG')
+        Book.objects.create(
+            school=cls.school, class_obj=cls.class_obj, subject=cls.book_subject, title='Sindhi Reader', language='sd',
+        )
+
+    def _context(self, subject):
+        return {'school_id': self.school.id, 'class_id': self.class_obj.id, 'subject_id': subject.id,
+                'subject_name': subject.name, 'subject_code': subject.code}
+
+    def test_language_hints_come_from_the_subject_with_english_always_included(self):
+        from examinations.paper_scan_blocks import vision_language_hints
+        self.assertEqual(vision_language_hints(self._context(self.urdu)), ['ur', 'en'])
+        self.assertEqual(vision_language_hints(self._context(self.islamiyat)), ['ur', 'en'])
+        self.assertEqual(vision_language_hints(self._context(self.maths)), ['en'])
+        self.assertEqual(vision_language_hints(None), ['en'])
+
+    def test_a_curriculum_book_language_wins_over_the_subject_name(self):
+        from examinations.paper_scan_blocks import vision_language_hints
+        self.assertEqual(vision_language_hints(self._context(self.book_subject)), ['sd', 'en'])

@@ -6,12 +6,13 @@ import { useAcademicYear } from '../../hooks/useAcademicYear';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { todayString } from '../../services/attendanceEntry';
 import {
-  departureLine, hasCurriculumData, insightGates, lessonPlanPreview, type DepartureBlock, type LeadershipData,
+  departureLine, hasCurriculumData, insightGates, lessonPlanClassRows, lessonPlanPreview, teachersBehind, type DepartureBlock, type LeadershipData, type PlanMonth,
 } from '../../services/leadershipInsights';
 import Card from '../ui/Card';
 import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
+import { SectionEmpty } from '../../components/ui/SectionState';
 
 // Admissions, departures and curriculum counts for school leaders. It is a heavy aggregate on the
 // server, so nothing is requested until the section is opened.
@@ -81,10 +82,14 @@ function Curriculum({ d }: { d: LeadershipData }) {
   const qb = d.question_bank ?? { total: 0, by_subject: [] };
   const lp = lessonPlanPreview(d);
   const labels = d.lesson_plans?.buckets;
+  const [month, setMonth] = useState<PlanMonth>('current_month');
+  const classRows = lessonPlanClassRows(d, month);
+  const behind = teachersBehind(d);
+  const hasTree = (d.lesson_plans?.by_class?.length ?? 0) > 0;
   return (
     <Card style={styles.card}>
       <Text style={styles.title}>Curriculum &amp; plans</Text>
-      {!hasCurriculumData(d) ? <Text style={styles.muted}>No curriculum or question bank data yet for this school.</Text> : null}
+      {!hasCurriculumData(d) ? <SectionEmpty message="No curriculum or question bank data yet for this school." /> : null}
       {books.length > 0 ? (
         <>
           <Text style={styles.eyebrow}>Books by class</Text>
@@ -102,7 +107,48 @@ function Curriculum({ d }: { d: LeadershipData }) {
           </View>
         </>
       ) : null}
-      {lp.rows.length > 0 ? (
+      {hasTree ? (
+        <>
+          <Text style={styles.eyebrow}>Lesson plans by class</Text>
+          <View style={styles.monthTabs}>
+            {([['previous_month', 'Previous'], ['current_month', 'Current'], ['next_month', 'Next']] as Array<[PlanMonth, string]>).map(([k, label]) => (
+              <TouchableOpacity key={k} accessibilityRole="button" accessibilityState={{ selected: month === k }} style={[styles.monthTab, month === k && styles.monthTabOn]} onPress={() => setMonth(k)}>
+                <Text style={[styles.monthTabText, month === k && styles.monthTabTextOn]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={styles.muted}>{labels?.[month]?.label ?? ''}</Text>
+          {classRows.length === 0 ? <SectionEmpty message="No lesson plans in this month." /> : null}
+          {classRows.map((c) => (
+            <View key={c.class_id} style={styles.lpClass}>
+              <View style={styles.lpClassHead}>
+                <Text style={styles.lpClassName} numberOfLines={1}>{c.class_name}</Text>
+                <Text style={styles.lpClassCount}>{c[month]} plans</Text>
+              </View>
+              {c.teachers.map((t) => (
+                <Text key={t.teacher_id} style={styles.lpTeacher}>
+                  {t.teacher_name}{' — '}
+                  {t.subjects.map((s, i) => `${i ? ', ' : ''}${s.subject_name} (${s[month]})`).join('')}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </>
+      ) : null}
+      {behind.length > 0 ? (
+        <>
+          <Text style={styles.eyebrow}>Teachers behind schedule</Text>
+          {behind.map((t) => (
+            <View key={t.teacher_id} style={styles.lpClassHead}>
+              <Text style={styles.lpClassName} numberOfLines={1}>{t.teacher_name}</Text>
+              <Text style={styles.lpClassCount}>
+                {`${t.current} this month (${t.previous} last)${t.drafts ? ` · ${t.drafts} draft${t.drafts === 1 ? '' : 's'}` : ''}`}
+              </Text>
+            </View>
+          ))}
+        </>
+      ) : null}
+      {!hasTree && lp.rows.length > 0 ? (
         <>
           <Text style={styles.eyebrow}>Lesson plans by teacher</Text>
           <View style={styles.lpHead}>
@@ -144,19 +190,29 @@ const styles = StyleSheet.create({
   cells: { flexDirection: 'row', gap: Spacing.sm },
   cell: { flex: 1, borderRadius: BorderRadius.md, padding: Spacing.sm, alignItems: 'center' },
   cellValue: { fontSize: FontSize.xl, fontWeight: '700' },
-  cellLabel: { fontSize: 10, textAlign: 'center' },
+  cellLabel: { fontSize: FontSize.xxs, textAlign: 'center' },
   depRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginTop: Spacing.sm },
   depLabel: { fontSize: FontSize.sm, color: Colors.text },
   depTotal: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
   depDetail: { flex: 1, fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'right' },
-  eyebrow: { fontSize: 10, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', marginTop: Spacing.md, marginBottom: 4 },
+  eyebrow: { fontSize: FontSize.xxs, fontWeight: '700', color: Colors.textSecondary, textTransform: 'uppercase', marginTop: Spacing.md, marginBottom: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   chip: { fontSize: FontSize.xs, color: Colors.infoText, backgroundColor: Colors.infoLight, borderRadius: 12, paddingHorizontal: Spacing.sm, paddingVertical: 2, overflow: 'hidden' },
   big: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.text },
   muted: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: Spacing.xs },
   lpHead: { flexDirection: 'row', alignItems: 'center', paddingBottom: 2 },
-  lpHeadText: { fontSize: 10, fontWeight: '700', color: Colors.textSecondary },
+  lpHeadText: { fontSize: FontSize.xxs, fontWeight: '700', color: Colors.textSecondary },
   lpRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   lpName: { flex: 1, fontSize: FontSize.xs, color: Colors.text },
+  monthTabs: { flexDirection: 'row', gap: Spacing.xs },
+  monthTab: { paddingHorizontal: Spacing.md, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: Colors.border },
+  monthTabOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  monthTabText: { fontSize: FontSize.xs, color: Colors.text },
+  monthTabTextOn: { color: Colors.textInverse },
+  lpClass: { paddingVertical: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
+  lpClassHead: { flexDirection: 'row', alignItems: 'center' },
+  lpClassName: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
+  lpClassCount: { fontSize: FontSize.xs, color: Colors.textSecondary },
+  lpTeacher: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2, paddingLeft: Spacing.sm },
   lpNum: { width: 44, textAlign: 'right', fontSize: FontSize.xs, color: Colors.text },
 });

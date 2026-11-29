@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, ScrollView, Image, Switch, Share, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, Switch, Share, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import QRCode from 'react-native-qrcode-svg';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../contexts/AuthContext';
-import { useAppListing, useSchoolProfile, useSchoolProfileActions } from '../../hooks/useSchoolProfile';
+import { useSchoolProfile, useSchoolProfileActions } from '../../hooks/useSchoolProfile';
 import { schoolLink } from '../../services/schoolFinder';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import {
@@ -43,7 +44,6 @@ function Body({ school }: { school: SchoolProfile }) {
   const [risk, setRisk] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<AssetType | null>(null);
-  const listing = useAppListing();
 
   const fail = (e: unknown, fallback: string) => toast.error(inventoryErrorMessage(e, fallback));
 
@@ -100,13 +100,6 @@ function Body({ school }: { school: SchoolProfile }) {
     try { await actions.attendance.mutateAsync({ risk_threshold: Number(riskText) }); setRisk(null); toast.success('Risk threshold saved.'); } catch (e) { fail(e, 'Could not save the threshold.'); }
   };
 
-  const toggleListing = async (on: boolean) => {
-    try {
-      await listing.set.mutateAsync(on);
-      toast.success(on ? 'Your school now appears in the app search.' : 'Your school is hidden from the app search.');
-    } catch (e) { fail(e, 'Could not change the setting.'); }
-  };
-
   const shareLink = async () => {
     if (!school.subdomain) return;
     try {
@@ -118,7 +111,7 @@ function Body({ school }: { school: SchoolProfile }) {
     <Card style={styles.card}>
       <Text style={styles.section}>{title}</Text>
       <Text style={styles.hint}>{hint}</Text>
-      {url ? <Image source={{ uri: url }} style={type === 'logo' ? styles.logo : styles.letterhead} resizeMode="contain" accessibilityLabel={`School ${ASSET_LABEL[type]}`} /> : <Text style={styles.empty}>{`No ${ASSET_LABEL[type]} uploaded`}</Text>}
+      {url ? <Image source={{ uri: url }} style={type === 'logo' ? styles.logo : styles.letterhead} contentFit="contain" accessibilityLabel={`School ${ASSET_LABEL[type]}`} /> : <Text style={styles.empty}>{`No ${ASSET_LABEL[type]} uploaded`}</Text>}
       <View style={styles.pair}>
         <Button title={url ? 'Replace' : 'Upload'} size="sm" style={styles.half} onPress={() => upload(type)} loading={uploading === type} disabled={uploading !== null} />
         {url ? <Button title="Remove" size="sm" variant="danger" style={styles.half} onPress={() => removeAsset(type)} disabled={uploading !== null || actions.remove.isPending} /> : null}
@@ -148,13 +141,6 @@ function Body({ school }: { school: SchoolProfile }) {
             <Button title="Share the school link" variant="outline" size="sm" onPress={shareLink} />
           </>
         ) : <Text style={styles.hint}>This school has no code yet. Ask the platform admin to set one.</Text>}
-        <View style={styles.toggle}>
-          <View style={styles.flex}>
-            <Text style={styles.value}>Show in the app's school search</Text>
-            <Text style={styles.hint}>Off keeps the school private: people need the code or QR code.</Text>
-          </View>
-          <Switch value={listing.query.data === true} onValueChange={toggleListing} disabled={listing.query.isLoading || listing.set.isPending} accessibilityLabel="Show in the app's school search" />
-        </View>
       </Card>
 
       {asset('logo', school.logo, 'School logo', 'Used on reports, receipts and the school header. A square image, at least 200 by 200.')}
@@ -203,7 +189,7 @@ const styles = StyleSheet.create({
   value: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, flexShrink: 1, textAlign: 'right' },
   logo: { width: 128, height: 128, alignSelf: 'flex-start', borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceSecondary },
   letterhead: { width: '100%', height: 90, borderRadius: BorderRadius.md, backgroundColor: Colors.surfaceSecondary },
-  qr: { alignItems: 'center', padding: Spacing.md, backgroundColor: '#ffffff', borderRadius: BorderRadius.md, alignSelf: 'center' },
+  qr: { alignItems: 'center', padding: Spacing.md, backgroundColor: Colors.surface, borderRadius: BorderRadius.md, alignSelf: 'center' },
   pair: { flexDirection: 'row', gap: Spacing.sm },
   half: { flex: 1 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },

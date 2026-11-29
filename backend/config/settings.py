@@ -100,6 +100,7 @@ INSTALLED_APPS = [
     'face_attendance',
     'messaging',
     'brochure',
+    'assistant',
 ]
 
 MIDDLEWARE = [
@@ -298,7 +299,17 @@ CORS_ALLOW_HEADERS = [
     'x-csrftoken',
     'x-requested-with',
     'x-school-id',
+    'x-client',  # the mobile app sends it at login; browser builds of the app need it allowed
+    # The in-browser "auto camera" (Capture Devices -> Start auto camera) authenticates the
+    # live-match call with a device key instead of a user login; without this the cross-origin
+    # preflight in production rejects it.
+    'x-device-key',
+    # The phone app's school name search sends the ETag of the school list it already has
+    # (GET /api/schools/directory/), so an unchanged list is an empty 304.
+    'if-none-match',
 ]
+# ...and reads the ETag back to keep with its copy (browsers hide other headers from scripts).
+CORS_EXPOSE_HEADERS = ['etag']
 
 # =============================================================================
 # Celery Configuration
@@ -402,6 +413,15 @@ CELERY_BEAT_SCHEDULE = {
         'schedule': crontab(hour='*/6', minute=0),
         'kwargs': {'hours': 24},
     },
+    # Aura learning loop: retention (90 days) and the weekly grouping of "could not do" requests.
+    'assistant-gap-cleanup': {
+        'task': 'assistant.tasks.cleanup_expired_gaps',
+        'schedule': crontab(hour=3, minute=30),
+    },
+    'assistant-gap-grouping': {
+        'task': 'assistant.tasks.group_new_gaps',
+        'schedule': crontab(day_of_week='sunday', hour=4, minute=0),
+    },
     'cleanup-location-data': {
         'task': 'transport.tasks.cleanup_old_location_data',
         'schedule': crontab(hour=3, minute=0, day_of_week='sunday'),
@@ -435,6 +455,12 @@ CELERY_BEAT_SCHEDULE = {
     # 11am" is admin-triggered on demand now (RunNotificationJobView,
     # job='attendance_reminder'); notifications.tasks.send_class_teacher_attendance_reminders
     # remains as a manual `run_scheduled_jobs` backfill.
+    'monthly-teacher-performance-snapshot': {
+        # Freezes last month's teacher performance report (hr/performance/snapshots.py) and tells each
+        # teacher. 03:15 on the 1st: after the 2am nightly snapshots, clear of the 3am weekly cleanups.
+        'task': 'hr.tasks.freeze_teacher_performance',
+        'schedule': crontab(day_of_month=1, hour=3, minute=15),
+    },
     'nightly-attendance-risk-snapshot': {
         'task': 'academic_sessions.tasks.recompute_attendance_risk_snapshots',
         'schedule': crontab(hour=2, minute=0),
@@ -588,6 +614,53 @@ KUICKPAY_REQUIRE_HTTPS = os.getenv('EDU_KUICKPAY_REQUIRE_HTTPS', 'true').lower()
 GROQ_API_KEY = os.getenv('EDU_GROQ_API_KEY', '')
 GROQ_MODEL = os.getenv('EDU_GROQ_MODEL', 'openai/gpt-oss-120b')
 
+# ── Second model provider: Cerebras (assistant only for now) ────────────────────────────────────
+# Groq's free tier allows 200K tokens/day and 8K tokens/minute; Cerebras' allows 1M/day but only
+# 5 requests/minute. The assistant calls LLM_PRIMARY first and falls back to the other provider on
+# a rate limit or outage. Small calls (router, summaries) prefer Groq so they do not spend
+# Cerebras' scarce requests. See assistant/llm.py.
+CEREBRAS_API_KEY = os.getenv('EDU_CEREBRAS_API_KEY', '')
+CEREBRAS_MODEL = os.getenv('EDU_CEREBRAS_MODEL', 'gpt-oss-120b')
+# Blank = use the main model for the "fast" tier too (router, summaries). Set a smaller model to save tokens.
+CEREBRAS_FAST_MODEL = os.getenv('EDU_CEREBRAS_FAST_MODEL', '')
+GROQ_FAST_MODEL = os.getenv('EDU_GROQ_FAST_MODEL', '')
+# Kill switch: false = Groq only, exactly the behaviour before Cerebras was added.
+LLM_CEREBRAS_ENABLED = os.getenv('EDU_LLM_CEREBRAS_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+LLM_PRIMARY = os.getenv('EDU_LLM_PRIMARY', 'cerebras')          # 'cerebras' or 'groq'
+# Local guard so we do not burn a request on a certain 429 (per server process; a 429 still falls back).
+LLM_CEREBRAS_RPM = int(os.getenv('EDU_LLM_CEREBRAS_RPM', '5'))
+# Blank omits the field. Set per what `manage.py llm_probe` reports the provider accepts.
+GROQ_REASONING_EFFORT = os.getenv('EDU_GROQ_REASONING_EFFORT', 'low')
+CEREBRAS_REASONING_EFFORT = os.getenv('EDU_CEREBRAS_REASONING_EFFORT', 'low')
+GROQ_MAX_TOKENS_PARAM = os.getenv('EDU_GROQ_MAX_TOKENS_PARAM', 'max_tokens')
+CEREBRAS_MAX_TOKENS_PARAM = os.getenv('EDU_CEREBRAS_MAX_TOKENS_PARAM', 'max_tokens')
+# ── Voice (speech-to-text through Groq Whisper) ─────────────────────────────────────────────────
+# Audio is sent to Groq for the request only; it is never stored. Kill switch: EDU_VOICE_ENABLED=false.
+VOICE_ENABLED = os.getenv('EDU_VOICE_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+# whisper-large-v3-turbo is faster and cheaper; whisper-large-v3 is more accurate. Pick with `manage.py stt_probe`.
+STT_MODEL = os.getenv('EDU_STT_MODEL', 'whisper-large-v3-turbo')
+# Blank = detect the language. 'ur' forces Urdu (Roman-Urdu speech is Urdu speech); the client can override per request.
+STT_LANGUAGE = os.getenv('EDU_STT_LANGUAGE', '')
+# A few words that bias Whisper toward the vocabulary of a school; not student names or any personal data.
+STT_PROMPT = os.getenv('EDU_STT_PROMPT', 'School assistant. hazri, ghair hazir, chutti, fee, class 5A, lesson plan, diary, attendance, expense.')
+STT_MAX_BYTES = int(os.getenv('EDU_STT_MAX_BYTES', str(4 * 1024 * 1024)))
+VOICE_DAILY_PER_USER = int(os.getenv('EDU_VOICE_DAILY_PER_USER', '150'))     # transcriptions + spoken rewrites
+
+# Per-school switch default when a school has no explicit setting (School.ai_config['assistant_enabled']).
+# Production rollout: set false, then turn schools on one by one with `manage.py assistant_switch`.
+ASSISTANT_DEFAULT_ENABLED = os.getenv('EDU_ASSISTANT_DEFAULT_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+# Older per-feature text calls (digest, student summary, ...) go through the assistant gateway, on Groq only
+# (no school data to Cerebras until the owner has read its terms). false = the old direct Groq SDK call, no redeploy of code.
+LEGACY_VIA_GATEWAY = os.getenv('EDU_LEGACY_VIA_GATEWAY', 'true').lower() in ('1', 'true', 'yes')
+# Per-person daily model-token allowance (all schools together); 0 = no cap. At ~7k tokens a question,
+# 60k is about 8 questions a day for staff and 250k about 35 for school leaders.
+USER_DAILY_TOKENS = int(os.getenv('EDU_USER_DAILY_TOKENS', '60000'))
+ADMIN_DAILY_TOKENS = int(os.getenv('EDU_ADMIN_DAILY_TOKENS', '250000'))
+
+# Daily token budgets, only used to show "percent used" in `manage.py llm_status`.
+LLM_DAILY_BUDGETS = {'groq': int(os.getenv('EDU_GROQ_DAILY_TOKENS', '200000')),
+                     'cerebras': int(os.getenv('EDU_CEREBRAS_DAILY_TOKENS', '1000000'))}
+
 # Attendance Register OCR — PARKED (2026-05-13)
 # Set OCR_ENABLED=true only to re-activate the AI register scan feature.
 # See: backend/attendance/_deprecated_ocr/README.md
@@ -605,9 +678,25 @@ USE_VISION_PIPELINE = os.getenv('USE_VISION_PIPELINE', 'True').lower() in ('true
 # Vision provider: 'google' (recommended), 'groq'
 # Google Vision has specialized handwriting detection - best for handwritten registers
 VISION_PROVIDER = os.getenv('VISION_PROVIDER', 'google')
+# Paper OCR rebuilds the page from Google Vision's word positions (margin marks, stacked fractions, side-by-side
+# parts, drawings, boxes for the photo highlight) before the LLM reads it. Off by default; any failure in it
+# falls back to the flat OCR text.
+PAPER_LAYOUT_V2 = os.getenv('PAPER_LAYOUT_V2', 'false').lower() in ('1', 'true', 'yes')
 
 # Groq Vision model (if using groq provider)
 GROQ_VISION_MODEL = os.getenv('GROQ_VISION_MODEL', 'llama-3.2-11b-vision-preview')
+
+# Paper Builder v2 scan (photo -> blocks). Separate from GROQ_VISION_MODEL so the old text-only scan
+# (still used by the phone until Phase 6) is not changed by trying models here. The Groq default was
+# Groq's vision model on 2026-11-16 (Llama 4 Scout was retired); Groq retires models often, so it is overridable.
+# Main scan service, then the fallback used when it is busy, out of quota or not set up (user decision
+# 2026-11-16 after testing both on the Play Group papers). Set PAPER_SCAN_FALLBACK='' for no fallback.
+PAPER_SCAN_PROVIDER = os.getenv('PAPER_SCAN_PROVIDER', 'gemini')  # 'gemini' or 'groq'
+PAPER_SCAN_FALLBACK = os.getenv('PAPER_SCAN_FALLBACK', 'groq')
+PAPER_SCAN_GROQ_MODEL = os.getenv('PAPER_SCAN_GROQ_MODEL', 'qwen/qwen3.8-27b')
+PAPER_SCAN_GROQ_MAX_TOKENS = int(os.getenv('PAPER_SCAN_GROQ_MAX_TOKENS', '1000'))
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
+PAPER_SCAN_GEMINI_MODEL = os.getenv('PAPER_SCAN_GEMINI_MODEL', 'gemini-3.8-flash')
 
 # Google Cloud Vision API Configuration
 # Option 1: Use API Key (simpler setup)
@@ -745,8 +834,26 @@ FACE_RECOGNITION_SETTINGS = {
     'DEFAULT_EMBEDDING_VERSION': 'dlib_v1',
 
     # Face detection constraints
-    'MAX_FACES_PER_IMAGE': 15,
+    # 60, not 15: a normal classroom photo has 25-45 faces, and the old cap
+    # failed the whole session outright (the UI already only warns past 25).
+    'MAX_FACES_PER_IMAGE': 60,
     'MIN_FACE_SIZE': 60,  # Minimum face width/height in pixels
+    # HOG upsampling passes. 1 = dlib default. 2 finds smaller/back-row faces
+    # but is ~4x slower per photo — keep at 1 until real classroom photos show
+    # missed faces (see scripts/face_eval).
+    'DETECTION_UPSAMPLE': 1,
+
+    # Multi-sample enrollment (Phase 2). The matcher scores a student by their
+    # closest sample, so a few varied samples raise auto-match rates without
+    # adding wrong matches (measured on LFW: 1 -> 5 samples, 32% -> 64% auto).
+    'MAX_SAMPLES_PER_STUDENT': 5,       # per embedding version; extras are deactivated, never deleted
+    'RECOMMENDED_SAMPLES': 3,           # below this the coverage view says "add more"
+    # A new sample farther than this from the student's existing samples is
+    # probably a different person (the same-person p95 on LFW is ~0.58).
+    'SAMPLE_CONSISTENCY_MAX_DISTANCE': 0.60,
+    # Nearly identical to an existing sample = a repeated frame, no new information.
+    'SAMPLE_DUPLICATE_MIN_DISTANCE': 0.03,
+    'REFRESH_AFTER_DAYS': 365,          # children change; flag enrollments older than this
 
     # Quality filtering
     'MIN_BLUR_SCORE': 50.0,  # Laplacian variance threshold

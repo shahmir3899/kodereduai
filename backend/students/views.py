@@ -22,11 +22,11 @@ from django.db.models.functions import Coalesce, Concat
 from core.permissions import (
     IsSchoolAdmin, CanViewStudentRecords, HasSchoolAccess, ModuleAccessMixin,
     IsStudent, IsStudentOrAdmin, CanManageStudentPhoto, CanEditStudentRecord,
-    CanCreateStudentAccount, get_effective_role, ADMIN_ROLES, ROLE_HIERARCHY,
+    CanCreateStudentAccount, get_effective_role, has_finance_access, ADMIN_ROLES, ROLE_HIERARCHY,
     get_teacher_combined_scope, get_teacher_master_only_class_scope, get_teacher_session_class_scope,
     _get_session_class_student_ids,
 )
-from core.mixins import TenantQuerySetMixin, ensure_tenant_schools, ensure_tenant_school_id
+from core.mixins import TenantQuerySetMixin, ensure_tenant_schools, ensure_tenant_school_id, ListETagMixin
 from core.audit import AuditedDeleteMixin
 from .models import Class, Student, StudentDocument, StudentProfile, StudentInvite
 from .serializers import (
@@ -60,7 +60,7 @@ def _resolve_school_id(request):
     return None
 
 
-class ClassViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
+class ClassViewSet(ListETagMixin, ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     required_module = 'students'
     queryset = Class.objects.all()
     permission_classes = [IsAuthenticated, CanViewStudentRecords, HasSchoolAccess]
@@ -173,7 +173,7 @@ class StudentViewSet(ModuleAccessMixin, TenantQuerySetMixin, AuditedDeleteMixin,
             return [IsAuthenticated(), CanManageStudentPhoto(), HasSchoolAccess()]
         if self.action in ('create_user_account', 'bulk_create_accounts'):
             return [IsAuthenticated(), CanCreateStudentAccount(), HasSchoolAccess()]
-        if self.action in ('deleted', 'restore', 'removal_preview', 'outcome', 'purge', 'reclassify', 'reclassify_preview'):
+        if self.action in ('deleted', 'restore', 'removal_preview', 'outcome', 'purge', 'reclassify', 'reclassify_preview', 'bulk_delete'):
             return [IsAuthenticated(), IsSchoolAdmin(), HasSchoolAccess()]
         if self.action in ('update', 'partial_update'):
             return [IsAuthenticated(), CanEditStudentRecord(), HasSchoolAccess()]
@@ -549,6 +549,50 @@ class StudentViewSet(ModuleAccessMixin, TenantQuerySetMixin, AuditedDeleteMixin,
             log_admin_action(request, 'student_purge', student, metadata={'snapshot': snapshot_instance(student)})
             student.hard_delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    BULK_DELETE_MAX = 100
+
+    @action(detail=False, methods=['post'])
+    def bulk_delete(self, request):
+        """Soft-delete (Remove, entered by mistake) several students at once. Each one goes
+        through the same path as a single remove (audit entry, Recently deleted, restorable);
+        one that cannot be removed is reported back and the rest still go through."""
+        raw_ids = request.data.get('student_ids')
+        reason = str(request.data.get('reason') or '').strip()
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response({'code': 'ids_required', 'detail': 'Select at least one student.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if len(raw_ids) > self.BULK_DELETE_MAX:
+            return Response({'code': 'too_many',
+                             'detail': f'At most {self.BULK_DELETE_MAX} students can be removed in one request.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if not reason:
+            return Response({'code': 'reason_required', 'detail': 'A reason is required.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            ids = list(dict.fromkeys(int(i) for i in raw_ids))
+        except (TypeError, ValueError):
+            return Response({'code': 'bad_ids', 'detail': 'student_ids must be a list of numbers.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        # get_queryset is the tenant-scoped list, so an id from another school is simply not found.
+        found = {s.id: s for s in self.get_queryset().filter(pk__in=ids)}
+        deleted, skipped = [], []
+        for student_id in ids:
+            student = found.get(student_id)
+            if student is None:
+                skipped.append({'id': student_id, 'name': None, 'code': 'not_found',
+                                'detail': 'Student not found in this school.'})
+            elif student.transferred_from_id or student.transferred_to.exists():
+                skipped.append({
+                    'id': student.id, 'name': student.name, 'code': 'transfer_linked',
+                    'detail': 'Part of a branch transfer, so the record is history and cannot be deleted. '
+                              'Mark them as withdrawn instead.',
+                })
+            else:
+                self.perform_destroy(student)  # audit entry + soft_delete, same as the single remove
+                deleted.append(student.id)
+        return Response({'deleted': deleted, 'skipped': skipped})
 
     @action(detail=True, methods=['post'], url_path='restore')
     def restore(self, request, pk=None):
@@ -1259,26 +1303,101 @@ class StudentViewSet(ModuleAccessMixin, TenantQuerySetMixin, AuditedDeleteMixin,
             # only ever touch this record.
             return Response(history.document_rows(student))
 
-        # POST
-        serializer = StudentDocumentSerializer(data={
-            **request.data,
+        # POST. A real file (multipart field "file") is stored and its link saved; before
+        # 2026-11 the web sent only a made-up path, so no document ever had a file behind it.
+        data = {
+            'document_type': request.data.get('document_type') or 'OTHER',
+            'title': (request.data.get('title') or '').strip(),
+            'file_url': request.data.get('file_url') or '',
             'school': student.school_id,
             'student': student.id,
-        })
+        }
+        file = request.FILES.get('file')
+        if file:
+            import uuid
+            from core.storage import storage_service, validate_document_upload
+
+            try:
+                validate_document_upload(file)
+            except ValueError as e:
+                return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            ext = file.name.rsplit('.', 1)[-1].lower() if '.' in file.name else 'bin'
+            data['title'] = data['title'] or file.name
+            try:
+                data['file_url'] = storage_service.upload_file(
+                    file, folder=f"student-documents/{student.school_id}/{student.id}",
+                    filename=f"{uuid.uuid4().hex}.{ext}",
+                )
+            except Exception as e:
+                return Response({'error': f'Failed to upload file: {e}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        serializer = StudentDocumentSerializer(data=data)
         serializer.is_valid(raise_exception=True)
         serializer.save(uploaded_by=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
-    @action(detail=True, methods=['delete'], url_path='documents/(?P<doc_id>[0-9]+)')
-    def delete_document(self, request, pk=None, doc_id=None):
-        """Delete a student document."""
+    @action(detail=True, methods=['post'], url_path='documents/scan', parser_classes=[MultiPartParser, FormParser])
+    def scan_document(self, request, pk=None):
+        """Image-only upload: store the file, create the record, and read the rest
+        from the image (students.document_intake). Answers {duplicate, document}."""
+        from core.storage import validate_document_upload
+        from .document_intake import intake
+
         student = self.get_object()
+        file = request.FILES.get('file')
+        if not file:
+            return Response({'error': 'A file is required.'}, status=status.HTTP_400_BAD_REQUEST)
         try:
-            doc = StudentDocument.objects.get(id=doc_id, student=student)
-            doc.delete()
-            return Response(status=status.HTTP_204_NO_CONTENT)
-        except StudentDocument.DoesNotExist:
+            validate_document_upload(file)
+        except ValueError as e:
+            return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            doc, duplicate = intake(student, file, request.user)
+        except Exception as e:
+            return Response({'error': f'Failed to upload file: {e}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(
+            {'duplicate': duplicate, 'document': StudentDocumentSerializer(doc).data if doc is not None else None},
+            status=status.HTTP_200_OK if duplicate else status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=['post'], url_path='documents/(?P<doc_id>[0-9]+)/rescan')
+    def rescan_document(self, request, pk=None, doc_id=None):
+        """Read the image again (a record stuck on Reading, or one that needs review)."""
+        from .document_intake import rescan
+
+        doc = StudentDocument.objects.filter(id=doc_id, student=self.get_object()).first()
+        if doc is None:
             return Response({'error': 'Document not found'}, status=404)
+        doc = rescan(doc)
+        return Response({'duplicate': doc is None, 'document': StudentDocumentSerializer(doc).data if doc is not None else None})
+
+    @action(detail=True, methods=['patch', 'delete'], url_path='documents/(?P<doc_id>[0-9]+)')
+    def delete_document(self, request, pk=None, doc_id=None):
+        """Correct or delete one student document (only this record's own, never an
+        earlier branch's)."""
+        from .document_intake import delete_document
+
+        student = self.get_object()
+        doc = StudentDocument.objects.filter(id=doc_id, student=student).first()
+        if doc is None:
+            return Response({'error': 'Document not found'}, status=404)
+
+        if request.method == 'DELETE':
+            # The stored file goes too; a failure there must not keep the record alive.
+            delete_document(doc)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+
+        editable = ('document_type', 'title', 'document_number', 'issue_date', 'expiry_date', 'notes')
+        serializer = StudentDocumentSerializer(
+            doc, data={k: request.data[k] for k in editable if k in request.data}, partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        doc = serializer.save()
+        # A person has now looked at this record, so it no longer needs review.
+        if doc.scan_status == StudentDocument.ScanStatus.NEEDS_REVIEW:
+            doc.scan_status, doc.scan_note = StudentDocument.ScanStatus.DONE, ''
+            doc.save(update_fields=['scan_status', 'scan_note'])
+        return Response(StudentDocumentSerializer(doc).data)
 
     @action(detail=True, methods=['post'], parser_classes=[MultiPartParser, FormParser])
     def upload_photo(self, request, pk=None):
@@ -1339,7 +1458,7 @@ class StudentViewSet(ModuleAccessMixin, TenantQuerySetMixin, AuditedDeleteMixin,
         from .ai_service import Student360Service, can_see_fees
         service = Student360Service(student.school_id, student.id)
         # Teachers and other non-finance roles get the profile without any fee detail.
-        profile = service.generate_profile(include_fees=can_see_fees(get_effective_role(request)))
+        profile = service.generate_profile(include_fees=can_see_fees(get_effective_role(request), has_finance_access(request)))
         return Response(profile)
 
 
@@ -1498,7 +1617,7 @@ class StudentDashboardView(APIView):
                     'start_time': str(e.slot.start_time),
                     'end_time': str(e.slot.end_time),
                     'subject': e.subject.name if e.subject else None,
-                    'teacher': e.teacher.user.get_full_name() if e.teacher else None,
+                    'teacher': (e.teacher.user.get_full_name() if e.teacher.user_id else e.teacher.full_name) if e.teacher else None,  # staff without a login have no user
                     'room': e.room,
                 }
                 for e in entries
@@ -1564,8 +1683,8 @@ class StudentAttendanceView(APIView):
                 'absent': counts['absent'],
                 'late': counts['late'],
                 'leave': counts['leave'],
-                # Leave counts as present, the same rule as the profile and the risk assessment.
-                'rate': round((counts['present'] + counts['leave']) / total * 100, 1) if total > 0 else 0,
+                # Late and leave count as present, the same rule as the profile and the risk assessment.
+                'rate': round((counts['present'] + counts['late'] + counts['leave']) / total * 100, 1) if total > 0 else 0,
             },
         })
 
@@ -1607,7 +1726,7 @@ class StudentTimetableView(APIView):
                 'day': e.day,
                 'slot_id': e.slot_id,
                 'subject': e.subject.name if e.subject else None,
-                'teacher': e.teacher.user.get_full_name() if e.teacher else None,
+                'teacher': (e.teacher.user.get_full_name() if e.teacher.user_id else e.teacher.full_name) if e.teacher else None,  # staff without a login have no user
                 'room': e.room,
             }
             for e in entries
@@ -1658,6 +1777,7 @@ class StudentTransportView(APIView):
             return Response({'error': 'No student profile linked.'}, status=404)
 
         from transport.models import TransportAssignment
+        from transport.map_data import route_map
 
         assignment = TransportAssignment.objects.filter(
             student=student, is_active=True,
@@ -1692,6 +1812,7 @@ class StudentTransportView(APIView):
                 'driver_name': vehicle.driver_name,
                 'driver_phone': vehicle.driver_phone,
             } if vehicle else None,
+            'map': route_map(route, stop),
         })
 
 

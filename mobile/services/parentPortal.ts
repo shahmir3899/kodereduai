@@ -1,5 +1,7 @@
 import type { DayCode } from './teacher';
 import type { PortalPeriod, AttendanceCode } from './studentPortal';
+import { formatMoney } from './feeCollect';
+import { dayShort } from './dates';
 
 // Pure logic for the Parent screens. DTOs follow backend/parents/views.py and overview.py; the
 // per-child library, transport, exam schedule, results and fees payloads match the student
@@ -44,6 +46,63 @@ export interface ChildOverview {
 
 export const childName = (c: Pick<ChildLink, 'student_name' | 'class_name'>) =>
   c.class_name ? `${c.student_name} (${c.class_name})` : c.student_name;
+
+// ── Attention strip ───────────────────────────────────────────────────────────
+
+export type AttentionTone = 'red' | 'amber' | 'blue';
+export interface AttentionItem { key: string; label: string; href: string; tone: AttentionTone }
+
+// Whole days from today to an ISO date (0 today, negative past), by local calendar day.
+export function daysUntil(iso: string | null | undefined, now: Date = new Date()): number | null {
+  if (!iso) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.round((new Date(y, m - 1, d).getTime() - start) / 86_400_000);
+}
+
+// Chips for the top of the parent Home, as the web's attention strip: what needs a look today.
+// Children whose overview has not loaded are skipped. Red first, then amber, then blue.
+export function attentionItems(
+  kids: Array<{ studentId: number; overview: ChildOverview | null | undefined }>,
+  opts: { unreadMessages?: number; now?: Date } = {},
+): AttentionItem[] {
+  const items: AttentionItem[] = [];
+  let pendingLeave = 0;
+  for (const { studentId, overview: o } of kids) {
+    if (!o) continue;
+    const first = (o.student_name || 'Your child').split(' ')[0];
+    const base = `/(parent)/children/${studentId}`;
+    if (!o.today.is_off_day && o.attendance_summary.today === 'ABSENT') {
+      items.push({ key: `absent-${studentId}`, label: `${first} was marked absent today`, href: `${base}/attendance`, tone: 'red' });
+    }
+    const outstanding = Number(o.fee_summary.outstanding) || 0;
+    const overdue = Number(o.fee_summary.overdue_amount) || 0;
+    if (outstanding > 0) {
+      items.push({
+        key: `fees-${studentId}`,
+        label: `${first}: ${formatMoney(outstanding)} fees outstanding${overdue > 0 ? ' (some overdue)' : ''}`,
+        href: `${base}/fees`,
+        tone: overdue > 0 ? 'red' : 'amber',
+      });
+    }
+    const days = o.next_exam ? daysUntil(o.next_exam.exam_date, opts.now) : null;
+    if (o.next_exam && days != null && days >= 0 && days <= 7) {
+      const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
+      items.push({ key: `exam-${studentId}`, label: `${first}: ${o.next_exam.subject_name} exam ${when}`, href: `${base}/exam-schedule`, tone: 'blue' });
+    }
+    pendingLeave += o.pending_leave_count || 0;
+  }
+  if (pendingLeave > 0) {
+    items.push({ key: 'leave', label: `${pendingLeave} leave request${pendingLeave === 1 ? '' : 's'} awaiting approval`, href: '/(parent)/leave', tone: 'amber' });
+  }
+  const unread = opts.unreadMessages ?? 0;
+  if (unread > 0) {
+    items.push({ key: 'messages', label: `${unread} unread message${unread === 1 ? '' : 's'}`, href: '/(parent)/messages', tone: 'amber' });
+  }
+  const rank = { red: 0, amber: 1, blue: 2 };
+  return items.sort((a, b) => rank[a.tone] - rank[b.tone]);
+}
 
 // ── Attendance ────────────────────────────────────────────────────────────────
 
@@ -141,6 +200,8 @@ export interface TrackResponse {
   journey?: { id: number; route_name?: string; vehicle_number?: string | null; driver_name?: string | null; journey_type_display?: string; status_display?: string; started_at?: string };
   locations?: TrackPoint[];
   student_stop?: { id: number; name: string | null };
+  // The route's places, with the child's stop marked; absent from an older server.
+  map?: import('./routeMap').PortalMap | null;
 }
 
 // Newest point first (the API's order is not relied on).
@@ -187,3 +248,41 @@ export function apiErrorMessage(data: unknown, fallback: string): string {
   const first = Object.values(d).flat()[0];
   return typeof first === 'string' ? first : fallback;
 }
+
+// Change in the last exam against the one before it, in points, as the web card shows (up 4 / down 2).
+// null when either percentage is missing; 0 is returned as 0 so the caller can hide it.
+export function examDelta(latest: Pick<ExamBlock, 'percentage'> | null | undefined, previous: Pick<ExamBlock, 'percentage'> | null | undefined): number | null {
+  if (!latest || !previous) return null;
+  const a = Number(latest.percentage);
+  const b = Number(previous.percentage);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.round((a - b) * 10) / 10;
+}
+
+// 'Today · 5 Nov', 'Tomorrow · 6 Nov', 'In 4 days · 7 Nov', or just the date once it has passed.
+export function nextExamWhen(iso: string, now: Date = new Date()): string {
+  const days = daysUntil(iso, now);
+  const [y, m, d] = iso.split('-').map(Number);
+  const pretty = y && m && d ? dayShort(new Date(y, m - 1, d)) : iso;
+  if (days === 0) return `Today · ${pretty}`;
+  if (days === 1) return `Tomorrow · ${pretty}`;
+  return days != null && days > 0 ? `In ${days} days · ${pretty}` : pretty;
+}
+
+// Second line under the fees figure: how much of it is from earlier months, or that nothing is due.
+export function feeNote(outstanding: number, overdue: number): string {
+  if (!(outstanding > 0)) return 'Nothing due';
+  return overdue > 0 ? `${formatMoney(overdue)} from earlier months` : 'outstanding';
+}
+
+// 'N children linked' for the Home subtitle; '' with none.
+export function childrenLinked(count: number): string {
+  return count > 0 ? `${count} ${count === 1 ? 'child' : 'children'} linked` : '';
+}
+
+// The pages a parent can open for one child, in the order the web shows its link chips.
+export const CHILD_LINKS: Array<{ path: string; label: string }> = [
+  { path: '', label: 'Overview' }, { path: 'attendance', label: 'Attendance' }, { path: 'fees', label: 'Fees' },
+  { path: 'results', label: 'Results' }, { path: 'timetable', label: 'Timetable' }, { path: 'exam-schedule', label: 'Exam schedule' },
+  { path: 'library', label: 'Library' }, { path: 'transport', label: 'Transport' },
+];

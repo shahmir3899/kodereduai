@@ -1,5 +1,5 @@
 import {
-  buildQuestionPayload, difficultyTone, emptyQuestionForm, hasPicture, isEditableType, matchingPairs, pictureProblem, questionToForm, slotsFor,
+  bankMatching, buildQuestionPayload, difficultyTone, emptyQuestionForm, hasPicture, isEditableType, matchingPairs, pictureProblem, questionToForm, slotsFor,
   typeLabel, validateQuestion, type Question,
 } from '../services/questionBank';
 
@@ -68,11 +68,16 @@ describe('matching, fill in the blank, topics and pictures', () => {
     const q: Question = { id: 1, subject: 4, question_text: 'Q', question_type: 'MATCHING', difficulty_level: 'EASY', marks: 2, type_data: { left_items: ['A', 'B'], right_items: ['x', 'y'], pairs: [{ left: 0, right: 1 }, { left: 1, right: 0 }] } };
     expect(questionToForm(q)).toMatchObject({ left: ['A', 'B'], right: ['x', 'y'], pairs: [1, 0] });
   });
-  it('fill in the blank keeps accepted answers in type_data, comma separated', () => {
-    const p = buildQuestionPayload({ ...base, type: 'FILL_BLANK', answer: 'Lahore, lahore ,' });
-    expect(p).toMatchObject({ type_data: { accepted_answers: ['Lahore', 'lahore'] }, correct_answer: '' });
-    const q: Question = { id: 1, subject: 4, question_text: 'Q', question_type: 'FILL_BLANK', difficulty_level: 'EASY', marks: 1, type_data: { accepted_answers: ['a', 'b'] } };
-    expect(questionToForm(q).answer).toBe('a, b');
+  it('fill in the blank saves one entry per blank, as the web does', () => {
+    const p = buildQuestionPayload({ ...base, type: 'FILL_BLANK', blanks: ['Lahore', ' ', ' Karachi '], answer: 'ignored', correct: 'ignored' });
+    expect(p).toMatchObject({ type_data: { items: ['Lahore', 'Karachi'], accepted_answers: ['Lahore', 'Karachi'] }, correct_answer: '', answer_text: '' });
+    // A question with no answers yet is allowed (grading just cannot check it).
+    expect(buildQuestionPayload({ ...base, type: 'FILL_BLANK', blanks: [''] })).toMatchObject({ type_data: { items: [], accepted_answers: [] } });
+    const q: Question = { id: 1, subject: 4, question_text: 'Q', question_type: 'FILL_BLANK', difficulty_level: 'EASY', marks: 1, type_data: { items: ['a', 'b'], accepted_answers: ['a', 'b'] } };
+    expect(questionToForm(q).blanks).toEqual(['a', 'b']);
+    // Older questions saved only accepted_answers; they still open as blanks.
+    expect(questionToForm({ ...q, type_data: { accepted_answers: ['x'] } }).blanks).toEqual(['x']);
+    expect(questionToForm({ ...q, type_data: {} }).blanks).toEqual(['']);
   });
   it('sends and reads topic tags as ids', () => {
     expect(buildQuestionPayload({ ...base, topics: [3, 5] }).tested_topics).toEqual([3, 5]);
@@ -90,3 +95,18 @@ describe('matching, fill in the blank, topics and pictures', () => {
     expect(pictureProblem('image/png', 1024)).toBeNull();
   });
 });
+
+describe('matching questions in either stored shape (Paper Builder v2)', () => {
+  it('opens a block-editor text-pair question with its pairs', () => {
+    const q = { id: 1, subject: 4, question_type: 'MATCHING', question_text: 'Match.', marks: '2', difficulty_level: 'MEDIUM',
+      type_data: { pairs: [{ left: 'Fish', right: 'Water' }, { left: 'Bird', right: 'Nest' }] } } as unknown as Parameters<typeof questionToForm>[0];
+    expect(questionToForm(q)).toMatchObject({ left: ['Fish', 'Bird'], right: ['Water', 'Nest'], pairs: [0, 1] });
+  });
+
+  it('leaves the bank shape as it is', () => {
+    const bank = { left_items: ['a', 'b'], right_items: ['x', 'y'], pairs: [{ left: 0, right: 1 }] };
+    expect(bankMatching(bank)).toBe(bank);
+    expect(bankMatching({})).toEqual({});
+  });
+});
+

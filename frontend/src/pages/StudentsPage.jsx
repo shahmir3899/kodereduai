@@ -3,7 +3,10 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../contexts/AuthContext'
 import { useAcademicYear } from '../contexts/AcademicYearContext'
-import { studentsApi, schoolsApi } from '../services/api'
+import { studentsApi, schoolsApi, parentsApi } from '../services/api'
+import ParentsTab from './students/parents/ParentsTab'
+import ParentLinksDrawer from './students/parents/ParentLinksDrawer'
+import { PARENT_STATUS_FILTERS, parentStatusPill } from './students/parents/parentLinkUtils'
 import { useToast } from '../components/Toast'
 import { useSessionClasses } from '../hooks/useSessionClasses'
 import { useClasses } from '../hooks/useClasses'
@@ -12,7 +15,8 @@ import { canManageStudentLifecycle } from '../utils/accessPolicies'
 // jsPDF/autotable/html2canvas (~600 KB) load on the export click, not when the list opens.
 import { useDebounce } from '../hooks/useDebounce'
 import PhotoCropModal from '../components/PhotoCropModal'
-import { downloadInstantReport } from '../utils/downloadReport'
+import { fetchInstantReport, saveBlobAsFile } from '../utils/downloadReport'
+import { durationLabel, singleReportFileName, uniqueNames, zipFileName } from '../utils/reportFileNames'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { useViewPreference } from '../hooks/useViewPreference'
 import { useStudentSelection } from '../hooks/useStudentSelection'
@@ -36,6 +40,8 @@ import StudentFilters from './students/components/StudentFilters'
 import StudentsList from './students/components/StudentsList'
 import SelectionBar from './students/components/SelectionBar'
 import BulkUploadModal from './students/components/BulkUploadModal'
+import BulkDeleteStudentsModal from './students/components/BulkDeleteStudentsModal'
+import { importStudentsInBatches } from './students/bulkImport'
 import ConvertAccountModal from './students/components/ConvertAccountModal'
 import BulkConvertModal from './students/components/BulkConvertModal'
 
@@ -66,9 +72,17 @@ export default function StudentsPage() {
   const [showBulkModal, setShowBulkModal] = useState(false)
   const [bulkData, setBulkData] = useState({ class_id: '', students: [] })
   const [isUploading, setIsUploading] = useState(false)
+  const [bulkProgress, setBulkProgress] = useState(null)
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false)
+  const [bulkResult, setBulkResult] = useState(null)
   const [cropImageSrc, setCropImageSrc] = useState(null)
 
   const [view, setView] = useViewPreference('students')
+
+  // 'students' list or 'parents' (parent-centred sibling linking); parent drawer target; portal filter.
+  const [tab, setTab] = useState('students')
+  const [parentDrawerStudent, setParentDrawerStudent] = useState(null)
+  const [parentFilter, setParentFilter] = useState('all')
 
   // Convert existing students to portal users (the modals own their form state)
   const [convertStudent, setConvertStudent] = useState(null)
@@ -116,6 +130,13 @@ export default function StudentsPage() {
       status_scope: statusScope,
     }),
     enabled: !!selectedSchoolId,
+  })
+
+  // Parent-portal link status per student (admin/principal only: the endpoint is admin-gated).
+  const { data: parentStatus = {} } = useQuery({
+    queryKey: ['parent-status', selectedSchoolId],
+    queryFn: async () => (await parentsApi.getParentStatus()).data,
+    enabled: canManageLifecycle && !!selectedSchoolId,
   })
 
   // Photo upload/remove — only available once a student exists (edit mode)
@@ -267,11 +288,6 @@ export default function StudentsPage() {
         return
       }
 
-      if (issues.length > 0) {
-        showWarning(`Found ${issues.length} issues. Check console for details.`)
-        console.log('Upload Issues:', issues)
-      }
-
       const totalStudents = Object.values(studentsByClass).flat().length
       if (totalStudents === 0) {
         showError('No valid students found in file')
@@ -282,7 +298,9 @@ export default function StudentsPage() {
         studentsByClass,
         totalStudents,
         classCount: Object.keys(studentsByClass).length,
+        issues, // rows skipped by the parser (unknown class); shown in the dialog, not the console
       })
+      setBulkResult(null)
       setShowBulkModal(true)
     } catch (err) {
       showError('Failed to parse file. Make sure it is a valid Excel or CSV file.')
@@ -290,55 +308,57 @@ export default function StudentsPage() {
     }
   }
 
-  // Handle bulk upload confirm
+  // "classId" or "classId:sessionClassId" -> the name the user sees in the sheet.
+  const bulkLabelFor = (key) => {
+    const [classId, sessionClassId] = key.split(':')
+    const section = sessionClassId && sessionClasses.find((sc) => sc.id === parseInt(sessionClassId))
+    if (section) return section.label || section.display_name
+    return classesList.find((c) => c.id === parseInt(classId))?.name || `Class ${classId}`
+  }
+
+  // Handle bulk upload confirm. Batching, per-row failures and retry rows live in importStudentsInBatches.
   const handleBulkUpload = async () => {
-    const { studentsByClass } = bulkData
-
     setIsUploading(true)
+    setBulkProgress(null)
     try {
-      let totalCreated = 0
-      let totalUpdated = 0
-      let totalErrors = []
-
-      for (const [key, students] of Object.entries(studentsByClass)) {
-        // Key is "classId" or "classId:sessionClassId" (see parseStudentRows).
-        const [classId, sessionClassId] = key.split(':')
-        const response = await studentsApi.bulkCreateStudents({
-          school_id: selectedSchoolId,
-          class_id: parseInt(classId),
-          ...(sessionClassId && { session_class_id: parseInt(sessionClassId) }),
-          students,
-        })
-        totalCreated += response.data.created_count || 0
-        totalUpdated += response.data.updated_count || 0
-        if (response.data.errors?.length > 0) {
-          totalErrors.push(...response.data.errors)
-        }
-      }
-
+      const result = await importStudentsInBatches({
+        schoolId: selectedSchoolId,
+        studentsByClass: bulkData.studentsByClass,
+        labelFor: bulkLabelFor,
+        onProgress: setBulkProgress,
+      })
       queryClient.invalidateQueries({ queryKey: ['students'] })
       queryClient.invalidateQueries({ queryKey: ['classes'] })
-      setShowBulkModal(false)
-      setBulkData({ class_id: '', students: [] })
 
-      if (totalErrors.length > 0) {
-        showWarning(`Created ${totalCreated}, updated ${totalUpdated} students. ${totalErrors.length} failed.`)
-        console.log('Upload errors:', totalErrors)
+      const parts = []
+      if (result.added > 0) parts.push(`${result.added} added`)
+      if (result.updated > 0) parts.push(`${result.updated} updated`)
+      const summary = parts.join(', ') || 'Nothing saved'
+
+      if (result.failedCount === 0) {
+        setShowBulkModal(false)
+        setBulkData({ class_id: '', students: [] })
+        setBulkResult(null)
+        showSuccess(`${summary}!`)
       } else {
-        const parts = []
-        if (totalCreated > 0) parts.push(`${totalCreated} created`)
-        if (totalUpdated > 0) parts.push(`${totalUpdated} updated`)
-        showSuccess(`Successfully ${parts.join(', ')}!`)
+        // Keep the dialog open on just the failed rows so the user can retry (saved rows are not resent).
+        const remaining = result.failedRows
+        setBulkData((prev) => ({
+          ...prev,
+          studentsByClass: remaining,
+          totalStudents: result.failedCount,
+          classCount: Object.keys(remaining).length,
+          issues: [],
+        }))
+        setBulkResult({ summary, failures: result.failures })
+        showWarning(`${summary}. ${result.failedCount} failed.`)
       }
     } catch (error) {
       console.error('Bulk upload error:', error)
-      const message = error.response?.data?.detail ||
-                      error.response?.data?.error ||
-                      error.message ||
-                      'Failed to upload students. Please try again.'
-      showError(message)
+      showError(error.message || 'Failed to upload students. Please try again.')
     } finally {
       setIsUploading(false)
+      setBulkProgress(null)
     }
   }
 
@@ -360,7 +380,7 @@ export default function StudentsPage() {
     [classSelectorScope, sessionClasses, classes],
   )
 
-  const students = useMemo(() => {
+  const classFilteredStudents = useMemo(() => {
     const filtered = filterStudents({
       students: allStudents,
       selectedClassIds,
@@ -373,6 +393,13 @@ export default function StudentsPage() {
     })
     return sortStudents(filtered, { selectedClassIds, resolvedSelectedClasses, classGradeMap })
   }, [allStudents, resolvedSelectedClasses, debouncedSearch, classGradeMap, classSelectorScope, selectedClassIds, sessionClasses, statusScope])
+
+  const students = useMemo(
+    () => (parentFilter === 'all'
+      ? classFilteredStudents
+      : classFilteredStudents.filter((s) => parentStatusPill(parentStatus[s.id]).key === parentFilter)),
+    [classFilteredStudents, parentFilter, parentStatus],
+  )
 
   // Students without accounts are the ones bulk "Create Accounts" applies to
   const studentsWithoutAccounts = useMemo(() => students.filter((s) => !s.has_user_account), [students])
@@ -450,34 +477,46 @@ export default function StudentsPage() {
     }
   }
 
-  // Downloads one STUDENT_COMPREHENSIVE report per selected student, sequentially;
-  // each is generated synchronously and streamed straight back (nothing saved
-  // server-side), so this is a plain loop rather than a background-task dispatch.
+  // Builds one STUDENT_COMPREHENSIVE report per selected student, sequentially (each is generated
+  // synchronously and streamed back, nothing saved server-side), and packs every one into a single
+  // zip so a 10-student selection arrives as one download instead of ten browser prompts.
   const handleDownloadSelectedReports = async (periodParams) => {
     const selected = allStudents.filter((s) => selectedIds.has(s.id))
     if (selected.length === 0) return
 
     setIsGeneratingReports(true)
     setReportDownloadProgress({ current: 0, total: selected.length })
-    let succeeded = 0
-    for (const student of selected) {
+    const duration = durationLabel(periodParams, activeAcademicYear?.name)
+    const names = uniqueNames(selected.map((s) => singleReportFileName(s, duration)))
+    const { default: JSZip } = await import('jszip')
+    const zip = new JSZip()
+    const included = []
+    for (const [index, student] of selected.entries()) {
       setReportDownloadProgress((prev) => ({ ...prev, current: prev.current + 1 }))
       try {
-        await downloadInstantReport(
+        const bytes = await fetchInstantReport(
           { report_type: 'STUDENT_COMPREHENSIVE', parameters: { student_id: student.id, ...periodParams } },
-          `${student.name}-report.pdf`,
         )
-        succeeded += 1
+        zip.file(names[index], bytes)
+        included.push(student)
       } catch {
-        // Continue downloading the remaining selected students even if one fails.
+        // Keep going: one failed student must not lose the rest of the zip.
       }
     }
-    setIsGeneratingReports(false)
-    setReportDownloadProgress({ current: 0, total: 0 })
-    if (succeeded > 0) {
-      showSuccess(`Downloaded ${succeeded} report${succeeded === 1 ? '' : 's'}.`)
-    } else {
-      showError('Failed to generate reports.')
+    try {
+      if (included.length > 0) {
+        const blob = await zip.generateAsync({ type: 'blob' })
+        saveBlobAsFile(blob, 'application/zip', zipFileName(included, duration))
+        const failed = selected.length - included.length
+        showSuccess(`Downloaded ${included.length} report${included.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}.`)
+      } else {
+        showError('Failed to generate reports.')
+      }
+    } catch {
+      showError('Failed to build the zip.')
+    } finally {
+      setIsGeneratingReports(false)
+      setReportDownloadProgress({ current: 0, total: 0 })
     }
   }
 
@@ -538,12 +577,37 @@ export default function StudentsPage() {
         </div>
       )}
 
-      {selectedSchoolId && (
+      {selectedSchoolId && canManageLifecycle && (
+        <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
+          <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5" role="tablist">
+            {[['students', 'Students'], ['parents', 'Parents']].map(([key, label]) => (
+              <button
+                key={key} type="button" role="tab" aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`px-4 py-1.5 text-sm rounded-md ${tab === key ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'students' && (
+            <select className="input w-auto" aria-label="Parent portal filter" value={parentFilter} onChange={(e) => setParentFilter(e.target.value)}>
+              {PARENT_STATUS_FILTERS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
+      {selectedSchoolId && canManageLifecycle && tab === 'parents' && <ParentsTab students={allStudents} />}
+
+      {selectedSchoolId && !(canManageLifecycle && tab === 'parents') && (
         <StudentsList
+          parentStatus={canManageLifecycle ? parentStatus : null}
+          onManageParents={setParentDrawerStudent}
           isLoading={isLoading}
           students={students}
           totalCount={allStudents.length}
-          isFiltered={selectedClassIds.length > 0 || !!search}
+          isFiltered={selectedClassIds.length > 0 || !!search || parentFilter !== 'all'}
           view={view}
           onViewChange={setView}
           selectedIds={selectedIds}
@@ -601,8 +665,11 @@ export default function StudentsPage() {
           classes={classes}
           sessionClasses={sessionClasses}
           isUploading={isUploading}
+          progress={bulkProgress}
+          result={bulkResult}
           onCancel={() => {
             setShowBulkModal(false)
+            setBulkResult(null)
             setBulkData({ class_id: '', students: [] })
           }}
           onConfirm={handleBulkUpload}
@@ -617,8 +684,21 @@ export default function StudentsPage() {
           activeAcademicYearId={activeAcademicYear?.id}
           onCreateAccounts={() => setShowBulkConvertModal(true)}
           onDownloadReports={handleDownloadSelectedReports}
+          onDelete={canManageLifecycle ? () => setShowBulkDeleteModal(true) : undefined}
           onClear={selection.clear}
         />
+      )}
+
+      {showBulkDeleteModal && (
+        <BulkDeleteStudentsModal
+          students={allStudents.filter((s) => selectedIds.has(s.id))}
+          onDone={selection.clear}
+          onClose={() => setShowBulkDeleteModal(false)}
+        />
+      )}
+
+      {parentDrawerStudent && (
+        <ParentLinksDrawer student={parentDrawerStudent} onClose={() => setParentDrawerStudent(null)} />
       )}
 
       {convertStudent && (

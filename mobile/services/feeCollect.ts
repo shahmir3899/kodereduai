@@ -41,6 +41,8 @@ export interface FeePayment {
   account_name?: string | null;
   collected_by_name?: string | null;
   kuickpay?: KuickpayReceived | null;
+  // The Kuickpay consumer number to quote when paying this month's fee; null where none applies.
+  kuickpay_consumer_number?: string | null;
 }
 
 export const PAYMENT_METHODS = [
@@ -70,6 +72,8 @@ export interface FeeFilters {
   masterClassId?: number | null;
   sessionClassId?: number | null;
   status?: string;
+  // A category name as feeLabel gives it (for example Tuition Fee).
+  category?: string;
   search?: string;
 }
 
@@ -84,6 +88,7 @@ export function filterPayments(list: FeePayment[], f: FeeFilters): FeePayment[] 
       if (p.class_obj_id !== f.masterClassId) return false;
     }
     if (f.status && p.status !== f.status) return false;
+    if (f.category && feeLabel(p) !== f.category) return false;
     if (q) {
       const hit = (p.student_name || '').toLowerCase().includes(q) || String(p.student_roll ?? '').toLowerCase().includes(q);
       if (!hit) return false;
@@ -117,6 +122,54 @@ export function summarize(list: FeePayment[]) {
     count[p.status] = (count[p.status] ?? 0) + 1;
   }
   return { due, paid, pending: Math.max(0, due - paid), count };
+}
+
+// A student's fees for the period, one card (web Collect Payments groups the same way).
+export interface StudentFeeGroup {
+  key: string;
+  student: number;
+  student_name: string;
+  student_roll?: string | number | null;
+  class_label: string;
+  rows: FeePayment[];
+  due: number;
+  paid: number;
+  balance: number;
+}
+
+// Group only when the list holds more than one fee type (e.g. Tuition + Koder Kids); a school with
+// a single fee keeps one plain card per record.
+export function shouldGroupByStudent(list: FeePayment[]): boolean {
+  return new Set(list.map((p) => feeLabel(p))).size > 1;
+}
+
+// Keeps the list order (sortPayments already puts a student's rows together).
+export function groupByStudent(list: FeePayment[]): StudentFeeGroup[] {
+  const groups: StudentFeeGroup[] = [];
+  const byKey = new Map<string, StudentFeeGroup>();
+  for (const p of list) {
+    const key = String(p.student);
+    let g = byKey.get(key);
+    if (!g) {
+      g = {
+        key, student: p.student, student_name: p.student_name, student_roll: p.student_roll,
+        class_label: p.session_class_label || p.class_name || '', rows: [], due: 0, paid: 0, balance: 0,
+      };
+      byKey.set(key, g);
+      groups.push(g);
+    }
+    g.rows.push(p);
+    g.due += num(p.amount_due);
+    g.paid += num(p.amount_paid);
+    g.balance += balanceOf(p);
+  }
+  return groups;
+}
+
+// One status for a student's card: the shared one, else MIXED.
+export function groupStatus(g: StudentFeeGroup): FeeStatus | 'MIXED' {
+  const statuses = new Set(g.rows.map((r) => r.status));
+  return statuses.size === 1 ? g.rows[0].status : 'MIXED';
 }
 
 // What a fee is called on a card: its category, else its type.
@@ -180,6 +233,34 @@ export function stepFeeMonth(
   return next.year * 12 + next.month > current.year * 12 + current.month ? { ...current } : next;
 }
 
+// The status chips: Advance means overpaid, as on the web's filter.
+export type StatusTab = 'ALL' | FeeStatus;
+export const STATUS_TABS: Array<{ value: StatusTab; label: string }> = [
+  { value: 'ALL', label: 'All' },
+  { value: 'UNPAID', label: 'Unpaid' },
+  { value: 'PARTIAL', label: 'Partial' },
+  { value: 'PAID', label: 'Paid' },
+  { value: 'ADVANCE', label: 'Advance' },
+];
+
+// The categories present in the loaded list (Tuition Fee, Annual Fee ...), so the filter offers only
+// what can match.
+export function categoryOptions(list: FeePayment[]): string[] {
+  return Array.from(new Set(list.map(feeLabel).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
+
+// A phone deletes only a record with nothing paid on it. One with a payment is money history and
+// stays on the web, where the full delete exists.
+export function canDeleteFee(p: Pick<FeePayment, 'status' | 'amount_paid'>): boolean {
+  return p.status === 'UNPAID' && num(p.amount_paid) === 0;
+}
+
+// "Ali Raza: Tuition Fee, November 2026" for a confirmation.
+export function feeDescription(p: FeePayment): string {
+  const when = p.month ? `${MONTH_NAMES[p.month - 1] ?? ''} ${p.year}` : String(p.year);
+  return `${p.student_name}: ${feeLabel(p)}, ${when.trim()}`;
+}
+
 // The "received via Kuickpay" line for a fee record, or null. A single payment also shows the day it was paid.
 export function kuickpayNote(f: { kuickpay?: KuickpayReceived | null }): { label: string; reference: string; tone: 'success' | 'info' } | null {
   const k = f.kuickpay;
@@ -190,4 +271,59 @@ export function kuickpayNote(f: { kuickpay?: KuickpayReceived | null }): { label
     reference += `  ·  ${d} ${MONTH_NAMES[m - 1].slice(0, 3)} ${y}`;
   }
   return { label: k.label, reference, tone: k.coverage === 'FULL' ? 'success' : 'info' };
+}
+
+// ── Bulk actions (admin and principal) ───────────────────────────────────────
+// The web can also set one paid amount for every selected record; that is left off the phone,
+// where one wrong number would change many records. "Pay in full" and "Delete" are the two bulk actions.
+
+// Records a bulk "pay in full" may touch: still owing something. A paid record is left alone, so its
+// original account, method and collector are not overwritten.
+export const payableIds = (rows: FeePayment[], selected: number[]): number[] =>
+  rows.filter((r) => selected.includes(r.id) && canRecordPayment(r) && balanceOf(r) > 0).map((r) => r.id);
+
+// The server deletes whatever it is given (it refuses only a closed month or a Kuickpay payment), so
+// the phone sends only records with nothing paid, as the single delete does.
+export const deletableIds = (rows: FeePayment[], selected: number[]): number[] =>
+  rows.filter((r) => selected.includes(r.id) && canDeleteFee(r)).map((r) => r.id);
+
+export function bulkPayTotal(rows: FeePayment[], ids: number[]): number {
+  return rows.filter((r) => ids.includes(r.id)).reduce((sum, r) => sum + balanceOf(r), 0);
+}
+
+export function validateBulkPay(account: number | null, ids: number[]): string | null {
+  if (ids.length === 0) return 'Nothing selected can be paid: those records are already paid.';
+  if (!account) return 'Choose the account the money goes into.';
+  return null;
+}
+
+export function bulkPayPayload(ids: number[], account: number, method: string) {
+  return { pay_full: true, ids, account, payment_method: method };
+}
+
+const records = (n: number) => `${n} fee record${n === 1 ? '' : 's'}`;
+
+export const bulkPayText = (count: number, total: number, accountName: string, methodLabel: string) =>
+  `${records(count)} will be marked as fully paid, ${formatMoney(total)} in all, by ${methodLabel} into ${accountName}.`;
+
+export const bulkDeleteFeesText = (count: number) => `${records(count)} with nothing paid will be deleted. This cannot be undone.`;
+
+// What was left out of a bulk action because it did not qualify.
+export const skippedNote = (selected: number, acted: number): string => {
+  const left = selected - acted;
+  return left > 0 ? ` ${left} left out.` : '';
+};
+
+export function bulkPayResultText(data: unknown): string {
+  const d = data as { updated?: number; errors?: string[] } | null;
+  const n = d?.updated ?? 0;
+  const errs = d?.errors ?? [];
+  return errs.length ? `${records(n)} marked as paid. ${errs.length} could not be: ${errs[0]}` : `${records(n)} marked as paid.`;
+}
+
+export function bulkDeleteFeesResultText(data: unknown): string {
+  const d = data as { deleted?: number; errors?: string[] } | null;
+  const n = d?.deleted ?? 0;
+  const errs = d?.errors ?? [];
+  return errs.length ? `${records(n)} deleted. ${errs.length} could not be: ${errs[0]}` : `${records(n)} deleted.`;
 }

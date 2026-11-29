@@ -30,6 +30,7 @@ const StudentRiskScorePage = lazy(() => import('./pages/students/StudentRiskScor
 const DeletedStudentsPage = lazy(() => import('./pages/students/DeletedStudentsPage'))
 const ClassesGradesPage = lazy(() => import('./pages/ClassesGradesPage'))
 const SuperAdminDashboard = lazy(() => import('./pages/SuperAdminDashboard'))
+const AuraInsightsPage = lazy(() => import('./pages/admin/AuraInsightsPage'))
 const BrochurePage = lazy(() => import('./pages/admin/BrochurePage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const FeeOverviewPage = lazy(() => import('./pages/fee-collection/FeeOverviewPage'))
@@ -58,6 +59,8 @@ const PerformanceAppraisalPage = lazy(() => import('./pages/hr/PerformanceApprai
 const StaffDocumentsPage = lazy(() => import('./pages/hr/StaffDocumentsPage'))
 const LetterComposerPage = lazy(() => import('./pages/hr/LetterComposerPage'))
 const StaffRiskPage = lazy(() => import('./pages/hr/StaffRiskPage'))
+const TeacherPerformancePage = lazy(() => import('./pages/hr/TeacherPerformancePage'))
+const MyPerformancePage = lazy(() => import('./pages/teacher/MyPerformancePage'))
 
 // Academics pages
 const SubjectsPage = lazy(() => import('./pages/academics/SubjectsPage'))
@@ -170,6 +173,7 @@ const FaceBulkEnrollmentPage = lazy(() => import('./pages/face-attendance/FaceBu
 // /face-attendance/live-capture below redirects there for old deep links.
 // Fixed Camera capture (fixed on-prem camera) — device management + live-match troubleshooting
 const FaceDevicesPage = lazy(() => import('./pages/face-attendance/FaceDevicesPage'))
+const FaceAutoCameraPage = lazy(() => import('./pages/face-attendance/FaceAutoCameraPage'))
 const FaceLiveEventsPage = lazy(() => import('./pages/face-attendance/FaceLiveEventsPage'))
 
 // Error Boundary to catch runtime crashes
@@ -346,7 +350,7 @@ function StaffRestrictedRoute({ children }) {
 
 // Guard: finance access by role
 function FinanceRoute({ collectOnly = false, adminOnly = false, children }) {
-  const { effectiveRole } = useAuth()
+  const { effectiveRole, canManageFinance } = useAuth()
   if (adminOnly && effectiveRole !== 'SCHOOL_ADMIN' && effectiveRole !== 'PRINCIPAL') {
     return (
       <AccessRestrictedRedirect
@@ -356,7 +360,7 @@ function FinanceRoute({ collectOnly = false, adminOnly = false, children }) {
       />
     )
   }
-  if (!canAccessFinanceRoute(effectiveRole, { collectOnly })) {
+  if (!canAccessFinanceRoute(effectiveRole, { collectOnly, canManageFinance })) {
     return (
       <AccessRestrictedRedirect
         to={effectiveRole === 'TEACHER' ? '/finance/fees/collect' : '/dashboard'}
@@ -415,8 +419,8 @@ function LmsRoute({ children }) {
 }
 
 function InventoryRoute({ assignmentsOnly = false, children }) {
-  const { effectiveRole } = useAuth()
-  if (!canAccessInventoryRoute(effectiveRole, { assignmentsOnly })) {
+  const { effectiveRole, canManageFinance } = useAuth()
+  if (!canAccessInventoryRoute(effectiveRole, { assignmentsOnly, canManageFinance })) {
     return (
       <AccessRestrictedRedirect
         to="/inventory/assignments"
@@ -564,6 +568,7 @@ function App() {
                 management pages (matches IsSchoolAdmin backend gate) — no enable/disable
                 gate; they show their own empty state when no device is registered. */}
             <Route path="face-attendance/devices" element={<SchoolRoute><AdminPrincipalRoute><FaceDevicesPage /></AdminPrincipalRoute></SchoolRoute>} />
+            <Route path="face-attendance/auto-camera/:deviceId" element={<SchoolRoute><AdminPrincipalRoute><FaceAutoCameraPage /></AdminPrincipalRoute></SchoolRoute>} />
             <Route path="face-attendance/live-events" element={<SchoolRoute><AdminPrincipalRoute><FaceLiveEventsPage /></AdminPrincipalRoute></SchoolRoute>} />
 
             {/* Redirects from old routes */}
@@ -581,7 +586,7 @@ function App() {
             <Route path="classes" element={<SchoolRoute><ModuleRoute module="students"><ManagementRoute teacherAllowed><ClassesGradesPage /></ManagementRoute></ModuleRoute></SchoolRoute>} />
 
             {/* HR routes -- admin-only (matches nav's !isStaffLevel: only SCHOOL_ADMIN/
-                PRINCIPAL see these links, so STAFF/TEACHER/MANAGER/ACCOUNTANT/DRIVER
+                PRINCIPAL see these links, so STAFF/TEACHER/MANAGER/FINANCE_MANAGER/DRIVER
                 all need blocking here, not just MANAGER). */}
             <Route path="hr" element={<SchoolRoute><ModuleRoute module="hr"><AdminPrincipalRoute><HRDashboardPage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
             <Route path="hr/staff" element={<SchoolRoute><ModuleRoute module="hr"><AdminPrincipalRoute><StaffDirectoryPage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
@@ -599,6 +604,9 @@ function App() {
             <Route path="hr/documents" element={<SchoolRoute><ModuleRoute module="hr"><AdminPrincipalRoute><StaffDocumentsPage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
             <Route path="hr/letters" element={<SchoolRoute><ModuleRoute module="hr"><AdminPrincipalRoute><LetterComposerPage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
             <Route path="hr/risk" element={<SchoolRoute><ModuleRoute module="hr"><AdminPrincipalRoute><StaffRiskPage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
+            {/* Any staff member may open it; the server answers 404 to anyone not on the report. */}
+            <Route path="my-performance" element={<SchoolRoute><ModuleRoute module="hr"><MyPerformancePage /></ModuleRoute></SchoolRoute>} />
+            <Route path="hr/teacher-performance" element={<SchoolRoute><ModuleRoute module="hr"><AdminPrincipalRoute><TeacherPerformancePage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
 
             {/* Academics routes */}
             <Route path="academics/subjects" element={<SchoolRoute><ModuleRoute module="academics"><ManagementRoute><SubjectsPage /></ManagementRoute></ModuleRoute></SchoolRoute>} />
@@ -617,7 +625,7 @@ function App() {
             <Route path="academics/report-cards" element={<SchoolRoute><ModuleRoute module="examinations"><StudentDataRoute><ReportCardPage /></StudentDataRoute></ModuleRoute></SchoolRoute>} />
             {/* Grade Scale: admin-only (matches nav's isSchoolAdminNav) -- backend
                 (IsSchoolAdmin, no read fallback) already enforces this, AssessmentManageRoute
-                was too loose (only blocked TEACHER/STAFF, let MANAGER/ACCOUNTANT/DRIVER through). */}
+                was too loose (only blocked TEACHER/STAFF, let MANAGER/FINANCE_MANAGER/DRIVER through). */}
             <Route path="academics/grade-scale" element={<SchoolRoute><ModuleRoute module="examinations"><AdminPrincipalRoute><GradeScalePage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
             <Route path="academics/paper-builder" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><QuestionPaperBuilderPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />
             <Route path="academics/papers" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><ExamPapersPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />
@@ -724,6 +732,14 @@ function App() {
               element={
                 <ProtectedRoute requireSuperAdmin>
                   <SuperAdminDashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="aura-insights"
+              element={
+                <ProtectedRoute>
+                  <AuraInsightsPage />
                 </ProtectedRoute>
               }
             />

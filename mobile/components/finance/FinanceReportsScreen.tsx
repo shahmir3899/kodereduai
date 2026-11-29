@@ -5,12 +5,11 @@ import { useAuth } from '../../contexts/AuthContext';
 import { routeFor } from '../../navigation/routes';
 import { reportsApi } from '../../services/api';
 import { useAcademicYear } from '../../hooks/useAcademicYear';
-import { useExpenseCategories, useFinanceSummary, useMonthlyTrend } from '../../hooks/useAccountant';
+import { useExpenseCategories, useFinanceSummary, useMonthlyTrend } from '../../hooks/useFinanceManager';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import {
-  categoryShares, incomeVsExpense, PERIOD_LABELS, rangeFor, trendBars, type DateRange, type Period,
-} from '../../services/accountant';
-import { formatMoney } from '../../services/feeCollect';
+  PERIOD_LABELS, rangeFor, type DateRange, type Period,
+} from '../../services/financeManager';
 import {
   exportErrorMessage, feeReportFileName, feeReportRequest, financeSummaryFileName, financeSummaryRequest,
 } from '../../services/reports';
@@ -18,7 +17,9 @@ import { shareReportFile } from '../../services/reportShare';
 import SegmentedTabs from '../ui/SegmentedTabs';
 import DateField from '../ui/DateField';
 import Button from '../ui/Button';
-import Card from '../ui/Card';
+import IncomeExpenseCard from './IncomeExpenseCard';
+import TrendCard from './TrendCard';
+import ExpenseBreakdownCard from './ExpenseBreakdownCard';
 import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
 import { useToast } from '../ui/Toast';
@@ -52,9 +53,6 @@ export default function FinanceReportsScreen() {
 
   const income = Number(summary.data?.total_income ?? 0) || 0;
   const expenses = Number(summary.data?.total_expenses ?? 0) || 0;
-  const { net, incomePct, expensePct } = incomeVsExpense(income, expenses);
-  const bars = trendBars(trend.data ?? []);
-  const shares = categoryShares(cats.data?.categories ?? [], cats.data?.total ?? 0);
 
   const links = [
     { label: 'Account balances', route: routeFor(persona, '/finance/accounts') },
@@ -92,56 +90,17 @@ export default function FinanceReportsScreen() {
 
       {range ? (
         summary.isLoading ? <Skeleton /> : summary.isError && !summary.data ? <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : (
-          <Card>
-            <Bar label="Income" value={income} pct={incomePct} color={Colors.success} />
-            <Bar label="Expenses" value={expenses} pct={expensePct} color={Colors.error} />
-            <View style={styles.net}>
-              <Text style={styles.netLabel}>Net balance</Text>
-              <Text style={[styles.netValue, { color: net >= 0 ? Colors.success : Colors.error }]}>{formatMoney(net)}</Text>
-            </View>
-          </Card>
+          <IncomeExpenseCard income={income} expenses={expenses} />
         )
       ) : null}
 
       <Text style={styles.section}>Monthly trend (last 6 months)</Text>
-      <Card>
-        {trend.isLoading ? <Text style={styles.muted}>Loading…</Text> : bars.length === 0 ? <Text style={styles.muted}>No data yet.</Text> : (
-          <>
-            {bars.map((b) => (
-              <View key={b.label} style={styles.trendRow} accessible accessibilityLabel={`${b.label}: income ${formatMoney(b.income)}, expenses ${formatMoney(b.expenses)}`}>
-                <Text style={styles.trendLabel}>{b.label}</Text>
-                <View style={styles.trendBars}>
-                  <View style={[styles.trendBar, { width: `${b.incomePct}%`, backgroundColor: Colors.success }]} />
-                  <View style={[styles.trendBar, { width: `${b.expensePct}%`, backgroundColor: Colors.error }]} />
-                </View>
-                <Text style={styles.trendValue}>{formatMoney(b.income - b.expenses)}</Text>
-              </View>
-            ))}
-            <View style={styles.legend}>
-              <Text style={[styles.legendText, { color: Colors.success }]}>■ Income</Text>
-              <Text style={[styles.legendText, { color: Colors.error }]}>■ Expenses</Text>
-              <Text style={styles.legendText}>Right: net</Text>
-            </View>
-          </>
-        )}
-      </Card>
+      <TrendCard trend={trend.data} loading={trend.isLoading} />
 
       {range ? (
         <>
           <Text style={styles.section}>Expense breakdown</Text>
-          <Card>
-            {cats.isLoading ? <Text style={styles.muted}>Loading…</Text> : shares.length === 0 ? <Text style={styles.muted}>No expenses in this period.</Text> : (
-              shares.map((c) => (
-                <View key={c.name} style={styles.catRow}>
-                  <View style={styles.catHead}>
-                    <Text style={styles.catName} numberOfLines={1}>{c.name}</Text>
-                    <Text style={styles.catAmount}>{formatMoney(c.amount)} · {c.pct}%</Text>
-                  </View>
-                  <View style={styles.track}><View style={[styles.fill, { width: `${c.pct}%`, backgroundColor: Colors.error }]} /></View>
-                </View>
-              ))
-            )}
-          </Card>
+          <ExpenseBreakdownCard categories={cats.data?.categories} total={cats.data?.total} loading={cats.isLoading} />
         </>
       ) : null}
 
@@ -184,17 +143,6 @@ export default function FinanceReportsScreen() {
   );
 }
 
-function Bar({ label, value, pct, color }: { label: string; value: number; pct: number; color: string }) {
-  return (
-    <View style={styles.bar}>
-      <View style={styles.barHead}>
-        <Text style={styles.barLabel}>{label}</Text>
-        <Text style={[styles.barValue, { color }]}>{formatMoney(value)}</Text>
-      </View>
-      <View style={styles.track}><View style={[styles.fill, { width: `${pct}%`, backgroundColor: color }]} /></View>
-    </View>
-  );
-}
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
@@ -203,15 +151,8 @@ const styles = StyleSheet.create({
   date: { flex: 1 },
   hint: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.md },
   muted: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  bar: { marginBottom: Spacing.md },
-  barHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  barLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  barValue: { fontSize: FontSize.sm, fontWeight: '700' },
   track: { height: 10, borderRadius: 5, backgroundColor: Colors.surfaceSecondary, overflow: 'hidden' },
   fill: { height: 10, borderRadius: 5 },
-  net: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border, paddingTop: Spacing.md },
-  netLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  netValue: { fontSize: FontSize.lg, fontWeight: '700' },
   section: { fontSize: FontSize.lg, fontWeight: '600', color: Colors.text, marginTop: Spacing.xl, marginBottom: Spacing.md },
   trendRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.sm },
   trendLabel: { width: 52, fontSize: FontSize.xs, color: Colors.textSecondary },

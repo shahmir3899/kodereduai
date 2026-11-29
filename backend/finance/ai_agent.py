@@ -5,6 +5,7 @@ Uses Groq LLM to interpret natural language financial queries and
 translate them into database queries scoped to the user's school.
 """
 
+from django.db import models
 from django.utils import timezone
 import json
 import logging
@@ -19,21 +20,33 @@ from academic_sessions.roster import placement_group, placement_roll, placements
 from academic_sessions.utils import resolve_current_academic_year_id
 
 
-def _payment_class_q(class_name):
+def _payment_class_q(class_name, school_id):
     """Q matching fee payments whose student was in `class_name` for the
     payment's own year -- by master class name or section label ("Class 2",
-    "Class 2 - A"). The Student.class_obj snapshot answered "Class 1 fees" with
-    this year's Class 1 students, even for last year's records."""
-    name, _, section = class_name.partition(' - ')
-    in_class = Q(class_obj__name__icontains=class_name) | Q(session_class__display_name__icontains=class_name)
-    if section:
-        in_class |= Q(session_class__display_name__icontains=name.strip(), session_class__section__iexact=section.strip())
+    "Class 2 - A", "2A"). The Student.class_obj snapshot answered "Class 1 fees" with
+    this year's Class 1 students, even for last year's records.
+
+    Names are compared by class_key, never by substring ("Class 1" is not Class 10), and "2A" selects only that
+    section's payments, not the whole master class."""
+    from academic_sessions.models import SessionClass
+    from assistant.skills.directory import class_key, class_matches
+    from students.models import Class
+
+    want = class_key(class_name.replace(' - ', ' '))
+    section_ids = [sc.id for sc in SessionClass.objects.filter(school_id=school_id)
+                   if want in (class_key(f'{sc.display_name} {sc.section}'), class_key(sc.display_name))]
+    classes = list(Class.objects.filter(school_id=school_id))
+    labelled = [(c, class_key(f'{c.name} {c.section or ""}'), class_key(c.name)) for c in classes]
+    master_ids = [c.id for c, label, name in labelled if class_matches(want, label) or class_matches(want, name)]
+    exact = [c.id for c, label, name in labelled if want in (label, name)]
+    master_ids = exact or master_ids
+    in_class = Q(class_obj_id__in=master_ids) | Q(session_class_id__in=section_ids)
     year_enrollment = StudentEnrollment.objects.filter(
         student_id=OuterRef('student_id'), academic_year_id=OuterRef('academic_year_id'),
     )
     return (
         Q(Exists(year_enrollment.filter(in_class)))
-        | (~Q(Exists(year_enrollment)) & Q(student__class_obj__name__icontains=class_name))
+        | (~Q(Exists(year_enrollment)) & Q(student__class_obj_id__in=master_ids))
     )
 
 logger = logging.getLogger(__name__)
@@ -121,9 +134,37 @@ If the question is not about finances, respond with a helpful answer directly (n
 class FinanceAIAgent:
     """AI agent that answers natural language questions about school finances."""
 
-    def __init__(self, school_id):
+    def __init__(self, school_id, role=None):
+        """`role` is the asking user's effective role. Roles the Finance screens treat as
+        data-restricted (principal and staff-level roles, finance managers included) never see
+        sensitive entries or accounts hidden from staff - through chat either. role=None keeps
+        the unrestricted behaviour for internal callers."""
+        from core.permissions import STAFF_LEVEL_ROLES
         self.school_id = school_id
+        self.role = role
+        self._restricted = role in STAFF_LEVEL_ROLES + ('PRINCIPAL',)
+        self._staff_level = role in STAFF_LEVEL_ROLES
         self._school = None
+
+    # Querysets that apply the same hiding rules as ExpenseViewSet / OtherIncomeViewSet.
+    def _visible_account_ids(self):
+        from .models import Account
+        return list(Account.objects.filter(school_id=self.school_id, is_active=True, staff_visible=True)
+                    .values_list('id', flat=True))
+
+    def _scoped(self, qs):
+        if not self._restricted:
+            return qs
+        return qs.filter(is_sensitive=False).filter(
+            Q(account_id__in=self._visible_account_ids()) | Q(account__isnull=True))
+
+    def _expenses(self):
+        from .models import Expense
+        return self._scoped(Expense.objects.filter(school_id=self.school_id))
+
+    def _other_incomes(self):
+        from .models import OtherIncome
+        return self._scoped(OtherIncome.objects.filter(school_id=self.school_id))
 
     @property
     def school(self):
@@ -313,7 +354,7 @@ class FinanceAIAgent:
         )
 
         if class_name:
-            qs = qs.filter(_payment_class_q(class_name))
+            qs = qs.filter(_payment_class_q(class_name, self.school_id))
 
         totals = qs.aggregate(
             total_due=Sum('amount_due'),
@@ -333,9 +374,7 @@ class FinanceAIAgent:
         }
 
     def _get_total_expenses(self, category=None, date_from=None, date_to=None):
-        from .models import Expense
-
-        qs = Expense.objects.filter(school_id=self.school_id)
+        qs = self._expenses()
         if category:
             qs = qs.filter(category__name__iexact=category)
         if date_from:
@@ -367,7 +406,7 @@ class FinanceAIAgent:
         ).select_related('student', 'student__class_obj')
 
         if class_name:
-            qs = qs.filter(_payment_class_q(class_name))
+            qs = qs.filter(_payment_class_q(class_name, self.school_id))
 
         payments = list(qs[:50])  # Limit to 50 for LLM context
         placements = placements_for(self.school_id, ((p.student_id, p.academic_year_id) for p in payments))
@@ -411,8 +450,7 @@ class FinanceAIAgent:
         status_counts = qs.values('status').annotate(count=Count('id'))
         counts = {item['status']: item['count'] for item in status_counts}
 
-        other_income = float(OtherIncome.objects.filter(
-            school_id=self.school_id,
+        other_income = float(self._other_incomes().filter(
             date__year=year,
             date__month=month,
         ).aggregate(total=Sum('amount'))['total'] or 0)
@@ -438,8 +476,8 @@ class FinanceAIAgent:
         from .models import FeePayment, Expense, OtherIncome
 
         fee_qs = FeePayment.objects.filter(school_id=self.school_id)
-        exp_qs = Expense.objects.filter(school_id=self.school_id)
-        other_qs = OtherIncome.objects.filter(school_id=self.school_id)
+        exp_qs = self._expenses()
+        other_qs = self._other_incomes()
 
         if date_from:
             fee_qs = fee_qs.filter(Q(payment_date__gte=date_from) | Q(payment_date__isnull=True))
@@ -466,9 +504,7 @@ class FinanceAIAgent:
         }
 
     def _get_expense_breakdown(self, date_from=None, date_to=None):
-        from .models import Expense
-
-        qs = Expense.objects.filter(school_id=self.school_id)
+        qs = self._expenses()
         if date_from:
             qs = qs.filter(date__gte=date_from)
         if date_to:
@@ -495,9 +531,7 @@ class FinanceAIAgent:
         }
 
     def _get_other_income(self, category=None, date_from=None, date_to=None):
-        from .models import OtherIncome
-
-        qs = OtherIncome.objects.filter(school_id=self.school_id)
+        qs = self._other_incomes()
         if category:
             qs = qs.filter(category__name__iexact=category)
         if date_from:
@@ -541,13 +575,15 @@ class FinanceAIAgent:
             org_id = None
 
         q = Q(school_id=self.school_id, is_active=True)
-        if org_id:
+        if org_id and self.role != 'PRINCIPAL':
             q |= Q(school__isnull=True, organization_id=org_id, is_active=True)
             org_school_ids = list(School.objects.filter(organization_id=org_id).values_list('id', flat=True))
         else:
             org_school_ids = [self.school_id]
 
         accounts = Account.objects.filter(q)
+        if self._staff_level:
+            accounts = accounts.filter(staff_visible=True)
         result = []
 
         for account in accounts:
@@ -559,6 +595,9 @@ class FinanceAIAgent:
             exp_qs = Expense.objects.filter(school_id__in=scope_ids, account=account)
             tfr_in_qs = Transfer.objects.filter(school_id__in=scope_ids, to_account=account)
             tfr_out_qs = Transfer.objects.filter(school_id__in=scope_ids, from_account=account)
+            if self._staff_level:
+                other_qs, exp_qs = other_qs.filter(is_sensitive=False), exp_qs.filter(is_sensitive=False)
+                tfr_in_qs, tfr_out_qs = tfr_in_qs.filter(is_sensitive=False), tfr_out_qs.filter(is_sensitive=False)
 
             if date_from:
                 fee_qs = fee_qs.filter(Q(payment_date__gte=date_from) | Q(payment_date__isnull=True))
@@ -606,22 +645,37 @@ class FinanceAIAgent:
 
         qs = FeeStructure.objects.filter(school_id=self.school_id, is_active=True)
         if class_name:
-            qs = qs.filter(class_obj__name__icontains=class_name)
+            from assistant.skills.directory import master_classes_matching
+            qs = qs.filter(class_obj__in=master_classes_matching(self.school_id, class_name))
         if fee_type:
             qs = qs.filter(fee_type=fee_type.upper())
 
-        qs = qs.select_related('class_obj')
+        # Class prices only (student overrides are per-student questions); the amount field is
+        # monthly_amount for every fee type, so `fs.amount` crashed this answer.
+        qs = qs.filter(student__isnull=True).select_related('class_obj', 'monthly_category', 'annual_category')
         structures = [
             {
                 "class": fs.class_obj.name if fs.class_obj else "All Classes",
                 "fee_type": fs.fee_type,
-                "amount": float(fs.amount),
+                "fee": getattr(fs.monthly_category or fs.annual_category, 'name', None) or fs.get_fee_type_display(),
+                "amount": float(fs.monthly_amount),
                 "effective_from": str(fs.effective_from) if fs.effective_from else None,
                 "effective_to": str(fs.effective_to) if fs.effective_to else None,
             }
-            for fs in qs[:30]
+            for fs in qs.order_by('class_obj__name', 'fee_type')[:40]
         ]
-        return {"structures": structures, "total": len(structures)}
+        # Optional fees (Robotics, Koder Kids...) bill only enrolled students; list them with
+        # their price and how many are enrolled, so "what does Koder Kids cost" has an answer.
+        from .models import AnnualFeeCategory, MonthlyFeeCategory
+        optional = []
+        for kind, model in (('MONTHLY', MonthlyFeeCategory), ('ANNUAL', AnnualFeeCategory)):
+            for c in model.objects.filter(school_id=self.school_id, is_active=True, billing_mode='ENROLLED'):
+                today = timezone.localdate()
+                enrolled = c.enrollments.filter(start_date__lte=today).filter(
+                    models.Q(end_date__isnull=True) | models.Q(end_date__gte=today)).values('student_id').distinct().count()
+                optional.append({"fee": c.name, "fee_type": kind, "default_price": float(c.default_amount) if c.default_amount is not None else None,
+                                 "enrolled_students": enrolled, "who_pays": "enrolled students only"})
+        return {"structures": structures, "total": len(structures), "optional_fees": optional}
 
     def _get_payment_method_analysis(self, month=None, year=None):
         from .models import FeePayment
@@ -686,6 +740,16 @@ class FinanceAIAgent:
             applied_count = StudentDiscount.objects.filter(
                 discount=d, is_active=True,
             ).count()
+            fees = [c.name for c in d.monthly_categories.all()] + [c.name for c in d.annual_categories.all()]
+            # What it actually took off bills: recorded on each fee row since per-fee discounts.
+            from .models import FeePayment
+            taken = sum(
+                float(part.get('amount') or 0)
+                for detail in FeePayment.objects.filter(
+                    school_id=self.school_id, discount_amount__gt=0, student__student_discounts__discount=d,
+                ).distinct().values_list('discount_detail', flat=True)
+                for part in (detail or []) if part.get('kind') == 'discount' and part.get('name') == d.name
+            )
             result.append({
                 "name": d.name,
                 "discount_type": d.discount_type,
@@ -693,6 +757,8 @@ class FinanceAIAgent:
                 "applies_to": d.applies_to,
                 "recipients": applied_count,
                 "stackable": d.stackable,
+                "reduces_fees": fees or "none picked: reduces no bill",
+                "taken_off_bills_so_far": round(taken, 2),
             })
 
         return {"discounts": result, "total_active": len(result)}
@@ -843,6 +909,8 @@ class FinanceAIAgent:
         qs = Transfer.objects.filter(
             school_id=self.school_id,
         ).select_related('from_account', 'to_account').order_by('-date')
+        if self._restricted:
+            qs = qs.filter(is_sensitive=False)
 
         if date_from:
             qs = qs.filter(date__gte=date_from)
@@ -863,11 +931,7 @@ class FinanceAIAgent:
         return {"transfers": transfers, "total": len(transfers)}
 
     def _get_top_expenses(self, limit=10, date_from=None, date_to=None):
-        from .models import Expense
-
-        qs = Expense.objects.filter(
-            school_id=self.school_id,
-        ).select_related('category').order_by('-amount')
+        qs = self._expenses().select_related('category').order_by('-amount')
 
         if date_from:
             qs = qs.filter(date__gte=date_from)

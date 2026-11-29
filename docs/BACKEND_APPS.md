@@ -64,15 +64,15 @@ Populates: `request.tenant_school`, `request.tenant_school_id`, `request.tenant_
 - **HasSchoolAccess** — User has membership in the school
 - **CanConfirmAttendance** — Admin only (confirms AI-processed attendance)
 - **IsParent / IsStudent** — Role via UserSchoolMembership
-- **CanViewStudentRecords** — Read access to Students/Classes limited to ADMIN_ROLES + TEACHER, MANAGER, ACCOUNTANT; blocks STAFF/DRIVER/PARENT/STUDENT reads (replaces `IsSchoolAdminOrReadOnly` on the Students app)
+- **CanViewStudentRecords** — Read access to Students/Classes limited to ADMIN_ROLES + TEACHER, MANAGER; blocks STAFF/DRIVER/PARENT/STUDENT reads (replaces `IsSchoolAdminOrReadOnly` on the Students app)
 - **get_parent_children_ids(request)** — Shared helper (lazy-imports `parents.models`) returning the requesting Parent's linked student IDs; used to scope Library/Transport querysets to a parent's own children
 - **ModuleAccessMixin** — Checks school's `enabled_modules`
 
 ### Role Hierarchy
 ```
-SUPER_ADMIN → can create: SCHOOL_ADMIN, PRINCIPAL, MANAGER, ACCOUNTANT, TEACHER, STAFF, DRIVER
-SCHOOL_ADMIN → can create: PRINCIPAL, MANAGER, ACCOUNTANT, TEACHER, STAFF, DRIVER
-PRINCIPAL → can create: MANAGER, ACCOUNTANT, TEACHER, STAFF, DRIVER
+SUPER_ADMIN → can create: SCHOOL_ADMIN, PRINCIPAL, MANAGER, TEACHER, STAFF, DRIVER
+SCHOOL_ADMIN → can create: PRINCIPAL, MANAGER, TEACHER, STAFF, DRIVER
+PRINCIPAL → can create: MANAGER, TEACHER, STAFF, DRIVER
 ```
 
 ### Storage (core/storage.py)
@@ -93,7 +93,7 @@ Path format: `attendance/{school_id}/{class_id}/{timestamp}_{uuid}.ext`
 | username | CharField | Unique |
 | email | EmailField | |
 | first_name, last_name | CharField | |
-| role | CharField | SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, MANAGER, ACCOUNTANT, TEACHER, STAFF, DRIVER |
+| role | CharField | SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, MANAGER, TEACHER, STAFF, DRIVER |
 | phone | CharField | Optional |
 | profile_photo_url | URLField | Optional |
 | school | FK → School | Legacy link (nullable) |
@@ -431,6 +431,15 @@ school(FK), staff(FK), date, status (PRESENT/ABSENT/LATE/LEAVE), check_in, check
 
 ### PerformanceAppraisal
 school(FK), staff(FK), academic_year(FK), review_period, scores(JSON), comments, overall_rating, reviewed_by(FK), status
+
+### TeacherPerformanceConfig
+school(OneToOne), weights(JSON, total 100), attendance_cutoff_time (default 11:00), marks_deadline_days, grading_deadline_days, message_reply_hours, homework_per_week, papers_per_month, content_blocks_per_month, bands(JSON), show_rank_to_teachers, enabled (teachers can see their own score), updated_by(FK). Created with defaults on first read.
+
+### TeacherPerformanceSnapshot
+school(FK), staff_member(FK), period_start, period_end, overall_score, rank, out_of, breakdown(JSON: the full per-teacher result), config_used(JSON), computed_at. Unique (school, staff_member, period_start, period_end). Written by the monthly freeze (`hr.tasks.freeze_teacher_performance`, Beat 03:15 on the 1st; manual `run_scheduled_jobs --teacher-performance`).
+
+### Teacher performance report (hr/performance/)
+`periods.py` (calendar, leave, pro-rating), `metrics.py` (ten scored measures, whole-school grouped queries), `info.py` (information-only figures), `scoring.py`, `explain.py`, `service.py` (compute), `snapshots.py` (freeze / read / notify), `export.py` (PDF, Excel). Plan: `docs/TEACHER_PERFORMANCE_PLAN.md`. Related new columns: `attendance.AttendanceRecord.marked_by`, `examinations.StudentMark.entered_by`, `lms.ContentBlock.created_by`, and `core.UserActiveDay` (one row per user per day, written on sign-in and token refresh).
 
 ### Permissions (hr/permissions.py)
 - **IsManagerOrAdminOrReadOnly** — Full write access for ADMIN_ROLES + MANAGER; read-only otherwise (renamed from `IsHRManagerOrAdminOrReadOnly`)

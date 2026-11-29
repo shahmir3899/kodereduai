@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, type RefreshControlProps } from 'react-native';
+import { View, Text, StyleSheet, type RefreshControlProps } from 'react-native';
 import { lettersApi } from '../../services/api';
 import { useLetterActions, useLetters, useLetterTemplates } from '../../hooks/useLetters';
 import { useStaffOptions } from '../../hooks/usePayroll';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
-import {
-  applyTemplate, buildLetterPayload, buildPdfPayload, emptyLetterForm, hasText, LINE_SPACINGS, letterFileName, letterToForm,
-  validateLetter, type Letter, type LetterForm,
+import { applyTemplate, buildLetterPayload, buildPdfPayload, emptyLetterForm, hasText, LINE_SPACINGS, letterFileName, letterToForm,
+  validateLetter, type Letter, type LetterForm, AI_PROMPT_MAX, aiDraftDone, aiDraftEmpty, aiErrorText, applyAiDraft, buildAiPayload, validateAiPrompt, type AiDraftReply, type AiStaff,
 } from '../../services/letters';
 import { exportErrorMessage } from '../../services/reports';
 import { shareReportFile } from '../../services/reportShare';
@@ -21,9 +20,13 @@ import { useToast } from '../ui/Toast';
 import { confirm } from '../ui/confirm';
 import FormSheet from '../inventory/FormSheet';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
+import AppList from '../ui/AppList';
+import RecordCard from '../ui/RecordCard';
+import { day } from '../../services/dates';
 
 // Port of the Letter Composer for admin and principal: pick a template, fill it for a staff member,
-// save it, and share the server-made PDF (identical to the web's). AI drafting stays on the web.
+// save it, and share the server-made PDF (identical to the web's). "Draft with AI" writes the subject and
+// body from a description.
 export default function LettersScreen() {
   const toast = useToast();
   const actions = useLetterActions();
@@ -36,6 +39,9 @@ export default function LettersScreen() {
   const [employee, setEmployee] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiError, setAiError] = useState<string | null>(null);
   const set = <K extends keyof LetterForm>(k: K, v: LetterForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   const pickTemplate = async (key: string) => {
@@ -57,6 +63,24 @@ export default function LettersScreen() {
     } finally {
       setBusy(null);
     }
+  };
+
+  const openDraft = () => { setAiPrompt(''); setAiError(null); setDrafting(true); };
+
+  const draft = async () => {
+    const problem = validateAiPrompt(aiPrompt);
+    if (problem) return setAiError(problem);
+    if (hasText(form) && !(await confirm({ title: 'Replace the text?', message: 'The drafted subject and body replace what is written now.', confirmLabel: 'Replace' }))) return;
+    setAiError(null);
+    try {
+      const person = (staff.data ?? []).find((m) => m.id === employee);
+      const res = await actions.aiDraft.mutateAsync(buildAiPayload(aiPrompt, form.template, person as AiStaff | undefined));
+      const reply = res.data as AiDraftReply;
+      if (aiDraftEmpty(reply)) return setAiError('The AI sent nothing back. Try describing the letter again.');
+      setForm((f) => applyAiDraft(f, reply));
+      toast.show(aiDraftDone(reply), reply.fallback ? 'info' : 'success');
+      setDrafting(false);
+    } catch (e) { setAiError(aiErrorText(e)); }
   };
 
   const save = async () => {
@@ -105,7 +129,7 @@ export default function LettersScreen() {
 
   return (
     <View style={styles.container}>
-      <FlatList
+      <AppList
         contentContainerStyle={styles.content}
         data={q.data ?? []}
         keyExtractor={(l) => String(l.id)}
@@ -113,10 +137,12 @@ export default function LettersScreen() {
         ListHeaderComponent={header}
         ListEmptyComponent={<EmptyState title="No letters" message="Write a letter from a template, then share it as a PDF." />}
         renderItem={({ item: l }) => (
-          <TouchableOpacity accessibilityRole="button" style={styles.row} onPress={() => { setForm(letterToForm(l)); setEmployee(null); setError(null); setEditing(l); }}>
-            <Text style={styles.name} numberOfLines={1}>{l.subject}</Text>
-            <Text style={styles.sub} numberOfLines={1}>{[l.recipient, l.template_display, l.created_at?.slice(0, 10)].filter(Boolean).join('  ·  ')}</Text>
-          </TouchableOpacity>
+          <RecordCard
+            icon="mail-outline"
+            title={l.subject}
+            subtitle={[l.recipient, l.template_display, l.created_at ? day(l.created_at.slice(0, 10)) : ''].filter(Boolean).join('  ·  ') || undefined}
+            onPress={() => { setForm(letterToForm(l)); setEmployee(null); setError(null); setEditing(l); }}
+          />
         )}
       />
 
@@ -128,12 +154,18 @@ export default function LettersScreen() {
           <Select label="Fill from staff record" searchable value={employee} onChange={fillFromStaff} placeholder="Choose a staff member"
             options={(staff.data ?? []).map((m) => ({ value: m.id, label: `${m.full_name ?? m.name}${m.employee_id ? ` (${m.employee_id})` : ''}` }))} />
         ) : null}
+        <Button title="Draft with AI" variant="outline" size="sm" onPress={openDraft} />
         <Input label="Addressed to" value={form.recipient} onChangeText={(v) => set('recipient', v)} />
         <Input label="Subject" value={form.subject} onChangeText={(v) => set('subject', v)} />
         <Input label="Letter" value={form.body} onChangeText={(v) => set('body', v)} multiline style={styles.body} />
         <Select label="Line spacing" value={form.spacing} onChange={(v) => set('spacing', v)} options={LINE_SPACINGS.map((l) => ({ value: l.value, label: l.label }))} />
         <Button title="Share as PDF" variant="outline" onPress={share} loading={busy === 'pdf'} disabled={busy !== null} />
         {editing && editing !== 'new' ? <Button title="Delete letter" variant="danger" size="sm" onPress={() => remove(editing)} /> : null}
+      </FormSheet>
+      <FormSheet visible={drafting} title="Draft with AI" onClose={() => setDrafting(false)} onSubmit={draft} submitLabel="Draft the letter" busy={actions.aiDraft.isPending} error={aiError}>
+        <Text style={styles.sub}>{`Say what the letter is for${employee ? ', and it will use the chosen staff member\'s details' : ''}. ${form.template !== 'custom' ? 'It follows the chosen template type. ' : ''}You can edit the result before saving.`}</Text>
+        <Input label="What should the letter say?" value={aiPrompt} onChangeText={setAiPrompt} multiline style={styles.body} placeholder="e.g. Experience certificate for 3 years of service as a maths teacher" />
+        <Text style={styles.sub}>{`${aiPrompt.trim().length} of ${AI_PROMPT_MAX} characters`}</Text>
       </FormSheet>
     </View>
   );
@@ -142,8 +174,6 @@ export default function LettersScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
-  row: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, marginTop: Spacing.sm },
-  name: { fontSize: FontSize.md, fontWeight: '600', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 2 },
   body: { minHeight: 140, textAlignVertical: 'top' },
 });

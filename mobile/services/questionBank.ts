@@ -4,6 +4,8 @@
 // (multiple choice, short, long, essay, true/false, fill in the blank, matching), curriculum topic
 // tags, and pictures on the question, the options and the answer.
 
+import { isBlankHtml } from './richText';
+
 export const QUESTION_TYPES = [
   { value: 'MCQ', label: 'Multiple choice' }, { value: 'SHORT', label: 'Short answer' }, { value: 'LONG', label: 'Long answer' },
   { value: 'ESSAY', label: 'Essay' }, { value: 'TRUE_FALSE', label: 'True / False' }, { value: 'FILL_BLANK', label: 'Fill in the blank' },
@@ -18,7 +20,22 @@ export const BLOOM_LEVELS = [
   { value: 'analyze', label: 'Analyze' }, { value: 'evaluate', label: 'Evaluate' }, { value: 'create', label: 'Create' },
 ] as const;
 
-export interface MatchingData { left_items?: string[]; right_items?: string[]; pairs?: Array<{ left: number; right: number }>; accepted_answers?: string[] }
+// pairs link left_items to right_items by index. Matching questions made in the block editor before the fix were stored as
+// text pairs ({ left: 'Fish', right: 'Water' }); bankMatching reads both.
+export interface MatchingData { items?: string[]; left_items?: string[]; right_items?: string[]; pairs?: Array<{ left: number | string; right: number | string }>; accepted_answers?: string[] }
+
+/** Either stored shape -> the question bank's (two lists linked by index). Port of the web's matchingToBank. */
+export function bankMatching(td: MatchingData): MatchingData {
+  if (Array.isArray(td.left_items) && Array.isArray(td.right_items)) return td;
+  const pairs = (td.pairs ?? []).filter((p) => p && typeof p === 'object' && typeof p.left !== 'number');
+  if (!pairs.length) return td;
+  return {
+    ...td,
+    left_items: pairs.map((p) => String(p.left ?? '')),
+    right_items: pairs.map((p) => String(p.right ?? '')),
+    pairs: pairs.map((_, i) => ({ left: i, right: i })),
+  };
+}
 
 export interface Question {
   id: number;
@@ -38,12 +55,17 @@ export interface Question {
   answer_text?: string;
   type_data?: MatchingData;
   tested_topics?: Array<number | { id: number }>;
+  // How many papers already use this question (the server counts them).
+  paper_use_count?: number;
   question_image_url?: string | null;
   option_a_image_url?: string | null;
   option_b_image_url?: string | null;
   option_c_image_url?: string | null;
   option_d_image_url?: string | null;
   answer_image_url?: string | null;
+  is_ai_generated?: boolean;
+  verified_by?: number | null;
+  verified_at?: string | null;
 }
 
 export interface QuestionForm {
@@ -59,6 +81,8 @@ export interface QuestionForm {
   d: string;
   correct: string;
   answer: string;
+  // Fill in the blank: one entry per blank, as the web's composer collects them.
+  blanks: string[];
   topics: number[];
   // Matching: two columns of items and, for each left item, the index of its right partner.
   left: string[];
@@ -67,22 +91,25 @@ export interface QuestionForm {
 }
 
 export const emptyQuestionForm = (): QuestionForm => ({
-  subject: null, type: 'SHORT', text: '', marks: '1', difficulty: 'MEDIUM', bloom: null, a: '', b: '', c: '', d: '', correct: '', answer: '',
+  subject: null, type: 'SHORT', text: '', marks: '1', difficulty: 'MEDIUM', bloom: null, a: '', b: '', c: '', d: '', correct: '', answer: '', blanks: [''],
   topics: [], left: ['', ''], right: ['', ''], pairs: [null, null],
 });
 
 const idOf = (t: number | { id: number }) => (typeof t === 'number' ? t : t.id);
 
 export function questionToForm(q: Question): QuestionForm {
-  const td = q.type_data ?? {};
+  const td = q.question_type === 'MATCHING' ? bankMatching(q.type_data ?? {}) : (q.type_data ?? {});
   const left = td.left_items?.length ? td.left_items : ['', ''];
-  const pairs: Array<number | null> = left.map((_, i) => td.pairs?.find((p) => p.left === i)?.right ?? null);
+  const pairs: Array<number | null> = left.map((_, i) => {
+    const right = td.pairs?.find((p) => p.left === i)?.right;
+    return typeof right === 'number' ? right : null;
+  });
   return {
     subject: q.subject, type: q.question_type, text: q.question_text, marks: String(Number(q.marks)), difficulty: q.difficulty_level,
     bloom: q.bloom_level ?? null, a: q.option_a ?? '', b: q.option_b ?? '', c: q.option_c ?? '', d: q.option_d ?? '',
     correct: q.correct_answer ?? '',
-    // Fill in the blank keeps its accepted answers in type_data, shown comma separated.
-    answer: q.question_type === 'FILL_BLANK' && td.accepted_answers?.length ? td.accepted_answers.join(', ') : q.answer_text ?? '',
+    answer: q.answer_text ?? '',
+    blanks: q.question_type === 'FILL_BLANK' ? (td.items?.length ? td.items : td.accepted_answers?.length ? td.accepted_answers : ['']) : [''],
     topics: (q.tested_topics ?? []).map(idOf),
     left, right: td.right_items?.length ? td.right_items : ['', ''], pairs,
   };
@@ -94,7 +121,7 @@ const filled = (items: string[]) => items.map((v, i) => ({ v: v.trim(), i })).fi
 
 export function validateQuestion(f: QuestionForm): string | null {
   if (!f.subject) return 'Choose the subject.';
-  if (!f.text.trim()) return 'Write the question.';
+  if (isBlankHtml(f.text)) return 'Write the question.';
   if (!(Number(f.marks) > 0) || !Number.isFinite(Number(f.marks))) return 'Marks must be a number above zero.';
   if (f.type === 'MCQ') {
     if (!f.a.trim() || !f.b.trim()) return 'A multiple choice question needs at least options A and B.';
@@ -148,12 +175,15 @@ export function buildQuestionPayload(f: QuestionForm) {
     return { ...base, type_data: { left_items: filled(f.left).map((x) => x.v), right_items: filled(f.right).map((x) => x.v), pairs: matchingPairs(f) } };
   }
   if (f.type === 'FILL_BLANK') {
-    return { ...base, correct_answer: '', type_data: { accepted_answers: f.answer.split(',').map((s) => s.trim()).filter(Boolean) } };
+    // As the web saves it: the blanks go in type_data twice (items = what is printed, accepted_answers = what grading reads).
+    const items = f.blanks.map((b) => b.trim()).filter(Boolean);
+    return { ...base, correct_answer: '', answer_text: '', type_data: { items, accepted_answers: items } };
   }
   return base;
 }
 
-export const typeLabel = (t: string) => QUESTION_TYPES.find((x) => x.value === t)?.label ?? t;
+// ACTIVITY (a paper's drawing block kept in the bank) is shown but never offered as a type to pick or edit.
+export const typeLabel = (t: string) => QUESTION_TYPES.find((x) => x.value === t)?.label ?? (t === 'ACTIVITY' ? 'Activity' : t);
 
 export function difficultyTone(d: string): 'success' | 'warning' | 'error' | 'neutral' {
   return d === 'EASY' ? 'success' : d === 'MEDIUM' ? 'warning' : d === 'HARD' ? 'error' : 'neutral';

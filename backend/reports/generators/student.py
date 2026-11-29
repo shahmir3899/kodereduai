@@ -2,23 +2,22 @@
 Premium comprehensive student progress report — A4, dynamically built from
 database records. Section-based layout: header/letterhead, student profile
 card, attendance (colored month-grid + legend + stat cards), learning
-progress (lessons grouped by subject), skills/behaviour assessment, exam
-results (when present), fee summary (table + stat cards + chart), teacher/
-principal remarks, and a signature block. Page 1 covers header/profile/
-attendance; page 2 covers everything else.
+progress (published lessons by subject), skills/behaviour assessment,
+the last month's outstanding fee (or an all-cleared banner), teacher/principal remarks,
+and a signature block. A summary strip under the profile card gives the key
+figures at a glance; content flows across pages rather than a fixed break.
 """
 
 from django.utils import timezone
 import calendar
 import io
 import math
+import os
 import re
 from collections import OrderedDict
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 
-from django.db.models import F, Q, Sum
-from django.db.models.functions import Coalesce
+from django.db.models import Q
 from reportlab.lib.units import inch
 
 from .base import BaseReportGenerator
@@ -46,6 +45,12 @@ ATTENDANCE_STATUS_COLORS = {
     'LEAVE': (LEAVE_BG, LEAVE_TEXT),
 }
 DEFAULT_STATUS_COLOR = (NEUTRAL_BG, NEUTRAL_TEXT)
+
+# Printable width of the A4 frame: page minus the 0.55in side margins set in render_pdf and
+# the 6pt left/right padding reportlab's default frame adds inside them.
+# Everything full-width — profile card, month grid, stat cards, rating tables, remark boxes —
+# uses this so they all start under the section-heading bar and end on the same right edge.
+CONTENT_WIDTH = 595.2756 - 2 * 0.55 * inch - 12
 
 
 def _make_footer_canvas(doc, school_name):
@@ -211,6 +216,9 @@ def build_stat_cards(cards):
     from reportlab.platypus import Paragraph, Table, TableStyle
 
     styles = getSampleStyleSheet()
+    n = len(cards)
+    gap = 6
+    card_width = (CONTENT_WIDTH - gap * (n - 1)) / n
     card_tables = []
     for value, label, bg_hex, text_hex in cards:
         value_style = ParagraphStyle(
@@ -223,7 +231,7 @@ def build_stat_cards(cards):
         )
         card = Table(
             [[Paragraph(f"<b>{value}</b>", value_style)], [Paragraph(label, label_style)]],
-            colWidths=[112],
+            colWidths=[card_width],
         )
         card.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor(bg_hex)),
@@ -237,11 +245,12 @@ def build_stat_cards(cards):
         ]))
         card_tables.append(card)
 
-    outer = Table([card_tables], colWidths=[120] * len(card_tables))
+    outer = Table([card_tables], colWidths=[card_width + gap] * (n - 1) + [card_width], hAlign='LEFT')
     outer.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ('LEFTPADDING', (0, 0), (-1, -1), 3),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 0), (-2, -1), gap),
+        ('RIGHTPADDING', (-1, 0), (-1, -1), 0),
         ('TOPPADDING', (0, 0), (-1, -1), 0),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
     ]))
@@ -262,7 +271,7 @@ def build_legend(items):
         col_widths.append(10)
         cells.append(Paragraph(label, label_style))
         col_widths.append(56)
-    table = Table([cells], colWidths=col_widths, rowHeights=[12])
+    table = Table([cells], colWidths=col_widths, rowHeights=[12], hAlign='LEFT')
     style_cmds = [
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('LEFTPADDING', (0, 0), (-1, -1), 2),
@@ -319,11 +328,9 @@ def build_month_grid_flowables(year, month, attendance_by_date, holiday_dates=No
         [str(day) if day else '' for day in week] for week in weeks
     ]
 
-    # 6.4in matches the content width used elsewhere in this report (profile
-    # card, remark boxes) so the grid reads as full-width rather than an
-    # island in the middle of the page.
-    col_width = 6.4 * inch / 7
-    table = Table(table_data, colWidths=[col_width] * 7)
+    # Full content width, so the grid lines up with the stat cards and section headings.
+    col_width = CONTENT_WIDTH / 7
+    table = Table(table_data, colWidths=[col_width] * 7, hAlign='LEFT')
     style_cmds = [
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor(BLUE)),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -357,108 +364,6 @@ def build_month_grid_flowables(year, month, attendance_by_date, holiday_dates=No
     )
     month_label = date(year, month, 1).strftime('%B %Y')
     return [Paragraph(f"<b>{month_label}</b>", month_style), table]
-
-
-# Fee chart palette — a validated categorical pair (blue/green, CVD-safe adjacent
-# ΔE well above the safety floor on a white surface), plus muted chart chrome.
-FEE_DUE_COLOR = '#2a78d6'
-FEE_PAID_COLOR = '#008300'
-CHART_GRIDLINE = '#e1e0d9'
-CHART_BASELINE = '#c3c2b7'
-CHART_MUTED_INK = '#898781'
-CHART_INK = '#0b0b0b'
-
-
-def _nice_axis_max(value):
-    """Round a raw max up to a clean tick value (1/2/2.5/5/10 x a power of ten)."""
-    if value <= 0:
-        return 100
-    magnitude = 10 ** math.floor(math.log10(value))
-    for mult in (1, 2, 2.5, 5, 10):
-        candidate = magnitude * mult
-        if candidate >= value:
-            return candidate
-    return magnitude * 10
-
-
-def _draw_rounded_top_bar(drawing, x, y_base, width, height, radius, fill_hex):
-    """Bar with a rounded top edge, square at the baseline — never a plain rectangle."""
-    from reportlab.graphics.shapes import Rect
-    from reportlab.lib import colors
-
-    if height <= 0:
-        return
-    r = min(radius, width / 2, height)
-    fill = colors.HexColor(fill_hex)
-    drawing.add(Rect(x, y_base, width, height, rx=r, ry=r, fillColor=fill, strokeColor=None))
-    if r > 0:
-        # Square off the bottom so only the top edge reads as rounded.
-        drawing.add(Rect(x, y_base, width, r, fillColor=fill, strokeColor=None))
-
-
-def build_fee_chart(fee_rows):
-    """
-    Grouped bar chart (Due vs Paid per month), hand-drawn for a modern look:
-    thin rounded-top bars anchored to a single baseline, hairline gridlines,
-    a direct-labeled inline legend, and no chart-junk borders/boxes.
-    """
-    from reportlab.graphics.shapes import Drawing, Line, Rect, String
-    from reportlab.lib import colors
-    from reportlab.pdfbase.pdfmetrics import stringWidth
-
-    labels = [calendar.month_abbr[r['month']] for r in fee_rows]
-    due_values = [float(r['due']) for r in fee_rows]
-    paid_values = [float(r['paid']) for r in fee_rows]
-
-    width, height = 480, 220
-    plot_x0, plot_x1 = 46, width - 12
-    plot_y0, plot_y1 = 30, height - 34
-    plot_width = plot_x1 - plot_x0
-    plot_height = plot_y1 - plot_y0
-
-    drawing = Drawing(width, height)
-
-    axis_max = _nice_axis_max(max(due_values + paid_values))
-    tick_count = 4
-    for i in range(tick_count + 1):
-        tick_value = axis_max * i / tick_count
-        y = plot_y0 + plot_height * i / tick_count
-        drawing.add(Line(plot_x0, y, plot_x1, y, strokeColor=colors.HexColor(CHART_GRIDLINE), strokeWidth=0.5))
-        drawing.add(String(
-            plot_x0 - 6, y - 3, f"{tick_value:,.0f}",
-            fontSize=7, fillColor=colors.HexColor(CHART_MUTED_INK), textAnchor='end',
-        ))
-    drawing.add(Line(plot_x0, plot_y0, plot_x1, plot_y0, strokeColor=colors.HexColor(CHART_BASELINE), strokeWidth=0.75))
-
-    n = len(fee_rows)
-    band_width = plot_width / n
-    bar_width = min(11, (band_width - 6) / 2)
-    gap = 2
-    group_width = bar_width * 2 + gap
-
-    for i, (label, due, paid) in enumerate(zip(labels, due_values, paid_values)):
-        band_x = plot_x0 + i * band_width
-        group_x = band_x + (band_width - group_width) / 2
-        due_h = (due / axis_max) * plot_height
-        paid_h = (paid / axis_max) * plot_height
-        _draw_rounded_top_bar(drawing, group_x, plot_y0, bar_width, due_h, 3, FEE_DUE_COLOR)
-        _draw_rounded_top_bar(drawing, group_x + bar_width + gap, plot_y0, bar_width, paid_h, 3, FEE_PAID_COLOR)
-        drawing.add(String(
-            band_x + band_width / 2, plot_y0 - 12, label,
-            fontSize=7, fillColor=colors.HexColor(CHART_MUTED_INK), textAnchor='middle',
-        ))
-
-    # Inline legend — identity always rides beside color, never color alone.
-    legend_y = height - 14
-    legend_x = plot_x1
-    for color_hex, text in reversed([(FEE_DUE_COLOR, 'Due'), (FEE_PAID_COLOR, 'Paid')]):
-        legend_x -= stringWidth(text, 'Helvetica', 7)
-        drawing.add(String(legend_x, legend_y, text, fontSize=7, fillColor=colors.HexColor(CHART_INK)))
-        legend_x -= 14
-        drawing.add(Rect(legend_x, legend_y - 1, 8, 8, fillColor=colors.HexColor(color_hex), strokeColor=None))
-        legend_x -= 10
-
-    return drawing
 
 
 def build_table(headers, rows):
@@ -501,7 +406,7 @@ def build_ratings_table(rating_pairs, col_widths=(2.5 * inch, 1.25 * inch)):
     return table
 
 
-def build_two_column_row(left, right, col_width=3.1 * inch, gap=0.2 * inch):
+def build_two_column_row(left, right, col_width=(CONTENT_WIDTH - 0.2 * inch) / 2, gap=0.2 * inch):
     """
     Lay two flowables side by side — the compact layout already used for the
     fee table, reused for the skills/behaviour rating tables.
@@ -520,7 +425,7 @@ def build_two_column_row(left, right, col_width=3.1 * inch, gap=0.2 * inch):
     return row_table
 
 
-def build_two_column_ratings(rating_pairs, col_width=3.1 * inch, gap=0.2 * inch):
+def build_two_column_ratings(rating_pairs, col_width=(CONTENT_WIDTH - 0.2 * inch) / 2, gap=0.2 * inch):
     """Split a ratings list in half and lay the two halves side by side (see build_two_column_row)."""
     half = (len(rating_pairs) + 1) // 2
     col_widths = (col_width * 0.66, col_width * 0.34)
@@ -528,6 +433,185 @@ def build_two_column_ratings(rating_pairs, col_width=3.1 * inch, gap=0.2 * inch)
     right_pairs = rating_pairs[half:]
     right = build_ratings_table(right_pairs, col_widths=col_widths) if right_pairs else None
     return build_two_column_row(left, right, col_width=col_width, gap=gap)
+
+
+# --- Urdu / Arabic-script text ---------------------------------------------
+# Helvetica has no Arabic-script glyphs, so Urdu rendered as blanks/boxes. Paragraphs that
+# contain Urdu switch wholesale to Noto Nastaliq with reportlab's shaping on (needs
+# uharfbuzz + python-bidi for joining and right-to-left order). A whole-paragraph switch,
+# not inline <font> runs: inline runs inside a Helvetica paragraph came out blank.
+
+URDU_FONT = 'NotoNastaliqUrdu'
+_URDU_FONT_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'fonts', 'NotoNastaliqUrdu-Regular.ttf')
+_ARABIC_RE = re.compile('[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]')
+_urdu_font_ready = None
+
+
+def has_urdu(text):
+    return bool(text) and bool(_ARABIC_RE.search(str(text)))
+
+
+def _ensure_urdu_font():
+    """Register the Urdu font once; False (and Helvetica fallback) if it or shaping is unavailable."""
+    global _urdu_font_ready
+    if _urdu_font_ready is None:
+        try:
+            import uharfbuzz  # noqa: F401  (reportlab shapes only when it is importable)
+            from reportlab.lib.fonts import addMapping
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            pdfmetrics.registerFont(TTFont(URDU_FONT, _URDU_FONT_PATH))
+            # Single weight: map bold/italic to it so <b> inside an Urdu paragraph doesn't raise.
+            for bold in (0, 1):
+                for italic in (0, 1):
+                    addMapping(URDU_FONT, bold, italic, URDU_FONT)
+            _urdu_font_ready = True
+        except Exception:  # missing font file/uharfbuzz must not break English reports
+            _urdu_font_ready = False
+    return _urdu_font_ready
+
+
+def urdu_aware_style(style, text):
+    """`style`, or a Nastaliq/shaped/right-aligned copy of it when `text` contains Urdu."""
+    if not has_urdu(text) or not _ensure_urdu_font():
+        return style
+    from reportlab.lib.styles import ParagraphStyle
+    size = style.fontSize
+    # Nastaliq glyphs are tall and sit low; default leading clips them.
+    return ParagraphStyle(
+        f'{style.name}_ur', parent=style, fontName=URDU_FONT, shaping=1,
+        leading=max(style.leading, size * 2.0), alignment=2, wordWrap='RTL',
+    )
+
+
+def urdu_paragraph(text, style, **kwargs):
+    from reportlab.platypus import Paragraph
+    return Paragraph(text, urdu_aware_style(style, text), **kwargs)
+
+
+def build_lessons_grid(lessons_by_subject, subject_style, body_style, week_style=None, max_per_block=14):
+    """
+    Subjects laid out two per row. `lessons_by_subject` maps subject -> {'total': n,
+    'groups': [(label|None, [topic, ...]), ...]} (label = "Week 1 (1-7 Nov)" etc.).
+    A long subject is cut into blocks of `max_per_block` lines ("Subject (cont.)") so no
+    table row can outgrow a page.
+    """
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Spacer, Table, TableStyle
+
+    week_style = week_style or body_style
+
+    col_width = (CONTENT_WIDTH - 0.2 * inch) / 2
+    count_style = ParagraphStyle(f'{body_style.name}_count', parent=body_style, leftIndent=0, firstLineIndent=0)
+
+    def item_para(text):
+        from reportlab.platypus import Paragraph
+        if not has_urdu(text):
+            return Paragraph(f'• {text}', body_style)
+        # Reportlab lays a paragraph mixing Urdu with "•"/"(x3)" out left-to-right (bullet on
+        # the left, count on the right), whatever the style says. Build the right-to-left row
+        # by hand instead: [count | Urdu text | bullet], text itself being pure Urdu.
+        m = re.match(r'^(.*?)(?:\s*\(x(\d+)\))?$', text)
+        body, count = m.group(1), m.group(2)
+        text_style = ParagraphStyle(
+            f'{body_style.name}_rtl', parent=urdu_aware_style(body_style, body),
+            leftIndent=0, firstLineIndent=0,
+        )
+        # A Latin "(x3)" inside the Urdu paragraph flips the whole line to left-to-right, so the
+        # count is its own cell hugging the end (left edge) of the text, which is sized to its
+        # widest line so the cell can sit right beside it.
+        side_style = ParagraphStyle(
+            f'{count_style.name}_side', parent=count_style, leading=text_style.leading,
+        )
+        bullet_w, count_w = 8, 24
+        body_para = Paragraph(body, text_style)
+        body_para.wrap(col_width - bullet_w - count_w, 10000)
+        text_w = min(max(body_para.getActualLineWidths0() or [0]) + 3, col_width - bullet_w - count_w)
+        count_cell = Paragraph(f'(x{count})' if count else '', ParagraphStyle(
+            f'{side_style.name}_r', parent=side_style, alignment=2,
+        ))
+        row = Table(
+            [['', count_cell, body_para, Paragraph('•', side_style)]],
+            colWidths=[col_width - bullet_w - count_w - text_w, count_w, text_w, bullet_w],
+        )
+        row.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+            ('ALIGN', (3, 0), (3, 0), 'RIGHT'),
+        ]))
+        return row
+
+    blocks = []
+    for subject, info in lessons_by_subject.items():
+        lines = []  # (is_label, text)
+        for label, topics in info['groups']:
+            if label:
+                lines.append((True, label))
+            lines.extend((False, t) for t in topics)
+        # Never strand a week label at the bottom of a block.
+        chunks, cur = [], []
+        for line in lines:
+            if len(cur) >= max_per_block:
+                if cur[-1][0]:
+                    line_last = cur.pop()
+                    chunks.append(cur)
+                    cur = [line_last]
+                else:
+                    chunks.append(cur)
+                    cur = []
+            cur.append(line)
+        if cur:
+            chunks.append(cur)
+        for n, chunk in enumerate(chunks):
+            title = f"{subject} ({info['total']})" if n == 0 else f'{subject} (cont.)'
+            cell = [urdu_paragraph(f'<b>{title}</b>', subject_style)]
+            for is_label, text in chunk:
+                cell.append(urdu_paragraph(text, week_style) if is_label else item_para(text))
+            cell.append(Spacer(1, 4))
+            blocks.append(cell)
+
+    col_width = (CONTENT_WIDTH - 0.2 * inch) / 2
+    rows = []
+    for i in range(0, len(blocks), 2):
+        pair = blocks[i:i + 2]
+        rows.append([pair[0], '', pair[1] if len(pair) > 1 else ''])
+    grid = Table(rows, colWidths=[col_width, 0.2 * inch, col_width])
+    grid.setStyle(TableStyle([
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('TOPPADDING', (0, 0), (-1, -1), 0),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+    ]))
+    return grid
+
+
+def group_lessons(plans, date_from, date_to):
+    """
+    Bucket (lesson_date, topic) pairs for one subject into [(label|None, [topic (xN)])].
+    Periods up to ~6 weeks group by 7-day weeks from the period start; longer or open
+    periods group by month. A single bucket carries no label (saves a line).
+    """
+    buckets = OrderedDict()
+    use_weeks = bool(date_from and date_to and (date_to - date_from).days <= 45)
+    for lesson_date, topic in plans:
+        if use_weeks:
+            idx = max((lesson_date - date_from).days, 0) // 7
+            start = date_from + timedelta(days=idx * 7)
+            end = min(start + timedelta(days=6), date_to)
+            label = f"Week {idx + 1} ({start.strftime('%d %b')} - {end.strftime('%d %b')})"
+        else:
+            label = lesson_date.strftime('%B %Y')
+        counts = buckets.setdefault(label, OrderedDict())
+        counts[topic] = counts.get(topic, 0) + 1
+    groups = [
+        (label, [f'{t} (x{n})' if n > 1 else t for t, n in counts.items()])
+        for label, counts in buckets.items()
+    ]
+    if len(groups) == 1:
+        groups = [(None, groups[0][1])]
+    return groups
 
 
 class StudentComprehensiveReportGenerator(BaseReportGenerator):
@@ -724,123 +808,63 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         ]
         holiday_dates = self._resolve_holiday_dates(attendance_months, placement_class)
 
-        # --- Fees: always a fixed 12-month view of the academic year, independent of
-        # the report's date_from/date_to — a partial-period chart isn't useful for
-        # spotting collection trends, so this always plots the whole year.
+        # --- Fees: one figure — what is still owed for the LAST month of the period. A
+        # monthly row already carries every earlier unpaid month in its amount_due, so
+        # reading one month never double-counts, and a 6-month report reads only its
+        # final month. With no period the month is today's, capped at the year's end.
         from finance.models import FeePayment
-
-        if academic_year_obj:
-            months_list = self._twelve_months_from(academic_year_obj.start_date)
+        if date_to:
+            fee_month_date = date_to
         else:
-            today = timezone.localdate()
-            months_list = self._twelve_months_from(date(today.year, today.month, 1))
-
-        fee_rows_qs = FeePayment.objects.filter(student=student, month__gte=1)
+            fee_month_date = timezone.localdate()
+            if academic_year_obj and academic_year_obj.end_date < fee_month_date:
+                fee_month_date = academic_year_obj.end_date
+        fee_rows_qs = FeePayment.objects.filter(
+            student=student, year=fee_month_date.year, month=fee_month_date.month,
+            handed_over_to_exit__isnull=True,
+        )
         if has_history:
-            # Both ledgers. The carried row is the same debt as the earlier branch's last row,
-            # so it is left out of the chart rather than counted twice.
             fee_rows_qs = FeePayment.objects.filter(
-                timeline.fees_q(segments), month__gte=1, carried_from_exit__isnull=True,
+                timeline.fees_q(segments), year=fee_month_date.year, month=fee_month_date.month,
+                handed_over_to_exit__isnull=True,
             )
-        fee_by_month = {
-            (r['year'], r['month']): r
-            for r in fee_rows_qs
-                .values('year', 'month')
-                .annotate(
-                    total_due=Sum('amount_due'),
-                    total_paid=Sum('amount_paid'),
-                    # amount_due = previous_balance (carried-forward from an unpaid prior
-                    # month) + base_monthly_fee (this month's own charge) — summing
-                    # amount_due across months double-counts any rolled-over balance, so
-                    # the "fresh charge" total needs base_monthly_fee instead. Falls back
-                    # to amount_due - previous_balance for pre-migration rows where
-                    # base_monthly_fee was never backfilled.
-                    total_base=Sum(Coalesce('base_monthly_fee', F('amount_due') - F('previous_balance'))),
-                )
-        }
-        fee_rows = [
-            {
-                'year': y, 'month': m,
-                'due': fee_by_month.get((y, m), {}).get('total_due') or Decimal('0'),
-                'paid': fee_by_month.get((y, m), {}).get('total_paid') or Decimal('0'),
-                'base': fee_by_month.get((y, m), {}).get('total_base') or Decimal('0'),
-            }
-            for y, m in months_list
-        ]
-        fee_due = sum((r['base'] for r in fee_rows), Decimal('0'))
-        fee_paid = sum((r['paid'] for r in fee_rows), Decimal('0'))
+        # Credits (paid above due) never offset another row's balance.
+        fee_outstanding = sum(
+            (max((r.amount_due or 0) - (r.amount_paid or 0), 0) for r in fee_rows_qs), 0,
+        )
+        fee_month_label = fee_month_date.strftime('%b %Y')
 
-        # Outstanding balance is whatever the most recent month with actual fee
-        # records shows as due-minus-paid — that figure already has every prior
-        # unpaid month rolled into it, so summing per-month balances would count
-        # old shortfalls again for every month they remained unpaid.
-        months_with_data = [(y, m) for y, m in months_list if (y, m) in fee_by_month]
-        if has_history:
-            # Owed today is only this branch's (the balance was carried here, once).
-            from finance.student_balance import student_pending_fees
-            fee_outstanding = student_pending_fees(student)['total']
-        elif months_with_data:
-            latest_row = fee_by_month[months_with_data[-1]]
-            fee_outstanding = (latest_row.get('total_due') or Decimal('0')) - (latest_row.get('total_paid') or Decimal('0'))
-        else:
-            fee_outstanding = Decimal('0')
-
-        # --- Exams (separate, conditional section) ---
-        exam_rows = []
-        exam_pct_values = []
-        try:
-            from examinations.models import StudentMark
-            marks = StudentMark.objects.filter(student=student)
-            if has_history:
-                marks = StudentMark.objects.filter(timeline.marks_q(segments))
-                if date_from and date_to:
-                    marks = marks.filter(exam_subject__exam__start_date__range=(date_from, date_to))
-                elif academic_year_obj:
-                    marks = marks.filter(exam_subject__exam__start_date__range=(
-                        academic_year_obj.start_date, academic_year_obj.end_date))
-            elif date_from and date_to:
-                marks = marks.filter(exam_subject__exam__start_date__range=(date_from, date_to))
-            elif academic_year_id:
-                marks = marks.filter(enrollment__academic_year_id=academic_year_id)
-            marks = marks.select_related('exam_subject__exam', 'exam_subject__subject')
-            for m in marks:
-                obtained = float(m.marks_obtained or 0)
-                total = float(m.exam_subject.total_marks or 0)
-                pct = round(obtained / total * 100, 1) if total > 0 else 0
-                exam_pct_values.append(pct)
-                branch = timeline.branch_tag(segments, m.student_id, m.school_id) if has_history else None
-                exam_rows.append([
-                    f"{m.exam_subject.exam.name} ({branch})" if branch else m.exam_subject.exam.name,
-                    m.exam_subject.subject.name,
-                    f"{obtained:.0f}/{total:.0f}",
-                    f"{pct}%",
-                ])
-        except Exception:
-            pass
-        exam_avg_pct = round(sum(exam_pct_values) / len(exam_pct_values), 1) if exam_pct_values else None
-
-        # --- Learning progress: lessons taught, grouped by subject ---
+        # --- Learning progress: published lessons taught, grouped by subject ---
+        # Drafts are never shown to parents, but they are counted so the report can say
+        # "still drafts" instead of claiming nothing was taught.
+        from lms.models import LessonPlan
         lessons_by_subject = OrderedDict()
-        try:
-            from lms.models import LessonPlan
-            # Whole-class plans plus the student's own section, never a sibling's.
-            section_q = Q(session_class__isnull=True)
-            if placement is not None and placement.session_class_id:
-                section_q |= Q(session_class_id=placement.session_class_id)
-            lessons = LessonPlan.objects.filter(
-                section_q,
-                class_obj_id=placement_class,
-                status=LessonPlan.Status.PUBLISHED,
-            ).select_related('subject')
-            if date_from and date_to:
-                lessons = lessons.filter(lesson_date__range=(date_from, date_to))
-            elif academic_year_id:
-                lessons = lessons.filter(academic_year_id=academic_year_id)
-            for lp in lessons.order_by('lesson_date'):
-                topic = lp.display_text.strip() if lp.display_text else lp.title
-                lessons_by_subject.setdefault(lp.subject.name, []).append(topic)
-        except Exception:
-            pass
+        # Whole-class plans plus the student's own section, never a sibling's.
+        section_q = Q(session_class__isnull=True)
+        if placement is not None and placement.session_class_id:
+            section_q |= Q(session_class_id=placement.session_class_id)
+        lesson_qs = LessonPlan.objects.filter(
+            section_q, class_obj_id=placement_class, is_active=True,
+        )
+        if date_from and date_to:
+            lesson_qs = lesson_qs.filter(lesson_date__range=(date_from, date_to))
+        elif academic_year_id:
+            lesson_qs = lesson_qs.filter(academic_year_id=academic_year_id)
+        draft_lesson_count = lesson_qs.filter(status=LessonPlan.Status.DRAFT).count()
+        # Same "taught" rule as the coverage pages: published AND dated today or earlier.
+        from lms.coverage import taught_plan_q
+        published = lesson_qs.filter(taught_plan_q()).select_related('subject')
+        plans_by_subject = OrderedDict()
+        for lp in published.order_by('lesson_date'):
+            # display_text is multi-line (chapter / topic / subtopic); one line per lesson
+            # reads better in a bullet list than collapsed whitespace.
+            topic = ' - '.join(ln.strip() for ln in lp.display_text.splitlines() if ln.strip()) or lp.title
+            plans_by_subject.setdefault(lp.subject.name, []).append((lp.lesson_date, topic))
+        # Teachers log one plan per day for the same topic; each week lists a topic once with a count.
+        for subject_name, plans in plans_by_subject.items():
+            lessons_by_subject[subject_name] = {
+                'total': len(plans), 'groups': group_lessons(plans, date_from, date_to),
+            }
 
         # --- Skills / behaviour assessment + remarks (teacher-entered, StudentTermAssessment) ---
         skills_ratings = []
@@ -848,7 +872,9 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         teacher_remark = ''
         principal_remark = ''
         assessment_exists = False
+        assessment_fallback = False
         selected_assessment = None
+        assessment_label = ''
         if academic_year_obj:
             try:
                 from examinations.models import StudentTermAssessment
@@ -858,11 +884,20 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
                 )
 
                 order_map = self._academic_year_month_order(academic_year_obj)
+                year_assessments = assessments
                 if date_from and date_to:
                     month_sequence = [month for _year, month in self._month_sequence(date_from, date_to)]
                     allowed_months = [month for month in month_sequence if month in order_map]
                     if allowed_months:
                         assessments = assessments.filter(month__in=allowed_months)
+                    # Nothing entered inside the period: fall back to the latest earlier
+                    # assessment of the year (never a later one) rather than a blank section,
+                    # and label its month so it isn't mistaken for the period's own.
+                    if not assessments.exists() and date_to.month in order_map:
+                        earlier = [a for a in year_assessments if order_map.get(a.month, 99) <= order_map[date_to.month]]
+                        if earlier:
+                            assessments = year_assessments.filter(id__in=[a.id for a in earlier])
+                            assessment_fallback = True
 
                 if assessments.exists():
                     selected_assessment = max(
@@ -876,6 +911,9 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
 
                 if selected_assessment:
                     assessment_exists = True
+                    if assessment_fallback:
+                        month_year = dict((m, y) for y, m in self._twelve_months_from(academic_year_obj.start_date))
+                        assessment_label = date(month_year[selected_assessment.month], selected_assessment.month, 1).strftime('%b %Y')
                     skills_ratings = [
                         ('Listening', selected_assessment.listening), ('Speaking', selected_assessment.speaking),
                         ('Writing', selected_assessment.writing), ('Reading', selected_assessment.reading),
@@ -923,8 +961,14 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         photo_bytes = fetch_image_bytes(student.photo_url)
         school_logo_bytes = fetch_image_bytes(self.school.logo)
 
+        header_period = ''
         if date_from and date_to:
             period_label = f"{date_from.strftime('%d %b %Y')} - {date_to.strftime('%d %b %Y')}"
+            last_day = calendar.monthrange(date_from.year, date_from.month)[1]
+            if date_from.day == 1 and date_to == date(date_from.year, date_from.month, last_day):
+                header_period = date_from.strftime('%B %Y')  # a whole month reads as its name
+            else:
+                header_period = f"{date_from.strftime('%d %b %Y')} to {date_to.strftime('%d %b %Y')}"
         elif academic_year_obj:
             period_label = f"Academic Year {academic_year_obj.name}"
         elif academic_year_id:
@@ -937,11 +981,29 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         parent_contact = student.parent_phone or student.guardian_phone
         academic_session_display = academic_year_obj.name if academic_year_obj else 'N/A'
 
+        # Class teacher(s) of the student's section for the report's year.
+        from academics.models import ClassTeacherAssignment
+        teacher_qs = ClassTeacherAssignment.objects.filter(school=self.school, is_active=True)
+        if academic_year_obj:
+            teacher_qs = teacher_qs.filter(Q(academic_year=academic_year_obj) | Q(academic_year__isnull=True))
+        if placement is not None and placement.session_class_id:
+            teacher_qs = teacher_qs.filter(session_class_id=placement.session_class_id)
+        else:
+            teacher_qs = teacher_qs.filter(class_obj_id=placement_class, session_class__isnull=True)
+        class_teacher_name = ', '.join(
+            a.teacher.full_name for a in teacher_qs.select_related('teacher')
+        )
+
+        all_ratings = [r for _label, r in skills_ratings + behaviour_ratings if r]
+        skills_avg = round(sum(all_ratings) / len(all_ratings), 1) if all_ratings else None
+
         student_info_rows = [
             ('Name', student.name),
             ('Class', class_name),
             ('Roll #', str(roll_number)),
         ]
+        if class_teacher_name:
+            student_info_rows.append(('Class Teacher', class_teacher_name))
         if student.admission_number:
             student_info_rows.append(('Admission #', student.admission_number))
         if dob_display:
@@ -959,6 +1021,7 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             'school_logo_bytes': school_logo_bytes,
             'academic_session_display': academic_session_display,
             'report_period_label': period_label,
+            'header_period': header_period,
             'student_info_rows': student_info_rows,
             'photo_bytes': photo_bytes,
             'attendance_by_date': attendance_by_date,
@@ -970,16 +1033,15 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             'leave_count': leave,
             'working_days': total_days,
             'attendance_rate': att_rate,
-            'fee_rows': fee_rows,
-            'fee_due': fee_due,
-            'fee_paid': fee_paid,
+            'fee_month_label': fee_month_label,
             'fee_outstanding': fee_outstanding,
             'lessons_by_subject': lessons_by_subject,
-            'exam_rows': exam_rows,
-            'exam_avg_pct': exam_avg_pct,
+            'draft_lesson_count': draft_lesson_count,
+            'skills_avg': skills_avg,
             'skills_ratings': skills_ratings,
             'behaviour_ratings': behaviour_ratings,
             'assessment_exists': assessment_exists,
+            'assessment_label': assessment_label,
             'teacher_remark': teacher_remark,
             'principal_remark': principal_remark,
         }
@@ -990,7 +1052,7 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
         from reportlab.lib.units import inch
         from reportlab.platypus import (
-            HRFlowable, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+            HRFlowable, Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
         )
 
         buffer = io.BytesIO()
@@ -1043,6 +1105,8 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             Paragraph('Student Report', report_title_style),
             Paragraph(f"Academic Session: {data['academic_session_display']}", session_style),
         ]
+        if data.get('header_period'):
+            header_text.append(Paragraph(f"Period: <b>{data['header_period']}</b>", session_style))
         if logo_bytes:
             try:
                 logo = Image(io.BytesIO(logo_bytes), width=0.8 * inch, height=0.8 * inch)
@@ -1070,11 +1134,18 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             pair = info_rows[i:i + 2]
             row = []
             for label, value in pair:
-                row.append(Paragraph(f"<font color='{GRAY_TEXT}'>{label}</font><br/><b>{value}</b>", info_label_style))
+                if has_urdu(value):
+                    # Label stays Helvetica; only the value switches to the Urdu font.
+                    row.append([
+                        Paragraph(f"<font color='{GRAY_TEXT}'>{label}</font>", info_label_style),
+                        urdu_paragraph(f"<b>{value}</b>", info_label_style),
+                    ])
+                else:
+                    row.append(Paragraph(f"<font color='{GRAY_TEXT}'>{label}</font><br/><b>{value}</b>", info_label_style))
             if len(pair) == 1:
                 row.append('')
             info_table_data.append(row)
-        info_grid = Table(info_table_data, colWidths=[2.15 * inch, 2.15 * inch])
+        info_grid = Table(info_table_data, colWidths=[2.55 * inch, 2.55 * inch])
         info_grid.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
             ('LEFTPADDING', (0, 0), (-1, -1), 0),
@@ -1094,11 +1165,11 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         info_card_inner = Table([[info_grid, photo_cell]], colWidths=[None, 1.3 * inch])
         info_card_inner.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('ALIGN', (1, 0), (1, 0), 'RIGHT'),
+            ('ALIGN', (3, 0), (3, 0), 'RIGHT'),
             ('LEFTPADDING', (0, 0), (-1, -1), 0),
             ('RIGHTPADDING', (0, 0), (-1, -1), 0),
         ]))
-        info_card = Table([[info_card_inner]], colWidths=[6.4 * inch])
+        info_card = Table([[info_card_inner]], colWidths=[CONTENT_WIDTH])
         info_card.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor(CARD_BG)),
             ('BOX', (0, 0), (-1, -1), 1, colors.HexColor(GRAY_BORDER)),
@@ -1109,6 +1180,24 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             ('RIGHTPADDING', (0, 0), (-1, -1), 14),
         ]))
         elements.append(info_card)
+        elements.append(Spacer(1, 12))
+
+        # ============================================================
+        # SUMMARY STRIP
+        # ============================================================
+        summary_cards = [
+            (f"{data['attendance_rate']}%" if data['working_days'] else '-', 'Attendance %', INFO_BG, INFO_TEXT),
+            (str(data['absent_count']), 'Days Absent', ABSENT_BG, ABSENT_TEXT),
+        ]
+        if data.get('skills_avg') is not None:
+            summary_cards.append((f"{data['skills_avg']}/5", 'Skills & Behaviour', LEAVE_BG, LEAVE_TEXT))
+        owes = data['fee_outstanding'] > 0
+        summary_cards.append((
+            f"{data['fee_outstanding']:,.0f}" if owes else 'Clear',
+            f"Outstanding {data['fee_month_label']} (PKR)" if owes else f"Fees {data['fee_month_label']}",
+            ABSENT_BG if owes else PRESENT_BG, ABSENT_TEXT if owes else PRESENT_TEXT,
+        ))
+        elements.append(build_stat_cards(summary_cards))
         elements.append(Spacer(1, 14))
 
         # ============================================================
@@ -1137,40 +1226,48 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             ]))
             elements.append(Spacer(1, 6))
             elements.append(Paragraph(f"Report Period: {data['report_period_label']}", muted_style))
+            elements.append(Spacer(1, 12))
         else:
             elements.append(Paragraph('No attendance records for this period.', empty_state_style))
 
-        # ============================================================
-        # PAGE 2
-        # ============================================================
-        elements.append(PageBreak())
-
         # --- Learning Progress ---
-        elements.append(section_heading('Learning Progress', styles))
-        elements.append(Spacer(1, 8))
+        learning = [section_heading('Learning Progress', styles), Spacer(1, 8)]
         lessons_by_subject = data.get('lessons_by_subject') or {}
         if lessons_by_subject:
-            for subject, topics in lessons_by_subject.items():
-                elements.append(Paragraph(f"<b>{subject}</b>", body_style))
-                bullet_html = '<br/>'.join(f'• {t}' for t in topics)
-                elements.append(Paragraph(bullet_html, body_style))
-                elements.append(Spacer(1, 8))
+            lesson_subject_style = ParagraphStyle(
+                'LessonSubject', parent=body_style, fontSize=9.5, leading=12, spaceAfter=1,
+                textColor=colors.HexColor(BLUE),
+            )
+            lesson_item_style = ParagraphStyle(
+                'LessonItem', parent=body_style, fontSize=8.5, leading=10.5,
+                leftIndent=8, firstLineIndent=-8,
+            )
+            lesson_week_style = ParagraphStyle(
+                'LessonWeek', parent=lesson_item_style, fontName='Helvetica-Oblique',
+                textColor=colors.HexColor(GRAY_TEXT), leftIndent=0, firstLineIndent=0, spaceBefore=2,
+            )
+            learning.append(build_lessons_grid(
+                lessons_by_subject, lesson_subject_style, lesson_item_style, lesson_week_style,
+            ))
+        elif data.get('draft_lesson_count'):
+            n = data['draft_lesson_count']
+            learning.append(Paragraph(
+                f"{n} lesson plan{'s' if n != 1 else ''} for this period "
+                f"{'are' if n != 1 else 'is'} still in draft and not yet published by the teacher.",
+                empty_state_style,
+            ))
         else:
-            elements.append(Paragraph('No learning records available.', empty_state_style))
-        elements.append(Spacer(1, 6))
-
-        # --- Exam Results (only if present in this duration) ---
-        if data['exam_rows']:
-            elements.append(section_heading('Exam Results', styles))
-            elements.append(Spacer(1, 8))
-            elements.append(Paragraph(f"Average: {data['exam_avg_pct']}%", body_style))
-            elements.append(Spacer(1, 4))
-            elements.append(build_table(['Exam', 'Subject', 'Marks', 'Percentage'], data['exam_rows']))
-            elements.append(Spacer(1, 14))
+            learning.append(Paragraph('No lessons recorded for this period.', empty_state_style))
+        learning.append(Spacer(1, 14))
+        elements.append(KeepTogether(learning[:3]))
+        elements.extend(learning[3:])
 
         # --- Skills Assessment ---
         elements.append(section_heading('Skills Assessment', styles))
         elements.append(Spacer(1, 8))
+        if data.get('assessment_label'):
+            elements.append(Paragraph(f"Latest assessment on record: {data['assessment_label']}", empty_state_style))
+            elements.append(Spacer(1, 4))
         if data['assessment_exists']:
             elements.append(build_two_column_ratings(data['skills_ratings']))
         else:
@@ -1180,39 +1277,38 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
         # --- Behaviour Evaluation ---
         elements.append(section_heading('Behaviour Evaluation', styles))
         elements.append(Spacer(1, 8))
+        if data.get('assessment_label'):
+            elements.append(Paragraph(f"Latest assessment on record: {data['assessment_label']}", empty_state_style))
+            elements.append(Spacer(1, 4))
         if data['assessment_exists']:
             elements.append(build_two_column_ratings(data['behaviour_ratings']))
         else:
             elements.append(Paragraph('Not yet assessed.', empty_state_style))
         elements.append(Spacer(1, 14))
 
-        # --- Fee Summary ---
-        elements.append(section_heading('Fee Summary', styles))
+        # --- Fees: a single figure for the period's last month, or a cleared banner ---
+        elements.append(section_heading('Fees', styles))
         elements.append(Spacer(1, 8))
-        if data['fee_rows']:
-            fee_table_rows = [
-                [
-                    date(r['year'], r['month'], 1).strftime('%b %Y'),
-                    f"{r['due']:,.0f}", f"{r['paid']:,.0f}", f"{(r['due'] - r['paid']):,.0f}",
-                ]
-                for r in data['fee_rows']
-            ]
-            half = (len(fee_table_rows) + 1) // 2
-            fee_headers = ['Month', 'Fee', 'Paid', 'Balance']
-            left_table = build_table(fee_headers, fee_table_rows[:half])
-            right_rows = fee_table_rows[half:]
-            right_table = build_table(fee_headers, right_rows) if right_rows else None
-            elements.append(build_two_column_row(left_table, right_table))
-            elements.append(Spacer(1, 10))
+        if data['fee_outstanding'] > 0:
             elements.append(build_stat_cards([
-                (f"{data['fee_due']:,.0f}", 'Total Fee (PKR)', NEUTRAL_BG, NEUTRAL_TEXT),
-                (f"{data['fee_paid']:,.0f}", 'Total Paid (PKR)', PRESENT_BG, PRESENT_TEXT),
-                (f"{data['fee_outstanding']:,.0f}", 'Outstanding (PKR)', ABSENT_BG, ABSENT_TEXT),
+                (f"{data['fee_outstanding']:,.0f}", f"Outstanding for {data['fee_month_label']} (PKR)", ABSENT_BG, ABSENT_TEXT),
             ]))
-            elements.append(Spacer(1, 10))
-            elements.append(build_fee_chart(data['fee_rows']))
         else:
-            elements.append(Paragraph('No fee records available.', empty_state_style))
+            banner_style = ParagraphStyle(
+                'FeesClearedBanner', parent=styles['Normal'], fontSize=10.5,
+                textColor=colors.HexColor(PRESENT_TEXT), alignment=1,
+            )
+            banner = Table(
+                [[Paragraph(f"<b>All dues cleared for {data['fee_month_label']}</b>", banner_style)]],
+                colWidths=[CONTENT_WIDTH],
+            )
+            banner.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor(PRESENT_BG)),
+                ('ROUNDEDCORNERS', [6, 6, 6, 6]),
+                ('TOPPADDING', (0, 0), (-1, -1), 10),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+            ]))
+            elements.append(banner)
         elements.append(Spacer(1, 14))
 
         # --- Remarks ---
@@ -1228,20 +1324,20 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
 
         elements.append(section_heading('Teacher Remarks', styles))
         elements.append(Spacer(1, 8))
-        teacher_remark_raw = data['teacher_remark'].strip() if data['teacher_remark'] else ''
+        teacher_remark_raw = data['teacher_remark'].replace('‑', '-').strip() if data['teacher_remark'] else ''
         teacher_remark_text = teacher_remark_raw or 'No remarks provided.'
         teacher_remark_style = body_style if teacher_remark_raw else empty_state_style
-        teacher_box = Table([[Paragraph(teacher_remark_text, teacher_remark_style)]], colWidths=[6.4 * inch])
+        teacher_box = Table([[urdu_paragraph(teacher_remark_text, teacher_remark_style)]], colWidths=[CONTENT_WIDTH])
         teacher_box.setStyle(remark_box_style)
         elements.append(teacher_box)
         elements.append(Spacer(1, 14))
 
         elements.append(section_heading('Principal Remarks', styles))
         elements.append(Spacer(1, 8))
-        principal_remark_raw = data['principal_remark'].strip() if data['principal_remark'] else ''
+        principal_remark_raw = data['principal_remark'].replace('‑', '-').strip() if data['principal_remark'] else ''
         principal_remark_text = principal_remark_raw or 'No remarks provided.'
         principal_remark_style = body_style if principal_remark_raw else empty_state_style
-        principal_box = Table([[Paragraph(principal_remark_text, principal_remark_style)]], colWidths=[6.4 * inch])
+        principal_box = Table([[urdu_paragraph(principal_remark_text, principal_remark_style)]], colWidths=[CONTENT_WIDTH])
         principal_box.setStyle(remark_box_style)
         elements.append(principal_box)
         elements.append(Spacer(1, 36))
@@ -1253,7 +1349,7 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
                 ['_________________________', '_________________________', '_________________________'],
                 [Paragraph('Teacher Signature', sig_label_style), Paragraph('Principal Signature', sig_label_style), Paragraph('Date', sig_label_style)],
             ],
-            colWidths=[2.1 * inch, 2.1 * inch, 2.1 * inch],
+            colWidths=[CONTENT_WIDTH / 3] * 3,
         )
         sig_table.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'CENTER'),

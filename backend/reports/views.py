@@ -211,8 +211,11 @@ class InstantReportView(APIView):
 
 
 class ReportDownloadView(APIView):
-    """Download a previously generated report by ID."""
-    permission_classes = [IsAuthenticated, HasSchoolAccess]
+    """Download a previously generated report by ID.
+
+    Admin and principal only: a stored report can hold a whole student record, and the old gate
+    (any signed-in member of the school) let a teacher, parent or student fetch one by id."""
+    permission_classes = [IsAuthenticated, IsSchoolAdmin, HasSchoolAccess]
 
     def get(self, request, report_id):
         school_id = ensure_tenant_school_id(request)
@@ -242,8 +245,8 @@ class ReportDownloadView(APIView):
 
 
 class ReportListView(APIView):
-    """List previously generated reports."""
-    permission_classes = [IsAuthenticated, HasSchoolAccess]
+    """List previously generated reports (admin and principal only, like the download)."""
+    permission_classes = [IsAuthenticated, IsSchoolAdmin, HasSchoolAccess]
 
     def get(self, request):
         school_id = ensure_tenant_school_id(request)
@@ -659,20 +662,12 @@ class LetterAIDraftView(APIView):
         if not settings.GROQ_API_KEY:
             raise ValueError("GROQ_API_KEY not configured")
 
-        from groq import Groq
-        client = Groq(api_key=settings.GROQ_API_KEY)
+        from assistant import llm
 
-        response = client.chat.completions.create(
-            model=settings.GROQ_MODEL,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            temperature=0.4,
-            max_tokens=1500,
-        )
-
-        content = response.choices[0].message.content.strip()
+        content = llm.legacy_text(
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
+            tag='reports.views', max_tokens=1500, temperature=0.4,
+        ).strip()
 
         # Parse JSON — handle markdown code blocks
         if '```json' in content:

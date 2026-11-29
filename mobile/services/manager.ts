@@ -1,6 +1,9 @@
+import { plainText } from './richText';
 import type { NavGroup } from '../navigation/navConfig';
 import type { TimetableEntry } from './teacher';
 import { listOf } from './academicYear';
+import { normalizeNotification, type NotificationRecord } from './notificationMeta';
+import { monthLong } from './dates';
 
 // Pure helpers for the Manager screens (read-only academics + content). No React imports so
 // Jest can load it.
@@ -44,7 +47,7 @@ export interface QuestionDto {
 export function questionRow(q: QuestionDto): ContentRow {
   return {
     id: q.id,
-    title: clip(q.question_text) || 'Question',
+    title: clip(plainText(q.question_text)) || 'Question',
     subtitle: join(q.subject_name, label(q.question_type), q.marks != null ? `${q.marks} marks` : ''),
     pill: label(q.difficulty_level) || undefined,
   };
@@ -113,7 +116,7 @@ export function calendarItems(days: CalendarDay[]): CalendarItem[] {
 }
 
 export function monthTitle(year: number, month: number): string {
-  return new Date(year, month - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+  return monthLong(new Date(year, month - 1, 1));
 }
 
 export function shiftMonth(year: number, month: number, delta: number): { year: number; month: number } {
@@ -121,12 +124,11 @@ export function shiftMonth(year: number, month: number, delta: number): { year: 
   return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
 }
 
-export interface NotificationRecord {
-  id: number; title: string; message: string; created_at: string; is_read: boolean; notification_type?: string;
-}
-
-// /notifications/my/ answers a page, a { notifications } object or a bare array.
+// /notifications/my/ answers a page, a { notifications } object or a bare array. Every row goes
+// through normalizeNotification so `body`/`event_type` from the API reach the screens.
+export type { NotificationRecord } from './notificationMeta';
 export function notificationsOf(data: unknown): NotificationRecord[] {
   const alt = (data as { notifications?: unknown } | null | undefined)?.notifications;
-  return Array.isArray(alt) ? (alt as NotificationRecord[]) : listOf<NotificationRecord>(data);
+  const rows = Array.isArray(alt) ? (alt as unknown[]) : listOf<unknown>(data);
+  return rows.map(normalizeNotification);
 }

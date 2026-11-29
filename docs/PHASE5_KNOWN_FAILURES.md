@@ -12,14 +12,13 @@ python -m pytest tests academics admissions attendance core examinations finance
 
 Latest run (2026-09-25): 1327 passed, 100 failed, 12 errors, 18 skipped.
 
-## Failing tests (112 = 100 failed + 12 setup errors)
+## Failing tests (98 = 86 failed + 12 setup errors; all 14 fee-type tests fixed 2026-11-27)
 
 | Group | Count | Notes |
 |---|---|---|
 | `tests/test_phase5_hr.py` | 25 | Staff, departments, designations, payslips, leave, appraisals; mostly school-B isolation and manager write access |
 | `tests/test_phase15_admissions.py` | 24 | 12 are setup errors (`TestEnquiries`, `TestConversion`, `TestDocumentsAndNotes`); sessions, analytics, permissions |
 | `tests/test_phase1_sessions.py` | 18 | Session health service, term import, term integrity validation, setup service, class subject/timetable create |
-| `tests/test_fee_types.py` | 14 | `TestFeePaymentFeeType` (7), `TestGenerateOnetimeFees` (4), `TestFeeGenerationConflicts` (3) |
 | `tests/test_transport_route_journey.py` | 7 | Driver journeys, my-vehicle, location update, capacity annotation |
 | `tests/test_phase16_lms_curriculum.py` | 5 | AI retrieval, large-text stream chunking, teacher read-only books |
 | `tests/test_phase6_examinations.py` | 5 | Publish, publish-all and its notifications, teacher-forbidden checks |
@@ -32,7 +31,7 @@ Latest run (2026-09-25): 1327 passed, 100 failed, 12 errors, 18 skipped.
 | `tests/test_face_attendance_api.py` | 1 | Reprocess: the eager task fails inside the face pipeline |
 | `tests/test_attendance_absence_notifications.py` | 1 | OCR confirm path (OCR is parked) |
 
-Already fixed along the way: two annual-fee tests in `tests/test_fee_types.py` (`TestBulkFeeStructure::test_annual_student_override_by_category_used_in_generation`, `TestFeeGenerationConflicts::test_annual_generation_update_conflict_updates_existing_record`).
+Fixed 2026-11-27: all 14 `tests/test_fee_types.py` failures (13 out-of-date tests; B8 fixed by the new `uniq_oneoff_fee_per_student_period_type` constraint, finance migration 0034). Already fixed along the way: two annual-fee tests in `tests/test_fee_types.py` (`TestBulkFeeStructure::test_annual_student_override_by_category_used_in_generation`, `TestFeeGenerationConflicts::test_annual_generation_update_conflict_updates_existing_record`).
 
 ## Test-setup housekeeping
 
@@ -159,26 +158,6 @@ Notes: the `test_*.py` scripts in the backend root (`test_phase1.py`, `test_audi
 
 ### `tests/test_face_attendance_api/TestReprocess.py` (1)
 - `test_reprocess_resets_and_dispatches`: AssertionError: assert 'FAILED' == 'PROCESSING'
-
-### `tests/test_fee_types/TestFeePaymentFeeType.py` (7)
-- `test_create_monthly_payment`: AssertionError: B1 Create MONTHLY payment: 400 b'{"monthly_category":["Monthly category is required for monthly fees."]}'
-- `test_create_annual_payment_month_zero`: AssertionError: B2 Create ANNUAL: 400 b'{"annual_category":["Annual category is required for annual fees."]}'
-- `test_filter_payments_by_fee_type`: AssertionError: B6 Expected at least 1 ANNUAL payment
-- `test_unique_together_allows_different_fee_types`: AssertionError: B7 Create ANNUAL: 400 b'{"annual_category":["Annual category is required for annual fees."]}'
-- `test_duplicate_same_fee_type_rejected`: AssertionError: B8 Duplicate expected 400/409/500: 201
-- `test_default_fee_type_on_payment`: AssertionError: B9 Default: 400 b'{"monthly_category":["Monthly category is required for monthly fees."]}'
-- `test_read_payment_has_display_field`: assert 0 >= 1
-
-### `tests/test_fee_types/TestGenerateOnetimeFees.py` (4)
-- `test_generate_admission_and_annual`: AssertionError: D1 Generate: 400 b'{"fee_types":["MONTHLY and ANNUAL generation require category selection. Use dedicated monthly/annual generation en
-- `test_generate_skips_duplicates`: KeyError: 'created'
-- `test_generate_no_structure_tracked`: KeyError: 'created'
-- `test_generate_monthly_with_specific_month`: AssertionError: D5 Generate MONTHLY: 400
-
-### `tests/test_fee_types/TestFeeGenerationConflicts.py` (3)
-- `test_annual_generation_delete_recreate_replaces_record`: django.core.exceptions.ValidationError: ['Cannot record payment without: payment_date, account. amount_paid=3000.00 requires both payment_date and acc
-- `test_monthly_generation_update_conflict_updates_existing_record`: django.core.exceptions.ValidationError: ['Cannot record payment without: payment_date, account. amount_paid=100.00 requires both payment_date and acco
-- `test_monthly_generation_delete_recreate_replaces_record`: django.core.exceptions.ValidationError: ['Cannot record payment without: payment_date, account. amount_paid=100.00 requires both payment_date and acco
 
 ### `tests/test_phase12_lms/TestLessonPlans.py` (1)
 - `test_teacher_cannot_create_lesson_plan`: AssertionError: Expected 403, got 201
@@ -337,9 +316,8 @@ Notes: the `test_*.py` scripts in the backend root (`test_phase1.py`, `test_audi
 ### `tests/test_phase6_examinations/TestDateSheetGrid.py` (1)
 - `test_h5_pdf_download_teacher_forbidden`: AssertionError: status=200
 
-### `tests/test_phase6_examinations/TestResultsAndReportCard.py` (2)
-- `test_f3_class_summary`: AssertionError: status=404
-- `test_f4_class_summary_stats_fields`: assert 404 == 200
+### `tests/test_phase6_examinations/TestResultsAndReportCard.py` (0)
+- Both failures (`test_f3_class_summary`, `test_f4_class_summary_stats_fields`, 404) are gone: the never-registered `class_summary` action and these two tests were removed on 2026-11-24.
 
 ### `tests/test_report_historical_scope.py` (1)
 - `test_student_comprehensive_uses_historical_summary_class_and_roll`: KeyError: 'summary'
@@ -374,15 +352,15 @@ Notes: the `test_*.py` scripts in the backend root (`test_phase1.py`, `test_audi
 - **Push deep links are unused.** The mobile tap handler reads `data.screen`, but no backend notification sets a `screen` field.
 - **Push token is unregistered after logout clears the session**, so the call is likely unauthenticated (mobile `NotificationContext`). Check in release hardening.
 
-## Found while building the mobile Accountant/Staff apps (2026-10-28, not fixed)
-- **Web shows the accountant "Collect Payments" and the finance quick actions, but every write returns 403.** `FinanceRoleAccessPermission` allows ACCOUNTANT only `GET/HEAD/OPTIONS`. Either hide those controls on the web or allow ACCOUNTANT to write `FeePaymentViewSet` (a backend decision). Mobile shows the accountant a read-only finance suite.
-- **Web sidebar shows accountants and staff groups they cannot use.** Academics, Management, Transport and Library are gated on `!isStaff` / `!isManager`, so ACCOUNTANT sees them (and STAFF sees Transport and Library). The accountant also has no HR self-service link although `HR_SELF_SERVICE_ROLES` allows it.
+## Found while building the mobile Finance manager/Staff apps (2026-10-28, not fixed)
+- **Web shows the finance manager "Collect Payments" and the finance quick actions, but every write returns 403.** `FinanceRoleAccessPermission` allows finance manager only `GET/HEAD/OPTIONS`. Either hide those controls on the web or allow finance manager to write `FeePaymentViewSet` (a backend decision). Mobile shows the finance manager a read-only finance suite.
+- **Web sidebar shows finance managers and staff groups they cannot use.** Academics, Management, Transport and Library are gated on `!isStaff` / `!isManager`, so finance manager sees them (and STAFF sees Transport and Library). The finance manager also has no HR self-service link although `HR_SELF_SERVICE_ROLES` allows it.
 - **Web has no payslip page for staff.** Only the staff dashboard lists the last three. Mobile adds My Payslips (own record, read-only).
 
 
 ## Found while checking mobile list performance (2026-10-28, not fixed)
 - **Legacy admin lists show only the first page (20 rows).** `(admin)/hostel/gate-passes`, `(admin)/transport/index` (routes), `(admin)/hr/leave-approvals` and `(admin)/inbox` fetch once with no paging, so rows past the first page never appear. Move them onto `useScopedPagedQuery` + `FlatList` like the students list. (`(admin)/hr/staff` was fixed the same way in step 5.)
-- **Phase 7 bug fixed in 9.1:** the accountant app read `balance` from `accounts/balances/`, but the endpoint sends `net_balance`, so total balance showed 0. Now reads `net_balance` first.
+- **Phase 7 bug fixed in 9.1:** the finance manager app read `balance` from `accounts/balances/`, but the endpoint sends `net_balance`, so total balance showed 0. Now reads `net_balance` first.
 - **Web finance export changed (9.1):** the Finance Dashboard PDF is now the server's FINANCE_SUMMARY report. Multi-school admins previously got a combined total with no account table; they now get the active school's report. Not run in a browser (frontend deps are not installed here); the vitest export-lazy-loading test entry for the removed file was dropped.
 
 ## Found while building mobile Admissions (2026-10-29)
@@ -391,4 +369,50 @@ Notes: the `test_*.py` scripts in the backend root (`test_phase1.py`, `test_audi
 - **Web enquiry form cannot clear a grade or follow-up date** (it drops blank values from the PATCH). Mobile sends null to clear them.
 - **Not fixed:** `AdmissionNote.note_type` is client-writable, so a user could post `SYSTEM` or `STATUS_CHANGE` lines; the phone only sends `NOTE` or `CALL`. The followups endpoints use `date.today()` while the likelihood service uses `timezone.localdate()` (can differ around midnight).
 - **Still allowed by the server:** editing or deleting a CONVERTED enquiry (the web and the phone hide both).
+
+
+## Found while building mobile teacher Batch 12 (2026-11-01, not fixed)
+- **Web Create Daily Diary is refused by the server.** `AssignmentsPage.jsx` `bulkDiaryMutation` posts one DIARY assignment per subject with no `teacher`, and `AssignmentCreateSerializer` requires it (the model field is not null): the response is `{"teacher": ["This field is required."]}`. Seen from the phone build with the same payload on 2026-11-01. Fix on the web: send the signed-in teacher's staff id (admins need a teacher choice), or default it on the server for a diary. The mobile Daily Diary sends the teacher.
+  **Fixed 2026-11-24:** the server fills a missing `teacher` on create (a teacher: their own staff record; others: the subject's assigned teacher). `lms/tests/test_assignment_default_teacher.py`. Needs deploy.
+
+## Found while building mobile student Batch 13 (2026-11-01, not fixed)
+- **Web student Dashboard tiles read the wrong keys.** `StudentDashboard.jsx` takes `dashboard.stats` (`attendance_rate`, `fee_outstanding`, `upcoming_assignments_count`), but `StudentDashboardView` returns `attendance`, `fees` and `upcoming_assignments` and no `stats`. The attendance and fee tiles therefore show N/A and the assignments tile falls back to the list length. Mobile reads the real keys.
+- **`/api/students/portal/fees/` returns a plain list** (no `summary` object); `StudentFees.jsx` reads `fees.summary` first and always falls back to summing rows, including rows already handed over to a new branch.
+
+## Found while building mobile student Batch 14 (2026-11-02, not fixed)
+- **Web student Timetable cannot place periods by time.** `StudentTimetable.jsx` reads `start_time`, `end_time` and `slot_type` from each entry, but `StudentTimetableView` sends entries as `day, slot_id, subject, teacher, room`; the times and `slot_type` are only in the separate `slots` list. Read from code, not run in a browser. Mobile joins entries to slots by `slot_id`.
+- **`/api/students/portal/fees/` ignores `?year=`** and returns every year; the web year filter therefore does nothing (the page sums all rows). Mobile filters on the phone.
+
+## Found while building mobile manager Batch 18 (2026-11-02, not fixed)
+- **A manager cannot pick a teacher for an assignment.** The assignment create serializer needs a teacher, the picker is filled from `GET /api/hr/staff/`, and that answers 403 "Only Admins can access this HR data" for a manager (the server allows a manager to create assignments). The web diary form already omits the teacher; the web assignment form has the same dependency. Options: let a manager read a teacher-only staff list (server change), or let the server default the teacher for a manager. Needs the owner's decision; no mobile code until then.
+  **Resolved 2026-11-02 (owner decision):** a manager now only prepares drafts and the server fills the teacher from the subject's assignment (`lms/assignment_rules.py`); a manager cannot publish, close or change a published assignment. Done on the server, the web page, the mobile app and the user guide.
+- **Web manager Exams page** is open to a manager, but every exam write is refused for that role (exam views are admin and principal only); whether it shows create controls was not checked in a browser.
+
+## Found while building mobile staff Batch 20 (2026-11-02, not fixed on the web)
+- **Web own-attendance cards read the wrong keys.** `StaffAttendancePage.jsx` `MyAttendanceView` takes `summary.PRESENT`, `ABSENT`, `LATE`, `HALF_DAY`, `ON_LEAVE`, but `GET /api/hr/attendance/summary/` answers lowercase `present`, `absent`, `late`, `half_day`, `on_leave`, so those cards show 0 for a teacher, manager, staff, finance manager and driver (the Rate card reads `attendance_rate`, which is right). The mobile screen had the same mistake and is fixed. The web staff Dashboard reads the lowercase keys correctly.
+  **Fixed 2026-11-24:** `MyAttendanceView` reads the lowercase keys (test in `StaffAttendanceFinanceManager.test.jsx`).
+- **Test account:** `SEED_TEST_staff_e2e` (school 37) no longer accepts the dev password `Abcd1234`.
+
+## Found while building Paper Builder v2 Phase 3a (2026-11-15; gone 2026-11-17)
+- **Gone with Paper Builder v2 Phase 7 (2026-11-17):** the old ReportLab PDF and python-docx Word exporters were removed, and these 2 tests with them. Every paper now prints from `print-html`; an old paper's diagram is covered by `test_paper_document.py::TestOldPapersAfterPhase7`. Original note kept below.
+- **`DiagramModeExportRenderingTests` (2 tests) fail offline:** `test_pdf_generation_embeds_question_and_option_diagrams` and `test_docx_generation_embeds_question_and_option_diagrams`. The tests mock `requests.get` but use the made-up host `https://cdn.test/...`; `core.url_safety.assert_safe_external_url` does a real DNS lookup first, cannot resolve it, and refuses the download, so `requests.get` is never called (0 calls, test wants 2). The exporters and `url_safety.py` were not changed by Phase 3a. Fix: also patch `assert_safe_external_url` in the test (or `socket.getaddrinfo`).
+
+## Found while building the teacher performance report Phase 3 (2026-11-17, not fixed)
+- **`tests/test_no_celery_migration.py::TestCallTask::test_falls_back_to_sync_when_delay_raises` fails.** `core/task_utils.call_task` was changed (commit 22e1ccc6, 2026-11-12) to skip the sync re-run when `CELERY_TASK_ALWAYS_EAGER` is on, because eager `.delay()` already ran the task; tests run eager, so the test's broken task never runs (`recorded == []`). The code change is deliberate; the test needs to patch `CELERY_TASK_ALWAYS_EAGER` to False.
+
+## Removed with Paper Builder v2 Phase 7 (2026-11-17)
+The old paper export, old scan and old item editors were removed, and their tests went with them (none were failing apart from the 2 above).
+- **Server, `examinations/tests.py`:** `PaperOCRSchemaParsingTests`, `PaperOCRProcessorLLMTests`, `MultiPageContinuationPromptTests`, `BuildContinuationContextTests`, `ReconcilePagesTests`, `PaperExportLayoutTests`, `DiagramModeExportRenderingTests`, `WorksheetUploadTests`, `PaperLayoutRealPageTests`, `PaperLayoutRulesTests`, `PaperLayoutPipelineTests`, `PaperMarksNormalisationTests`, the two attach-layout tests of `PaperLayoutApplyTests` (its two language-hint tests stay as `ScanLanguageHintTests`), 5 old-scan tests of `PaperOcrReliabilityTests`, and the legacy-confirm test. The `fixtures_paper_layout/` Vision pages went too.
+- **Rewritten, not lost:** paper and worksheet autosave tests now check the 409 an old app gets; the snapshot, duplicate, Word and group-status tests build old-style rows directly or use block results.
+- **Web:** `QuestionSlotEditor.bankFill.test.jsx`, `QuestionSlotEditor.formats.test.jsx`, `marksMismatch.test.js`; `paperCaptureLogic.test.js`, `paperPayload.contract.test.js` and `ImageCapturePaperTabMultiPage.test.jsx` trimmed or rewritten for the block scan. New: `ExamPapersPagePrint.test.jsx`.
+- **Phone:** `paperCapture.test.ts`; `paperBuilder.test.ts`, `paperPages.test.ts`, `worksheets.test.ts` and `paperContract.test.ts` cut down to what is left (paper details, page slots, the question-bank payload contract).
+- **Not tested on a phone:** the photo scan sheet's "scan again" message for pages read by the old scanner, and printing an old paper or worksheet with expo-print (checked only in Metro web, which calls `print-html?embed=1`).
+
+## Found while building the answer key, Paper Builder v2 step 7b (2026-11-17)
+- **Fixed:** old matching questions (question bank form: `left_items` / `right_items` / index `pairs`) printed with empty
+  pairs on old papers and came into the block editor empty from the bank picker, since Phase 3. Both readers now take both
+  shapes (`paper_document.matching_pairs`, `blockDocument.matchingPairs`).
+- **Fixed 2026-11-17 (user approved):** the block editor saved matching questions to the bank as `pairs` of texts, which
+  the question bank forms could not read, and every unchanged pick from the bank made a copy. The editor now writes the bank
+  shape, "edited?" compares pairs, and both forms read either shape (plan: "Matching format fix").
 

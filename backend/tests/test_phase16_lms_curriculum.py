@@ -14,6 +14,7 @@ from datetime import date, timedelta
 from unittest.mock import patch, MagicMock
 
 import pytest
+from assistant.llm import LLMReply
 
 P16 = "P16CUR_"
 
@@ -726,6 +727,35 @@ class TestTocParser:
         assert body["source"] == "rule_based"
         assert len(body.get("chapters", [])) >= 1
 
+    def test_suggest_toc_reaches_the_ai_prompt(self, seed_data, api):
+        """The prompt holds literal JSON braces; building it must not raise, or the AI never runs."""
+        import json
+        from lms.models import Book
+        token = seed_data["tokens"]["admin"]
+        sid = seed_data["SID_A"]
+        book = Book.objects.create(
+            school=seed_data["school_a"], class_obj=seed_data["classes"][0], subject=seed_data["subjects"][0],
+            title=f"{P16}Suggest TOC AI", language="en",
+        )
+        seen = {}
+
+        def fake_complete(messages, **kwargs):
+            seen["prompt"] = messages[-1]["content"]
+            answer = {"chapters": [{"title": "Numbers", "topics": [{"title": "Counting"}]}], "confidence": 0.9}
+            return LLMReply(content=json.dumps(answer))
+
+        with patch("assistant.llm.complete", fake_complete), patch("lms.toc_ai_suggester.settings") as mock_settings:
+            mock_settings.GROQ_API_KEY = "test-key"
+            mock_settings.GROQ_MODEL = "test-model"
+            resp = api.post(f"/api/lms/books/{book.id}/suggest_toc/", {"raw_text": "Unit 1 Numbers\nCounting"}, token, sid)
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["source"] == "ai"
+        assert body["chapters"][0]["title"] == "Numbers"
+        assert "Unit 1 Numbers" in seen["prompt"]
+        assert '"chapters"' in seen["prompt"]
+
     def test_bulk_toc_empty_text(self, seed_data, api, lms_book):
         token = seed_data["tokens"]["admin"]
         sid = seed_data["SID_A"]
@@ -765,14 +795,10 @@ class TestAIGenerator:
             '"teaching_methods":"Methods","materials_needed":"Materials"}'
         )
         with patch("lms.ai_generator.settings") as mock_settings, \
-             patch("groq.Groq") as MockGroq:
+             patch("assistant.llm.complete") as MockGroq:
             mock_settings.GROQ_API_KEY = "test-key"
             mock_settings.GROQ_MODEL = "test-model"
-            mock_client = MagicMock()
-            MockGroq.return_value = mock_client
-            mock_client.chat.completions.create.return_value.choices = [
-                MagicMock(message=MagicMock(content=mock_json))
-            ]
+            MockGroq.return_value = LLMReply(content=mock_json)
 
             result = generate_lesson_plan(
                 school=seed_data["school_a"],
@@ -789,14 +815,10 @@ class TestAIGenerator:
     def test_json_parse_error(self, seed_data, lms_book):
         from lms.ai_generator import generate_lesson_plan
         with patch("lms.ai_generator.settings") as mock_settings, \
-             patch("groq.Groq") as MockGroq:
+             patch("assistant.llm.complete") as MockGroq:
             mock_settings.GROQ_API_KEY = "test-key"
             mock_settings.GROQ_MODEL = "test-model"
-            mock_client = MagicMock()
-            MockGroq.return_value = mock_client
-            mock_client.chat.completions.create.return_value.choices = [
-                MagicMock(message=MagicMock(content="not valid json at all"))
-            ]
+            MockGroq.return_value = LLMReply(content="not valid json at all")
 
             result = generate_lesson_plan(
                 school=seed_data["school_a"],
@@ -812,7 +834,7 @@ class TestAIGenerator:
     def test_groq_api_exception(self, seed_data, lms_book):
         from lms.ai_generator import generate_lesson_plan
         with patch("lms.ai_generator.settings") as mock_settings, \
-             patch("groq.Groq") as MockGroq:
+             patch("assistant.llm.complete") as MockGroq:
             mock_settings.GROQ_API_KEY = "test-key"
             mock_settings.GROQ_MODEL = "test-model"
             MockGroq.side_effect = Exception("API quota exceeded")
@@ -844,21 +866,15 @@ class TestAIGenerator:
 
         captured_prompt = {}
 
-        def capture_create(**kwargs):
-            captured_prompt["messages"] = kwargs.get("messages", [])
-            mock_resp = MagicMock()
-            mock_resp.choices = [
-                MagicMock(message=MagicMock(content='{"title":"t","objectives":"o","description":"d","teaching_methods":"m","materials_needed":"n"}'))
-            ]
-            return mock_resp
+        def capture_create(messages, **kwargs):
+            captured_prompt["messages"] = messages
+            return LLMReply(content='{"title":"t","objectives":"o","description":"d","teaching_methods":"m","materials_needed":"n"}')
 
         with patch("lms.ai_generator.settings") as mock_settings, \
-             patch("groq.Groq") as MockGroq:
+             patch("assistant.llm.complete") as MockGroq:
             mock_settings.GROQ_API_KEY = "test-key"
             mock_settings.GROQ_MODEL = "test-model"
-            mock_client = MagicMock()
-            MockGroq.return_value = mock_client
-            mock_client.chat.completions.create.side_effect = capture_create
+            MockGroq.side_effect = capture_create
 
             generate_lesson_plan(
                 school=seed_data["school_a"],
@@ -877,14 +893,10 @@ class TestAIGenerator:
         from lms.ai_generator import generate_lesson_plan
         fenced = '```json\n{"title":"Fenced","objectives":"O","description":"D","teaching_methods":"M","materials_needed":"N"}\n```'
         with patch("lms.ai_generator.settings") as mock_settings, \
-             patch("groq.Groq") as MockGroq:
+             patch("assistant.llm.complete") as MockGroq:
             mock_settings.GROQ_API_KEY = "test-key"
             mock_settings.GROQ_MODEL = "test-model"
-            mock_client = MagicMock()
-            MockGroq.return_value = mock_client
-            mock_client.chat.completions.create.return_value.choices = [
-                MagicMock(message=MagicMock(content=fenced))
-            ]
+            MockGroq.return_value = LLMReply(content=fenced)
 
             result = generate_lesson_plan(
                 school=seed_data["school_a"],
@@ -1170,6 +1182,132 @@ class TestSyllabusProgress:
         sid = seed_data["SID_A"]
         resp = api.get("/api/lms/books/syllabus_progress/", token, sid)
         assert resp.status_code == 400
+
+    def test_draft_and_future_plans_not_counted(self, seed_data, api, lms_book):
+        from lms.models import LessonPlan
+        token = seed_data["tokens"]["admin"]
+        sid = seed_data["SID_A"]
+        common = dict(
+            school=seed_data["school_a"], class_obj=seed_data["classes"][0],
+            subject=lms_book["subject"], teacher=seed_data["staff"][0],
+            description="test",
+        )
+        draft = LessonPlan.objects.create(
+            title=f"{P16}Draft", lesson_date=date.today(), status="DRAFT", **common)
+        future = LessonPlan.objects.create(
+            title=f"{P16}Future", lesson_date=date.today() + timedelta(days=5),
+            status="PUBLISHED", **common)
+        draft.planned_topics.add(lms_book["topics"][0])
+        future.planned_topics.add(lms_book["topics"][1])
+
+        cls_id = seed_data["classes"][0].id
+        subj_id = lms_book["subject"].id
+        resp = api.get(
+            f"/api/lms/books/syllabus_progress/?class_id={cls_id}&subject_id={subj_id}",
+            token, sid,
+        )
+        assert resp.json()["covered_topics"] == 0
+
+        draft.delete()
+        future.delete()
+
+
+class TestCoverageStatus:
+    """Planned-vs-taught status (lms.coverage) -- pure rules."""
+
+    def test_status_rules(self):
+        from lms.coverage import compute_coverage_status as cs
+        today = date(2026, 11, 3)
+        planned = date(2026, 11, 1)
+        assert cs(None, None, today) == ("not_planned", 0)
+        assert cs(None, date(2026, 11, 3), today) == ("upcoming", 0)
+        assert cs(None, planned, today) == ("overdue", 2)
+        assert cs(date(2026, 11, 1), planned, today) == ("on_time", 0)
+        assert cs(date(2026, 10, 30), planned, today) == ("on_time", 0)
+        assert cs(date(2026, 11, 2), planned, today) == ("late", 1)
+        assert cs(date(2026, 11, 2), None, today) == ("unscheduled", 0)
+
+
+@pytest.mark.phase16
+@pytest.mark.django_db
+class TestCoverageStatusApi:
+
+    def _plan(self, seed_data, lms_book, topic, lesson_date, status="PUBLISHED"):
+        from lms.models import LessonPlan
+        lp = LessonPlan.objects.create(
+            school=seed_data["school_a"], class_obj=seed_data["classes"][0],
+            subject=lms_book["subject"], teacher=seed_data["staff"][0],
+            title=f"{P16}Cov", description="test", lesson_date=lesson_date,
+            status=status, academic_year=seed_data["academic_year"],
+        )
+        lp.planned_topics.add(topic)
+        return lp
+
+    def _plan_date(self, seed_data, topic, planned):
+        from lms.models import TopicSchedule
+        TopicSchedule.objects.update_or_create(
+            topic=topic, academic_year=seed_data["academic_year"],
+            defaults={"planned_date": planned},
+        )
+
+    def _by_id(self, resp):
+        return {t["id"]: t for t in _results(resp)}
+
+    def test_statuses_and_filter(self, seed_data, api, lms_book):
+        token = seed_data["tokens"]["admin"]
+        sid = seed_data["SID_A"]
+        ay = seed_data["academic_year"].id
+        t_late, t_ok, t_overdue, t_none = lms_book["topics"]
+        today = date.today()
+
+        self._plan_date(seed_data, t_late, today - timedelta(days=5))
+        late_plan = self._plan(seed_data, lms_book, t_late, today - timedelta(days=2))
+        self._plan_date(seed_data, t_ok, today - timedelta(days=5))
+        ok_plan = self._plan(seed_data, lms_book, t_ok, today - timedelta(days=6))
+        self._plan_date(seed_data, t_overdue, today - timedelta(days=3))
+
+        url = f"/api/lms/topics/?book_id={lms_book['book'].id}&academic_year={ay}&page_size=50"
+        by_id = self._by_id(api.get(url, token, sid))
+        assert by_id[t_late.id]["coverage_status"] == "late"
+        assert by_id[t_late.id]["coverage_days"] == 3
+        assert by_id[t_ok.id]["coverage_status"] == "on_time"
+        assert by_id[t_overdue.id]["coverage_status"] == "overdue"
+        assert by_id[t_overdue.id]["coverage_days"] == 3
+        assert by_id[t_none.id]["coverage_status"] == "not_planned"
+        assert by_id[t_late.id]["is_covered"] is True
+        assert by_id[t_overdue.id]["is_covered"] is False
+
+        for wanted, expected in (
+            ("late", {t_late.id}), ("on_time", {t_ok.id}),
+            ("overdue", {t_overdue.id}), ("not_planned", {t_none.id}),
+        ):
+            resp = api.get(f"{url}&coverage_status={wanted}", token, sid)
+            assert {t["id"] for t in _results(resp)} == expected, wanted
+
+        late_plan.delete()
+        ok_plan.delete()
+
+    def test_draft_plan_is_not_taught(self, seed_data, api, lms_book):
+        token = seed_data["tokens"]["admin"]
+        sid = seed_data["SID_A"]
+        ay = seed_data["academic_year"].id
+        topic = lms_book["topics"][0]
+        lp = self._plan(seed_data, lms_book, topic, date.today(), status="DRAFT")
+
+        resp = api.get(
+            f"/api/lms/topics/{topic.id}/?academic_year={ay}", token, sid)
+        body = resp.json()
+        assert body["is_covered"] is False
+        assert body["taught_date"] is None
+
+        lp.delete()
+
+    def test_no_status_without_year(self, seed_data, api, lms_book):
+        token = seed_data["tokens"]["admin"]
+        sid = seed_data["SID_A"]
+        topic = lms_book["topics"][0]
+        resp = api.get(f"/api/lms/topics/{topic.id}/", token, sid)
+        assert resp.json()["coverage_status"] is None
 
 
 # ==========================================================================
@@ -2068,43 +2206,40 @@ class TestPhase6AIRetrieval:
         resp = api.post("/api/lms/generate-exam-questions/", {"book_id": 999999}, token, sid)
         assert resp.status_code == 404
 
+    # The endpoint hands the work to a background task and answers 202 with its id; the outcome (and any error)
+    # lives on the BackgroundTask row, which is what the screen polls. These tests read that row.
+
+    def _start(self, seed_data, api, book):
+        from core.models import BackgroundTask
+        resp = api.post("/api/lms/generate-exam-questions/", {
+            "book_id": book.id,
+            "content_kind": "exercise",
+        }, seed_data["tokens"]["admin"], seed_data["SID_A"])
+        assert resp.status_code == 202
+        return BackgroundTask.objects.get(celery_task_id=resp.json()["task_id"])
+
     def test_generate_exam_questions_no_matching_topics(self, seed_data, api):
-        """When no exercise topics exist, endpoint returns 400."""
-        token = seed_data["tokens"]["admin"]
-        sid = seed_data["SID_A"]
+        """When no exercise topics exist, the task fails with a clear message."""
         book = self._make_book(seed_data)
         # Only general topics, no exercises
         self._make_chapter_with_topics(book, 1, [
             {'title': 'General Only', 'content_kind': 'general'},
         ])
+        task = self._start(seed_data, api, book)
+        assert task.status == "FAILED"
+        assert 'No matching topics' in task.error_message
 
-        resp = api.post("/api/lms/generate-exam-questions/", {
-            "book_id": book.id,
-            "content_kind": "exercise",
-        }, token, sid)
-        assert resp.status_code == 400
-        assert 'No matching topics' in resp.json().get('error', '')
-
-    def test_generate_exam_questions_no_api_key_returns_503(self, seed_data, api):
-        token = seed_data["tokens"]["admin"]
-        sid = seed_data["SID_A"]
+    def test_generate_exam_questions_no_api_key_fails_the_task(self, seed_data, api, settings):
         book = self._make_book(seed_data)
         self._make_chapter_with_topics(book, 1, [
             {'title': 'Exercise', 'content_kind': 'exercise'},
         ])
+        settings.GROQ_API_KEY = None
+        task = self._start(seed_data, api, book)
+        assert task.status == "FAILED"
+        assert 'not configured' in task.error_message
 
-        with patch("lms.views.settings") as mock_settings:
-            mock_settings.GROQ_API_KEY = None
-            resp = api.post("/api/lms/generate-exam-questions/", {
-                "book_id": book.id,
-                "content_kind": "exercise",
-            }, token, sid)
-
-        assert resp.status_code == 503
-
-    def test_generate_exam_questions_success(self, seed_data, api):
-        token = seed_data["tokens"]["admin"]
-        sid = seed_data["SID_A"]
+    def test_generate_exam_questions_success(self, seed_data, api, settings):
         book = self._make_book(seed_data)
         self._make_chapter_with_topics(book, 1, [
             {'title': 'Exercise 1', 'content_kind': 'exercise'},
@@ -2112,22 +2247,13 @@ class TestPhase6AIRetrieval:
 
         mock_json = '{"title":"Test Quiz","total_marks":10,"questions":[{"number":1,"question":"What is X?","marks":5,"answer":"X is Y"}]}'
 
-        with patch("lms.views.settings") as mock_settings, \
-             patch("groq.Groq") as MockGroq:
-            mock_settings.GROQ_API_KEY = "test-key"
-            mock_settings.GROQ_MODEL = "test-model"
-            mock_client = MagicMock()
-            MockGroq.return_value = mock_client
-            mock_client.chat.completions.create.return_value.choices = [
-                MagicMock(message=MagicMock(content=mock_json))
-            ]
-            resp = api.post("/api/lms/generate-exam-questions/", {
-                "book_id": book.id,
-                "content_kind": "exercise",
-            }, token, sid)
+        settings.GROQ_API_KEY = "test-key"
+        with patch("assistant.llm.complete") as mock_complete:      # the gateway; a test must never reach a provider
+            mock_complete.return_value = LLMReply(content=mock_json)
+            task = self._start(seed_data, api, book)
 
-        assert resp.status_code == 200
-        body = resp.json()
+        assert task.status == "SUCCESS"
+        body = task.result_data
         assert body.get("success") is True
         assert body.get("title") == "Test Quiz"
         assert len(body.get("questions", [])) == 1

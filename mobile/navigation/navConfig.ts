@@ -83,7 +83,7 @@ export function buildStaffNavigation(ctx: NavContext): NavGroup[] {
           ...(!isStaffLevel ? [item('Fee Setup', '/finance/fees/setup')] : []),
           item('Other Income', '/finance/income'),
           item('Expenses', '/finance/expenses'),
-          ...(!isStaffLevel ? [item('Discounts', '/finance/discounts')] : []),
+          ...(!isStaffLevel ? [item('Discounts', '/finance/discounts'), item('Categories', '/finance/categories')] : []),
         ]);
   }
 
@@ -129,10 +129,8 @@ export function buildStaffNavigation(ctx: NavContext): NavGroup[] {
     }
 
     if (!isStaffLevel) {
-      add('Insights', [
-        item('AI Analytics', '/academics/analytics'),
-        ...(exams ? [item('Academic Risk', '/academics/academic-risk')] : []),
-      ]);
+      // The web's AI Analytics page is left out on purpose (owner decision 2026-11-10: web only).
+      add('Insights', exams ? [item('Academic Risk', '/academics/academic-risk')] : []);
     }
   }
 
@@ -149,12 +147,18 @@ export function buildStaffNavigation(ctx: NavContext): NavGroup[] {
         item('Leave', '/hr/leave'),
         item('Attendance', '/hr/attendance'),
         item('Performance', '/hr/appraisals'),
+        item('Teacher Performance', '/hr/teacher-performance'),
         item('Documents', '/hr/documents'),
         item('Letter Composer', '/hr/letters'),
         item('Staff Risk', '/hr/risk'),
       ]);
     } else if (isTeacher || isManager) {
-      add('My HR', [item('My Leave', '/hr/leave'), item('My Attendance', '/hr/attendance')]);
+      add('My HR', [
+        item('My Leave', '/hr/leave'),
+        item('My Attendance', '/hr/attendance'),
+        // Teachers only: the performance report scores teaching staff (backend/hr/performance).
+        ...(isTeacher ? [item('My Performance', '/my-performance')] : []),
+      ]);
     }
     if (isStaff || isDriver) {
       // Payslips are read from the same own-record API the web staff dashboard uses; the web
@@ -238,13 +242,13 @@ export function buildStaffNavigation(ctx: NavContext): NavGroup[] {
   return persona === 'staff' && isStaff ? groups.filter((g) => STAFF_GROUPS.has(g.name)) : groups;
 }
 
-// The accountant is read-only on every finance API (FinanceRoleAccessPermission), so unlike the
+// The finance manager is read-only on every finance API (FinanceRoleAccessPermission), so unlike the
 // web sidebar there is no Collect Payments entry, and the Academics, Management, Transport,
 // Library groups the web shows by accident of `!isStaff` are left out (decided
 // 2026-10-28). Own HR self-service is allowed by the API (HR_SELF_SERVICE_ROLES) even though the
 // web sidebar omits it.
-export function buildAccountantNavigation(isModuleEnabled: (key: ModuleKey) => boolean): NavGroup[] {
-  const item = (name: string, webPath: string): NavItem => ({ name, webPath, href: routeFor('accountant', webPath) });
+export function buildFinanceNavigation(isModuleEnabled: (key: ModuleKey) => boolean): NavGroup[] {
+  const item = (name: string, webPath: string): NavItem => ({ name, webPath, href: routeFor('finance', webPath) });
   const groups: NavGroup[] = [{ name: 'General', items: [item('Dashboard', '/dashboard')] }];
   if (isModuleEnabled('finance')) {
     groups.push({
@@ -259,7 +263,7 @@ export function buildAccountantNavigation(isModuleEnabled: (key: ModuleKey) => b
     });
   }
   if (isModuleEnabled('inventory')) {
-    // Read-only: the inventory API refuses every write for an accountant.
+    // Read-only: the inventory API refuses every write for a finance manager.
     groups.push({
       name: 'Inventory',
       items: [
@@ -284,7 +288,7 @@ export function buildAccountantNavigation(isModuleEnabled: (key: ModuleKey) => b
       items: [item('My Leave', '/hr/leave'), item('My Attendance', '/hr/attendance'), item('My Payslips', '/hr/payslips')],
     });
   }
-  groups.push({ name: 'Me', items: [item('Change Password', '/accountant/change-password')] });
+  groups.push({ name: 'Me', items: [item('Change Password', '/finance/change-password')] });
   return groups;
 }
 
@@ -344,7 +348,7 @@ export function buildParentNavigation(): NavGroup[] {
 
 // A driver's web sidebar is the Transport group plus their own HR self-service (DRIVER_NAV in
 // frontend/src/navigation/navigationConfig.js). On the phone Transport is the journey and
-// boarding screens; the web's route, vehicle and assignment admin pages stay on the web.
+// journey screens; the web's route, vehicle and assignment admin pages stay on the web.
 export function buildDriverNavigation(isModuleEnabled: (key: ModuleKey) => boolean): NavGroup[] {
   const item = (name: string, webPath: string): NavItem => ({ name, webPath, href: routeFor('driver', webPath) });
   const groups: NavGroup[] = [
@@ -353,7 +357,6 @@ export function buildDriverNavigation(isModuleEnabled: (key: ModuleKey) => boole
       items: [
         item('Dashboard', '/dashboard'),
         item('Active Journey', '/transport/journey'),
-        ...(isModuleEnabled('transport') ? [item('Student Boarding', '/transport/boarding')] : []),
       ],
     },
     {
@@ -364,7 +367,7 @@ export function buildDriverNavigation(isModuleEnabled: (key: ModuleKey) => boole
       ],
     },
   ];
-  if (isModuleEnabled('hr')) groups.push({ name: 'My HR', items: [item('My Leave', '/hr/leave'), item('My Attendance', '/hr/attendance')] });
+  if (isModuleEnabled('hr')) groups.push({ name: 'My HR', items: [item('My Leave', '/hr/leave'), item('My Attendance', '/hr/attendance'), item('My Payslips', '/hr/payslips')] });
   groups.push({ name: 'Me', items: [item('Change Password', '/driver/change-password')] });
   return groups;
 }

@@ -47,7 +47,7 @@
         "5.1",
         "5.5"
       ],
-      "ACCOUNTANT": [
+      "FINANCE": [
         "1.3",
         "7.1",
         "7.3",
@@ -121,10 +121,10 @@
                 ],
                 [
                   "Manager",
-                  "Academics, content, classes and students"
+                  "Academics content, curriculum, assignment drafts and classes"
                 ],
                 [
-                  "Accountant",
+                  "Manager with finance access",
                   "Fees, expenses and reports"
                 ],
                 [
@@ -1670,7 +1670,7 @@
           "roles": [
             "SCHOOL_ADMIN",
             "PRINCIPAL",
-            "ACCOUNTANT",
+            "FINANCE",
             "TEACHER"
           ]
         },
@@ -1934,7 +1934,7 @@
       "roles": [
         "SCHOOL_ADMIN",
         "PRINCIPAL",
-        "ACCOUNTANT"
+        "FINANCE"
       ],
       "module": "finance"
     },
@@ -2299,9 +2299,98 @@
           "roles": [
             "TEACHER",
             "MANAGER",
-            "ACCOUNTANT",
+            "FINANCE",
             "STAFF",
             "DRIVER"
+          ]
+        },
+        {
+          "id": "8.13",
+          "title": "Teacher Performance Report",
+          "slug": "teacher-performance-report",
+          "roles": [
+            "SCHOOL_ADMIN",
+            "PRINCIPAL"
+          ],
+          "content": [
+            {
+              "type": "nav_path",
+              "path": "Sidebar > HR & Staff > Teacher Performance",
+              "href": "/hr/teacher-performance"
+            },
+            {
+              "type": "body_text",
+              "text": "Every teacher gets a score from 0 to 100 for work done against work due: class attendance, lesson plans, exam marks, own attendance, homework, grading, messages, question papers, book content and login days. A teacher with more classes is compared fairly because each measure is done divided by due. Holidays and approved leave never count against anyone."
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "Pick a month, or choose 'Custom range' and set the dates. Teachers are listed by rank with their score, band and the three measures where they can gain the most."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "Click a teacher to see one bar per measure (due, done, on time and weight) and the exact items to fix, such as days attendance was marked late or lessons with no plan. Figures marked 'For information, not scored' (syllabus on schedule, class results, leave) are shown but never change the score."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "Click the (i) button next to any score to read the rules with your school's own numbers."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Use 'Export PDF' or 'Export Excel' to download the list. The Excel file also has the information-only columns."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "On a teacher's page, click 'Start appraisal from this report' to open a new appraisal with the teacher, period, a suggested rating (score divided by 20) and the quickest wins filled in. Change anything before saving."
+            },
+            {
+              "type": "step",
+              "number": 6,
+              "text": "Open the 'Settings' tab to change weights (they must total 100), the attendance cut-off time, deadlines, targets, bands, and whether teachers see their own position."
+            },
+            {
+              "type": "info_box",
+              "title": "Monthly snapshot",
+              "text": "On the 1st of each month the previous month is frozen, so its figures stay the same even if class or subject assignments change later. Each teacher gets a message with their score when teachers are allowed to see it."
+            }
+          ]
+        },
+        {
+          "id": "8.14",
+          "title": "My Performance",
+          "slug": "my-performance",
+          "roles": [
+            "TEACHER"
+          ],
+          "content": [
+            {
+              "type": "nav_path",
+              "path": "Sidebar > My Performance",
+              "href": "/my-performance"
+            },
+            {
+              "type": "body_text",
+              "text": "Your Dashboard shows a 'My performance' card with this month's score, band and the three quickest ways to raise it. Your school may also show your position, for example '5th of 22'. You never see other teachers' names or scores."
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "Click 'Details' on the card, or open My Performance, to see each measure, what was due, what you did, and the exact items to fix."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "Click the (i) button to read the rules: the attendance cut-off time, the deadlines for marks, grading and messages, and the targets."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "Pick another month to look back. A finished month is frozen on the 1st and shows 'Frozen on' with the date."
+            }
           ]
         }
       ],
@@ -2634,7 +2723,7 @@
         "SCHOOL_ADMIN",
         "PRINCIPAL",
         "TEACHER",
-        "ACCOUNTANT",
+        "FINANCE",
         "STAFF",
         "DRIVER"
       ],
@@ -2946,6 +3035,16 @@
               "type": "step",
               "number": 4,
               "text": "Click 'Publish' so students can see it in their portal."
+            },
+            {
+              "type": "info_box",
+              "title": "If you are a Manager",
+              "text": "A Manager prepares assignments but does not publish them. Choose the class and subject; there is no Teacher box, because the teacher assigned to that subject for the class is filled in for you, and the assignment is saved as a Draft. A Manager cannot publish or close an assignment, or change one that is already published; the teacher (or an admin) reviews the draft in Assignments and clicks 'Publish'."
+            },
+            {
+              "type": "info_box",
+              "title": "No teacher assigned yet?",
+              "text": "If no teacher, or more than one teacher, is assigned to the subject for that class, the draft is not saved and a message explains why. Ask the School Admin to assign one in 'Class Assignments' (or choose a single section), then try again."
             }
           ],
           "video": "ch12-creating-assignments"
@@ -3042,7 +3141,7 @@
             "SCHOOL_ADMIN",
             "PRINCIPAL",
             "MANAGER",
-            "ACCOUNTANT",
+            "FINANCE",
             "TEACHER",
             "STAFF",
             "DRIVER"
@@ -3863,14 +3962,14 @@
               "rows": [
                 [
                   "School Admin",
-                  "Principal, Manager, Accountant, Teacher, Staff, Driver"
+                  "Principal, Manager, Teacher, Staff, Driver"
                 ],
                 [
                   "Principal",
-                  "Manager, Accountant, Teacher, Staff, Driver"
+                  "Manager, Teacher, Staff, Driver"
                 ],
                 [
-                  "Manager, Accountant, Teacher, Staff, Driver",
+                  "Manager, Teacher, Staff, Driver",
                   "Nobody"
                 ],
                 [
@@ -3989,7 +4088,7 @@
             },
             {
               "type": "body_text",
-              "text": "When you add a staff member, tick 'Create User Account' and choose their role (Teacher, Staff, Manager, Accountant or Driver) to give them a login at the same time."
+              "text": "When you add a staff member, tick 'Create User Account' and choose their role (Teacher, Staff, Manager or Driver) to give them a login at the same time. For a Manager who handles fees, also tick 'Can manage finance and fees'."
             }
           ]
         },
@@ -4048,14 +4147,14 @@
           "content": [
             {
               "type": "body_text",
-              "text": "The dashboard lists what needs attention: red for urgent, amber for important, blue for reminders. Each one links to the page where you can act. Each role sees only its own area, so teachers see attendance and accountants see finance."
+              "text": "The dashboard lists what needs attention: red for urgent, amber for important, blue for reminders. Each one links to the page where you can act. Each role sees only its own area, so teachers see attendance and Managers with finance access see finance."
             }
           ],
           "roles": [
             "SCHOOL_ADMIN",
             "PRINCIPAL",
             "TEACHER",
-            "ACCOUNTANT"
+            "FINANCE"
           ]
         },
         {
@@ -4197,13 +4296,13 @@
           "content": [
             {
               "type": "body_text",
-              "text": "Store items, stock movements and who holds what. Available to School Admins, Principals and Accountants; only Admins and Principals can change things."
+              "text": "Store items, stock movements and who holds what. Available to School Admins, Principals and Managers with finance access; only Admins and Principals can change things."
             }
           ],
           "roles": [
             "SCHOOL_ADMIN",
             "PRINCIPAL",
-            "ACCOUNTANT"
+            "FINANCE"
           ]
         },
         {
@@ -4224,7 +4323,7 @@
           "roles": [
             "SCHOOL_ADMIN",
             "PRINCIPAL",
-            "ACCOUNTANT"
+            "FINANCE"
           ]
         },
         {
@@ -4338,7 +4437,7 @@
             },
             {
               "type": "body_text",
-              "text": "This page is for School Admins and Principals. Teachers and Staff see only their own items (see 'My Assigned Items'), and Accountants can only view."
+              "text": "This page is for School Admins and Principals. Teachers and Staff see only their own items (see 'My Assigned Items'), and Managers with finance access can only view."
             }
           ],
           "roles": [
@@ -4365,7 +4464,7 @@
           "roles": [
             "SCHOOL_ADMIN",
             "PRINCIPAL",
-            "ACCOUNTANT"
+            "FINANCE"
           ]
         },
         {
@@ -4392,7 +4491,7 @@
       "roles": [
         "SCHOOL_ADMIN",
         "PRINCIPAL",
-        "ACCOUNTANT",
+        "FINANCE",
         "TEACHER",
         "STAFF"
       ],
