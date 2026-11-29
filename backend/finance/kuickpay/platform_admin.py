@@ -5,17 +5,20 @@ admin on purpose, and the Kuickpay username/password never pass through this API
 the environment, so these serializers have no field that could accept them.
 """
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from rest_framework import mixins, serializers, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.audit import log_admin_action
 from core.permissions import IsSuperAdmin
+from finance.kuickpay import switch
 from finance.kuickpay.consumer_numbers import (
-    CHECK_DIGIT_SCHEMES, MAX_TOTAL_LENGTH, ConsumerNumberConfigError, format_for_biller,
+    CHECK_DIGIT_SCHEMES, MAX_TOTAL_LENGTH, ConsumerNumberConfigError, ConsumerNumberError, format_for_biller,
 )
-from finance.models import Account, KuickpayBill, KuickpayBiller, KuickpaySchoolMapping
+from finance.models import Account, KuickpayBiller, KuickpaySchoolMapping
 
 # Issued consumer numbers embed these, so changing one after bills exist would leave live
 # numbers that no longer match their biller.
@@ -83,22 +86,37 @@ class KuickpayBillerWriteSerializer(serializers.ModelSerializer):
 
 
 class KuickpayMappingWriteSerializer(serializers.ModelSerializer):
+    # Only asked when the biller changes and the school has open bills (see finance.kuickpay.switch).
+    current_bills = serializers.ChoiceField(choices=switch.CHOICES, required=False, write_only=True)
+
     class Meta:
         model = KuickpaySchoolMapping
-        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day', 'is_enabled']
+        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day', 'is_enabled', 'current_bills']
         read_only_fields = ['id', 'is_enabled']
         extra_kwargs = {'due_day': {'min_value': 1, 'max_value': 28}}
 
     def validate(self, attrs):
         instance = self.instance
+        attrs.pop('current_bills', None)
+        choice = self.initial_data.get('current_bills')
+        self.switch_choice = None
         if instance is not None:
             if 'school' in attrs and attrs['school'].pk != instance.school_id:
                 raise serializers.ValidationError(
                     {'school': 'The school of a mapping cannot change. Create a mapping for the other school.'})
-            if ('biller' in attrs and attrs['biller'].pk != instance.biller_id
-                    and KuickpayBill.objects.filter(school_id=instance.school_id).exists()):
-                raise serializers.ValidationError(
-                    {'biller': 'This school already has Kuickpay bills under its current biller, so it cannot move.'})
+            if 'biller' in attrs and attrs['biller'].pk != instance.biller_id:
+                counts = switch.preview(instance.school_id)
+                if counts['open_bills']:
+                    if choice not in switch.CHOICES:
+                        raise serializers.ValidationError({'current_bills': (
+                            f"This school has {counts['open_bills']} current bills. Choose whether they keep "
+                            'their numbers or get new ones from the new biller.')})
+                    self.switch_choice = choice
+                if self.switch_choice == switch.REISSUE:
+                    try:
+                        format_for_biller(attrs['biller'])
+                    except ConsumerNumberConfigError as exc:
+                        raise serializers.ValidationError({'biller': f'The new biller cannot issue numbers yet: {exc}'})
 
         candidate = KuickpaySchoolMapping(
             pk=instance.pk if instance else None,
@@ -126,10 +144,15 @@ class _AuditedWriteViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, vie
 
     def perform_update(self, serializer):
         changes = _changes(serializer.instance, serializer.validated_data)
-        obj = serializer.save()
+        with transaction.atomic():
+            obj = serializer.save()
+            extra = self.after_update(serializer, obj)
         if changes:
             log_admin_action(self.request, f'{self.audit_name}_update', obj,
-                             metadata={'changes': changes}, school_id=getattr(obj, 'school_id', None))
+                             metadata={'changes': changes, **extra}, school_id=getattr(obj, 'school_id', None))
+
+    def after_update(self, serializer, obj):
+        return {}
 
 
 class KuickpayBillerAdminViewSet(_AuditedWriteViewSet):
@@ -142,6 +165,26 @@ class KuickpayMappingAdminViewSet(_AuditedWriteViewSet):
     queryset = KuickpaySchoolMapping.objects.select_related('school', 'biller', 'settlement_account')
     serializer_class = KuickpayMappingWriteSerializer
     audit_name = 'kuickpay_mapping'
+    http_method_names = ['get', 'post', 'patch']
+
+    @action(detail=True, methods=['get'], url_path='switch-preview')
+    def switch_preview(self, request, pk=None):
+        """How many of the school's current bills a biller switch would reissue or keep."""
+        return Response(switch.preview(self.get_object().school_id))
+
+    def after_update(self, serializer, obj):
+        choice = serializer.switch_choice
+        if choice is None:
+            return {}
+        if choice == switch.KEEP:
+            kept = switch.preview(obj.school_id)['open_bills']
+            return {'current_bills': choice, 'reissued': 0, 'kept': kept}
+        try:
+            reissued, kept = switch.reissue_untouched(obj.school_id, obj.biller)
+        except ConsumerNumberError as exc:
+            # Raising inside the view's transaction rolls the mapping change back too.
+            raise serializers.ValidationError({'biller': str(exc)})
+        return {'current_bills': choice, 'reissued': reissued, 'kept': kept}
 
 
 class KuickpayBankAccountsView(APIView):

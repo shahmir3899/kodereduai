@@ -377,6 +377,7 @@ export const financeApi = {
   updateKuickpayBiller: (id, data) => api.patch(`/api/finance/kuickpay-admin/billers/${id}/`, data),
   createKuickpayMapping: (data) => api.post('/api/finance/kuickpay-admin/mappings/', data),
   updateKuickpayMapping: (id, data) => api.patch(`/api/finance/kuickpay-admin/mappings/${id}/`, data),
+  getKuickpaySwitchPreview: (mappingId) => api.get(`/api/finance/kuickpay-admin/mappings/${mappingId}/switch-preview/`),
   getKuickpayBankAccounts: (schoolId) => api.get('/api/finance/kuickpay-admin/bank-accounts/', { params: { school: schoolId } }),
   // Fee Structures
   getFeeStructures: (params) => api.get('/api/finance/fee-structures/', { params }),

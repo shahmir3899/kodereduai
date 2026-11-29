@@ -134,7 +134,7 @@ class TestMappings:
         }, format='json')
         assert res.status_code == 400 and 'due_day' in res.data
 
-    def test_school_cannot_change_and_billed_school_keeps_biller(self, kp):
+    def test_school_cannot_change_and_billed_school_must_choose(self, kp):
         mapping = KuickpaySchoolMapping.objects.create(
             school=kp['school'], biller=kp['biller'], settlement_account=kp['bank'])
         url = f'{MAPPINGS}{mapping.id}/'
@@ -143,8 +143,9 @@ class TestMappings:
 
         other = KuickpayBiller.objects.create(name='Other', prefix='77777', mode='UAT')
         _bill(kp['biller'], kp['school'], kp['seed']['students'][0])
+        # Switching biller is allowed, but with open bills the admin must say what happens to them.
         res = kp['client'].patch(url, {'biller': other.id}, format='json')
-        assert res.status_code == 400 and 'biller' in res.data
+        assert res.status_code == 400 and 'current_bills' in res.data
 
         res = kp['client'].patch(url, {'due_day': 5}, format='json')
         assert res.status_code == 200, res.data

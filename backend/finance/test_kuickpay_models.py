@@ -118,8 +118,13 @@ class TestBillConstraints(KuickpayModelBase):
         self.assertEqual(KuickpayBill.objects.filter(student_ref=self.student.id, status='ACTIVE').count(), 1)
 
     def test_one_bill_per_student_cycle(self):
-        old = self.bill(month=1, number='1234500000001', status='SUPERSEDED', superseded_at=timezone.now())
+        self.bill(month=1, number='1234500000001', status='SUSPENDED')
         self.assertRejected(lambda: self.bill(month=1, number='1234500000009'))
+
+    def test_superseded_bill_does_not_block_a_reissue_of_its_cycle(self):
+        # Biller switch (finance.kuickpay.switch): the cycle keeps its old number on record.
+        self.bill(month=1, number='1234500000001', status='SUPERSEDED', superseded_at=timezone.now())
+        self.bill(month=1, number='1234500000009')
 
     def test_open_bills_of_different_students_do_not_conflict(self):
         self.bill(student=self.student, number='1234500000001')

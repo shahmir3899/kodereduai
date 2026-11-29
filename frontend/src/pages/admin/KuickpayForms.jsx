@@ -160,13 +160,16 @@ export function BillerFormModal({ biller, schemes, confirm, onClose, onAddNew })
   )
 }
 
-export function MappingFormModal({ mapping, billers, mappedSchoolIds, onClose }) {
+export function MappingFormModal({ mapping, billers, mappedSchoolIds, confirm, onClose }) {
   const [form, setForm] = useState({
     school: mapping?.school_id ?? '',
     biller: mapping?.biller_id ?? '',
     settlement_account: mapping?.settlement_account_id ?? '',
     due_day: mapping?.due_day ?? 10,
   })
+  // Only asked when an existing mapping moves to another biller while the school has open bills.
+  const [currentBills, setCurrentBills] = useState('')
+  const billerChanged = !!mapping && String(form.biller) !== String(mapping.biller_id)
   const save = useSave({
     create: financeApi.createKuickpayMapping,
     update: financeApi.updateKuickpayMapping,
@@ -190,10 +193,31 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, onClose })
   })
   const accounts = accountsRes?.data ?? []
 
-  const submit = () => {
+  const { data: previewRes, isFetching: previewLoading } = useQuery({
+    queryKey: ['kuickpaySwitchPreview', mapping?.id],
+    queryFn: () => financeApi.getKuickpaySwitchPreview(mapping.id),
+    enabled: billerChanged,
+  })
+  const preview = previewRes?.data
+  const needsChoice = billerChanged && preview?.open_bills > 0
+  const newBiller = billers.find((b) => String(b.id) === String(form.biller))
+
+  const submit = async () => {
     const data = { biller: Number(form.biller), settlement_account: Number(form.settlement_account), due_day: Number(form.due_day) }
     if (!mapping) data.school = Number(form.school)
-    if (mapping?.has_bills) delete data.biller
+    if (needsChoice) {
+      data.current_bills = currentBills
+      if (currentBills === 'reissue') {
+        const ok = await confirm({
+          title: 'Reissue current bills?',
+          message: `${preview.untouched} unpaid bills will get new numbers from ${newBiller?.name ?? 'the new biller'} straight away. `
+            + 'Their old numbers stop working. Bills that already have a payment keep their number.',
+          variant: 'warning',
+          confirmLabel: 'Reissue',
+        })
+        if (!ok) return
+      }
+    }
     save.mutate(data)
   }
 
@@ -205,7 +229,7 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, onClose })
       footer={<>
         <button className="btn btn-secondary" onClick={onClose} disabled={save.isPending}>Cancel</button>
         <button className="btn btn-primary" onClick={submit}
-          disabled={save.isPending || !form.school || !form.biller || !form.settlement_account}>
+          disabled={save.isPending || !form.school || !form.biller || !form.settlement_account || (billerChanged && (previewLoading || (needsChoice && !currentBills)))}>
           {save.isPending ? 'Saving...' : mapping ? 'Save changes' : 'Add mapping'}
         </button>
       </>}
@@ -225,14 +249,16 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, onClose })
           <FieldError errors={errors} name="school" />
         </div>
         <div>
-          <Label hint={mapping?.has_bills ? 'Locked: this school already has bills under this biller' : undefined}>Biller *</Label>
-          <select className="input" value={form.biller} onChange={(e) => setForm({ ...form, biller: e.target.value })}
-            disabled={mapping?.has_bills}>
+          <Label>Biller *</Label>
+          <select className="input" value={form.biller} onChange={(e) => { setForm({ ...form, biller: e.target.value }); setCurrentBills('') }}>
             <option value="">Choose a biller</option>
             {billers.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.prefix}, {b.mode})</option>)}
           </select>
           <FieldError errors={errors} name="biller" />
         </div>
+        {billerChanged && (
+          <SwitchChoice loading={previewLoading} preview={preview} value={currentBills} onChange={setCurrentBills} errors={errors} />
+        )}
         <div>
           <Label hint="Only this school's Bank accounts">Settlement account *</Label>
           <select className="input" value={form.settlement_account}
@@ -254,5 +280,29 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, onClose })
         <EnabledNote enabled={mapping?.is_enabled} />
       </div>
     </Modal>
+  )
+}
+
+function SwitchChoice({ loading, preview, value, onChange, errors }) {
+  if (loading || !preview) return <p className="text-sm text-gray-500">Checking this school's current bills…</p>
+  if (!preview.open_bills) {
+    return <p className="text-sm text-gray-600">This school has no current bills. New bills will use the new biller.</p>
+  }
+  const options = [
+    ['keep', 'Keep current numbers', `All ${preview.open_bills} current bills keep their numbers. New numbers start with next month's bills.`],
+    ['reissue', 'Reissue now', `${preview.untouched} unpaid bills get new numbers from the new biller now; their old numbers stop working.`
+      + (preview.with_payment ? ` ${preview.with_payment} bills that already have a payment keep their number.` : '')],
+  ]
+  return (
+    <div className="p-3 border border-amber-200 bg-amber-50 rounded-lg space-y-2">
+      <p className="text-sm font-medium text-amber-900">This school has {preview.open_bills} current bills. What should happen to them?</p>
+      {options.map(([key, label, help]) => (
+        <label key={key} className="flex items-start gap-2 text-sm cursor-pointer">
+          <input type="radio" name="current_bills" className="mt-1" checked={value === key} onChange={() => onChange(key)} />
+          <span><span className="font-medium text-gray-900">{label}</span><span className="block text-xs text-gray-600">{help}</span></span>
+        </label>
+      ))}
+      <FieldError errors={errors} name="current_bills" />
+    </div>
   )
 }

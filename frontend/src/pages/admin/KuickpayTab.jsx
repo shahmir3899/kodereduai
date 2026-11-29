@@ -199,6 +199,7 @@ export default function KuickpayTab() {
           mapping={mappingForm}
           billers={billers}
           mappedSchoolIds={new Set(mappings.map((m) => m.school_id))}
+          confirm={confirm}
           onClose={() => setMappingForm(undefined)}
         />
       )}

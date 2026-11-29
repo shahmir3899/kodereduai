@@ -174,7 +174,8 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/finance/siblings/{student_id}/ | Sibling detection |
 | GET | /api/finance/kuickpay-status/ | Super admin only. Kuickpay settings (present/absent, never values), billers, school mappings, recent payments and callbacks, `check_digit_schemes` |
 | POST, PATCH | /api/finance/kuickpay-admin/billers/[{id}/] | Super admin only. name, prefix (digits, max 5), mode, consumer_number_length (max 18), check_digit_scheme, institution_id, credentials_key. Prefix/mode/length/scheme locked once the biller has bills. `is_enabled` read-only (Django admin). No delete. Logged to the activity log |
-| POST, PATCH | /api/finance/kuickpay-admin/mappings/[{id}/] | Super admin only. school (create only), biller (locked once the school has bills), settlement_account (school's own Bank account, via `KuickpaySchoolMapping.clean()`), due_day 1-28. `is_enabled` read-only. No delete. Logged |
+| POST, PATCH | /api/finance/kuickpay-admin/mappings/[{id}/] | Super admin only. school (create only), biller (when the school has open bills, `current_bills: keep|reissue` is required: keep their numbers, or reissue untouched ones from the new biller now), settlement_account (school's own Bank account, via `KuickpaySchoolMapping.clean()`), due_day 1-28. `is_enabled` read-only. No delete. Logged |
+| GET | /api/finance/kuickpay-admin/mappings/{id}/switch-preview/ | Super admin only. `{open_bills, untouched, with_payment}` for the school, shown before a biller switch |
 | GET | /api/finance/kuickpay-admin/bank-accounts/?school={id} | Super admin only. That school's active Bank accounts, for the mapping form |
 
 **NOTE:** Gateway config is at `/api/finance/gateway-config/` NOT `/api/finance/payment-gateways/`.

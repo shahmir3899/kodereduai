@@ -1750,8 +1750,11 @@ class KuickpayBill(models.Model):
         ]
         constraints = [
             models.UniqueConstraint(fields=['consumer_number'], name='uniq_kuickpay_bill_consumer_number'),
+            # Superseded bills are left out so a cycle can be reissued under a new biller (mapping
+            # switch, e.g. UAT -> PROD): the old number stays on record, the new one is the bill.
             models.UniqueConstraint(
                 fields=['school', 'student_ref', 'year', 'month'], name='uniq_kuickpay_bill_student_cycle',
+                condition=~Q(status='SUPERSEDED'),
             ),
             # The hard guarantee behind "only the latest bill is payable".
             models.UniqueConstraint(

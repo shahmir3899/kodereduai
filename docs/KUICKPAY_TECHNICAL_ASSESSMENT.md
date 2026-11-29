@@ -327,6 +327,13 @@ Per student, one `atomic()`:
 5. Run the integrity/suspension checks and set `SUSPENDED(reason)` if needed.
 A DB **partial unique constraint** (`UNIQUE(school, student_ref) WHERE status IN ('ACTIVE','SUSPENDED')`) is the hard guarantee of "only one payable bill". Supersession is per student; class/section-scoped generation therefore supersedes only generated students.
 
+### 5.3a Biller switch (mapping moved to another biller, e.g. UAT → PROD) — added 2026-11-29
+Bills store their own biller, so a switch never invalidates existing numbers. When the school has open bills the super admin chooses (Platform Administration → Kuickpay → edit mapping):
+- **Keep** — open bills keep their numbers; the new biller's numbers start with the next activated cycle.
+- **Reissue** — every *untouched* open bill (no Kuickpay transaction on it, and no unposted receipt for that student) is superseded and replaced by a bill for the **same cycle** with a number from the new biller, in the same transaction as the mapping change. Bills with any payment keep their number. The §8 expired-payment rule covers a parent who pays the old number.
+
+To allow the same-cycle replacement, `uniq_kuickpay_bill_student_cycle` excludes `SUPERSEDED` bills (migration `finance/0035`); the one-open-bill constraint is unchanged. Activation (5.3 step 2) picks the cycle's open bill when a superseded one also exists. Code: `finance/kuickpay/switch.py`.
+
 ### 5.4 Worked example (AD-1/AD-3, Rs. 5,000 monthly, one category)
 Jan row due 5,000 (bill Jan 5,000) → Feb row `previous_balance`5,000 + 5,000 = 10,000 (Jan bill SUPERSEDED, Feb bill 10,000) → Mar 15,000 (Feb SUPERSEDED). Ledger shows each month's row; student outstanding = latest row only (15,000) — liability neither lost nor duplicated.
 

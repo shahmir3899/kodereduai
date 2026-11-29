@@ -98,7 +98,8 @@ def _activate(school_id, student_id, year, month, *, now=None):
         cycle = (year, month)
         same = [b for b in existing if (b.year, b.month) == cycle]
         if same:
-            bill = same[0]
+            # A reissued cycle (biller switch) holds a superseded bill and its open replacement.
+            bill = next((b for b in same if b.status in OPEN), same[-1])
             if bill.status in OPEN:
                 payable.sync_bill_state(bill, now=now)
                 return ActivationResult(UNCHANGED, bill)
