@@ -60,6 +60,18 @@ describe('VoucherModal', () => {
     expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026 }))
   })
 
+  it('student copies only asks for the half-paper layout', async () => {
+    financeApi.downloadFeeVouchers.mockResolvedValue({ data: new Blob(['%PDF']), headers: { 'x-voucher-count': '2' } })
+    const onClose = vi.fn()
+    renderWithProviders(
+      <VoucherModal open onClose={onClose} month={12} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
+    )
+    await waitFor(() => expect(financeApi.getVoucherSettings).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: 'Student copies only' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, copies: 'student' }))
+  })
+
   it('issues missing Kuickpay numbers before downloading, so no slip goes out without one', async () => {
     financeApi.previewFeeVouchers.mockResolvedValueOnce(previewData(30))
     financeApi.issueVoucherNumbers

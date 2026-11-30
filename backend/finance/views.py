@@ -1891,8 +1891,9 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
                     ] if kuickpay_live else [],
                 },
             })
-        pdf = voucher_mod.render_vouchers_pdf(school, vouchers)
-        filename = f"fee-vouchers-{year}-{month:02d}.pdf"
+        student_only = request.query_params.get('copies') == 'student'
+        pdf = voucher_mod.render_vouchers_pdf(school, vouchers, student_copies_only=student_only)
+        filename = f"fee-vouchers-{year}-{month:02d}{'-student-copies' if student_only else ''}.pdf"
         response = FileResponse(BytesIO(pdf), content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         response['X-Voucher-Count'] = str(len(vouchers))

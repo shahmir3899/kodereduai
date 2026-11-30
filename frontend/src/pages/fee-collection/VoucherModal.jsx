@@ -168,14 +168,15 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
   })
 
   const printMutation = useMutation({
-    mutationFn: async () => {
-      const params = voucherParams()
+    // studentOnly: two students' Student copies per strip, half the paper of School + Student copies.
+    mutationFn: async ({ studentOnly } = {}) => {
+      const params = { ...voucherParams(), ...(studentOnly && { copies: 'student' }) }
       const missing = (await financeApi.previewFeeVouchers(params)).data.kuickpay?.missing_numbers || 0
       if (missing > 0) await issueMissingNumbers(missing)
       const res = await financeApi.downloadFeeVouchers(params)
-      return { blob: res.data, count: Number(res.headers?.['x-voucher-count'] ?? -1) }
+      return { blob: res.data, count: Number(res.headers?.['x-voucher-count'] ?? -1), studentOnly }
     },
-    onSuccess: ({ blob, count }) => {
+    onSuccess: ({ blob, count, studentOnly }) => {
       if (count === 0) {
         setError('No vouchers: nobody in this list owes anything for this month.')
         return
@@ -183,7 +184,7 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
       const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
       const a = document.createElement('a')
       a.href = url
-      a.download = `fee-vouchers-${year}-${String(month).padStart(2, '0')}.pdf`
+      a.download = `fee-vouchers-${year}-${String(month).padStart(2, '0')}${studentOnly ? '-student-copies' : ''}.pdf`
       document.body.appendChild(a)
       a.click()
       a.remove()
@@ -229,10 +230,18 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
           {previewMutation.isPending ? 'Loading…' : 'Preview'}
         </Button>
         <Button
-          onClick={() => { setError(''); printMutation.mutate() }}
+          variant="secondary"
+          onClick={() => { setError(''); printMutation.mutate({ studentOnly: true }) }}
+          disabled={printMutation.isPending || settingsChanged}
+          title="Only the Student copy, 6 students per page (half the paper)"
+        >
+          {printMutation.isPending && printMutation.variables?.studentOnly ? 'Preparing PDF…' : 'Student copies only'}
+        </Button>
+        <Button
+          onClick={() => { setError(''); printMutation.mutate({}) }}
           disabled={printMutation.isPending || settingsChanged}
         >
-          {printMutation.isPending ? 'Preparing PDF…' : 'Download PDF'}
+          {printMutation.isPending && !printMutation.variables?.studentOnly ? 'Preparing PDF…' : 'Download PDF'}
         </Button>
       </>}
     >
@@ -257,6 +266,7 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
           <p><span className="text-gray-500">Students:</span> <strong>{count !== null ? `${count} selected` : scopeLabel}</strong></p>
           <p className="mt-1 text-xs text-gray-500">
             A4 paper, 3 students per page. Each student gets a School copy and a Student copy.
+            "Student copies only" prints just the Student copy, 6 students per page (half the paper).
             The total includes all unpaid dues from earlier months.
           </p>
         </div>

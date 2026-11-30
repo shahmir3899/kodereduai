@@ -139,6 +139,16 @@ class TestBuildAndRender:
         pdf = render_vouchers_pdf(school, [v])
         assert pdf.startswith(b'%PDF')
 
+    def test_student_copies_only_halves_the_pages(self, ctx):
+        import re
+        pay(ctx, 'MONTHLY', 3, '1000', '0', base='1000')
+        [v] = build_vouchers(ctx['school'], [ctx['student'].id], 2026, 3)
+        pages = lambda pdf: len(re.findall(rb'/Type /Page[^s]', pdf))
+        # 7 students: both copies = 7 strips = 3 pages; student copies = 4 strips (last half empty) = 2 pages.
+        assert pages(render_vouchers_pdf(ctx['school'], [v] * 7)) == 3
+        assert pages(render_vouchers_pdf(ctx['school'], [v] * 7, student_copies_only=True)) == 2
+        assert pages(render_vouchers_pdf(ctx['school'], [v] * 12, student_copies_only=True)) == 2
+
     def test_empty_pdf_still_renders(self, ctx):
         assert render_vouchers_pdf(ctx['school'], []).startswith(b'%PDF')
 
@@ -149,6 +159,13 @@ class TestVoucherEndpoint:
         resp = api.get(f'{URL}?month=3&year=2026', ctx['tokens']['admin'], ctx['school'].id)
         assert resp.status_code == 200
         assert resp['Content-Type'] == 'application/pdf'
+        assert resp['X-Voucher-Count'] == '1'
+
+    def test_student_copies_download(self, ctx, api):
+        pay(ctx, 'MONTHLY', 3, '1000', '0', base='1000')
+        resp = api.get(f'{URL}?month=3&year=2026&copies=student', ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code == 200
+        assert 'student-copies' in resp['Content-Disposition']
         assert resp['X-Voucher-Count'] == '1'
 
     def test_month_is_required(self, ctx, api):

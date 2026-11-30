@@ -1,4 +1,5 @@
 """Printable fee vouchers: one strip per student (School copy | Student copy), 3 strips per A4.
+With student copies only, two students share a strip (6 per A4).
 
 A voucher is a printed view of existing FeePayment rows, nothing is stored. Its total must
 match what the family owes today (finance.student_balance), so it follows the same rules:
@@ -218,7 +219,9 @@ def _fit(c, text, font, size, max_width):
     return text + '…'
 
 
-def render_vouchers_pdf(school, vouchers):
+def render_vouchers_pdf(school, vouchers, student_copies_only=False):
+    """student_copies_only: two students per strip (Student copy | Student copy), 6 per page, so a
+    school that keeps its own record elsewhere prints half the paper."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.lib.utils import ImageReader
@@ -373,13 +376,18 @@ def render_vouchers_pdf(school, vouchers):
         c.line(x + inner_w - 28 * mm, fy + 0.5 * mm, x + inner_w, fy + 0.5 * mm)
         c.drawRightString(x + inner_w, fy - 2.5 * mm, 'Signature / Stamp')
 
-    for index, v in enumerate(vouchers):
+    if student_copies_only:
+        strips = [(a, b) for a, b in zip(vouchers[0::2], vouchers[1::2] + [None])]
+    else:
+        strips = [(v, v) for v in vouchers]
+    for index, (left, right) in enumerate(strips):
         slot = index % strips_per_page
         if index and slot == 0:
             c.showPage()
         y_top = page_h - slot * strip_h
-        draw_copy(0, y_top, v, 'SCHOOL COPY')
-        draw_copy(copy_w, y_top, v, 'STUDENT COPY')
+        draw_copy(0, y_top, left, 'STUDENT COPY' if student_copies_only else 'SCHOOL COPY')
+        if right is not None:
+            draw_copy(copy_w, y_top, right, 'STUDENT COPY')
 
         # Cut lines: between the two copies and under the strip.
         c.saveState()
