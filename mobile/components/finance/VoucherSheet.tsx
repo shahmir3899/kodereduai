@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { financeApi } from '../../services/api';
 import { todayString } from '../../services/attendanceEntry';
-import { defaultDueDate, voucherFileName, type VoucherPreview } from '../../services/feeVouchers';
+import { defaultDueDate, issueMissingVoucherNumbers, voucherFileName, type VoucherPreview } from '../../services/feeVouchers';
 import { formatMoney } from '../../services/feeCollect';
 import { shareReportFile } from '../../services/reportShare';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
@@ -31,6 +31,7 @@ export default function VoucherSheet({ visible, onClose, month, year, params }: 
   const [preview, setPreview] = useState<VoucherPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [issuing, setIssuing] = useState<string | null>(null);
 
   useEffect(() => {
     if (visible && due) setDueDate(due.date);
@@ -39,11 +40,31 @@ export default function VoucherSheet({ visible, onClose, month, year, params }: 
 
   const withDue = () => ({ ...params, ...(dueDate ? { due_date: dueDate } : {}) });
 
+  // Students without a Kuickpay number get one first, so no slip goes out without it.
+  const ensureNumbers = async () => {
+    const data = (await financeApi.previewFeeVouchers(withDue())).data as VoucherPreview;
+    const missing = data.kuickpay?.missing_numbers || 0;
+    if (missing > 0) {
+      setIssuing(`Issuing Kuickpay numbers: 0 of ${missing}`);
+      try {
+        await issueMissingVoucherNumbers(
+          missing,
+          async () => (await financeApi.issueVoucherNumbers(withDue())).data as { enabled: boolean; remaining: number },
+          (done, total) => setIssuing(`Issuing Kuickpay numbers: ${done} of ${total}`),
+        );
+      } finally {
+        setIssuing(null);
+      }
+      return (await financeApi.previewFeeVouchers(withDue())).data as VoucherPreview;
+    }
+    return data;
+  };
+
   const loadPreview = async () => {
     setBusy(true);
     setError(null);
     try {
-      const data = (await financeApi.previewFeeVouchers(withDue())).data as VoucherPreview;
+      const data = await ensureNumbers();
       if (!data.count) setError('Nobody in this list owes anything for this month.');
       setPreview(data);
     } catch {
@@ -57,6 +78,7 @@ export default function VoucherSheet({ visible, onClose, month, year, params }: 
     setBusy(true);
     setError(null);
     try {
+      await ensureNumbers();
       await shareReportFile(async () => {
         const res = await financeApi.downloadFeeVouchers(withDue());
         if (Number((res.headers as Record<string, string>)?.['x-voucher-count'] ?? -1) === 0) {
@@ -80,6 +102,10 @@ export default function VoucherSheet({ visible, onClose, month, year, params }: 
       <DateField label="Due date on these vouchers" value={dueDate} onChange={(v) => { setDueDate(v); setPreview(null); }} />
       {due?.late ? (
         <Text style={styles.warn}>The school's due date for this month ({due.usual}) has passed, so these vouchers are due a week from today. Change it above if needed.</Text>
+      ) : null}
+      {issuing ? <Text style={styles.hint}>{issuing}</Text> : null}
+      {preview?.kuickpay?.not_payable?.length ? (
+        <Text style={styles.warn}>{preview.kuickpay.not_payable.length} voucher{preview.kuickpay.not_payable.length === 1 ? '' : 's'} will show no Kuickpay number because the bill is paused. Those parents pay at the bank or office.</Text>
       ) : null}
       {preview && preview.count > 0 ? (
         <View>

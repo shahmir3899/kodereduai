@@ -135,6 +135,16 @@ class TestIssueBills:
         pages = _run_batches(api, ctx, ISSUE, {'month': 12, 'year': 2026})
         assert pages[0]['total'] == 1
 
+    def test_an_offset_past_the_end_never_reports_done_above_total(self, api, ctx):
+        self._generate(api, ctx)
+        total = len(ctx['students'])
+        for url in (ISSUE, GENERATE):
+            resp = api.post(url, {'month': 12, 'year': 2026, 'monthly_category_ids': [ctx['tuition'].id], 'batch_offset': 999},
+                            ctx['tokens']['admin'], ctx['school'].id)
+            body = resp.json()
+            assert (body['done'], body['total'], body['next_offset']) == (total, total, None), url
+        assert not KuickpayBill.objects.exists()
+
     def test_school_without_kuickpay_returns_at_once(self, api, ctx):
         KuickpaySchoolMapping.objects.filter(pk=ctx['mapping'].pk).update(is_enabled=False)
         resp = api.post(ISSUE, {'month': 12, 'year': 2026, 'batch_offset': 0}, ctx['tokens']['admin'], ctx['school'].id)
@@ -166,3 +176,69 @@ class TestOtherPaths:
         assert body['fees_generated_count'] == 1, body
         student_id = body['converted'][0]['student_id']
         assert KuickpayBill.objects.filter(student_ref=student_id, status__in=bills.OPEN).exists()
+
+
+PREVIEW = '/api/finance/fee-payments/preview_generation/'
+VOUCHERS = '/api/finance/fee-payments/vouchers/'
+VOUCHER_NUMBERS = '/api/finance/fee-payments/voucher_numbers/'
+
+
+class TestMissingNumbers:
+    """Records that exist without a Kuickpay number (a run stopped before step 2)."""
+
+    @pytest.fixture
+    def records(self, api, ctx):
+        _run_batches(api, ctx, GENERATE, {'month': 12, 'year': 2026, 'monthly_category_ids': [ctx['tuition'].id]}, size=50)
+        return len(ctx['students'])
+
+    def _preview(self, api, ctx):
+        return api.get(f"{PREVIEW}?fee_type=MONTHLY&month=12&year=2026&monthly_categories={ctx['tuition'].id}",
+                       ctx['tokens']['admin'], ctx['school'].id).json()
+
+    def test_generation_preview_counts_records_without_a_number(self, api, ctx, records):
+        assert self._preview(api, ctx)['missing_kuickpay_numbers'] == records
+        _run_batches(api, ctx, ISSUE, {'month': 12, 'year': 2026})
+        assert self._preview(api, ctx)['missing_kuickpay_numbers'] == 0
+
+    def test_generation_preview_counts_nothing_without_kuickpay(self, api, ctx, records):
+        KuickpaySchoolMapping.objects.filter(pk=ctx['mapping'].pk).update(is_enabled=False)
+        assert self._preview(api, ctx)['missing_kuickpay_numbers'] == 0
+
+    def test_voucher_preview_reports_missing_and_paused(self, api, ctx, records):
+        body = api.get(f'{VOUCHERS}?month=12&year=2026&format=json', ctx['tokens']['admin'], ctx['school'].id).json()
+        assert body['kuickpay'] == {'enabled': True, 'missing_numbers': records, 'not_payable': []}
+        # The preview only reads: nothing was issued.
+        assert not KuickpayBill.objects.exists()
+
+    def test_voucher_numbers_issues_until_none_remain_and_is_safe_to_repeat(self, api, ctx, records):
+        issued, remaining = 0, None
+        while remaining != 0:
+            body = api.post(f'{VOUCHER_NUMBERS}?month=12&year=2026', {}, ctx['tokens']['admin'], ctx['school'].id).json()
+            issued += body['issued']
+            remaining = body['remaining']
+        assert issued == records
+        again = api.post(f'{VOUCHER_NUMBERS}?month=12&year=2026', {}, ctx['tokens']['admin'], ctx['school'].id).json()
+        assert (again['issued'], again['remaining']) == (0, 0)
+
+    def test_teacher_may_issue_numbers_for_vouchers(self, api, ctx, records):
+        resp = api.post(f'{VOUCHER_NUMBERS}?month=12&year=2026', {}, ctx['tokens']['teacher'], ctx['school'].id)
+        assert resp.status_code == 200
+
+    def test_pdf_issues_a_few_missing_numbers_itself(self, api, ctx, records):
+        resp = api.get(f'{VOUCHERS}?month=12&year=2026', ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code == 200 and resp['X-Kuickpay-Missing'] == '0'
+        assert KuickpayBill.objects.filter(school=ctx['school'], year=2026, month=12).count() == records
+
+    def test_pdf_with_too_many_missing_still_prints_and_says_so(self, api, ctx, records, monkeypatch):
+        from finance import views
+        monkeypatch.setattr(views, 'VOUCHER_INLINE_ISSUE_MAX', 0)
+        resp = api.get(f'{VOUCHERS}?month=12&year=2026', ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code == 200 and resp['X-Kuickpay-Missing'] == str(records)
+        assert not KuickpayBill.objects.exists()
+
+    def test_slip_without_a_number_is_flagged_for_the_note(self, ctx, records):
+        from finance import vouchers
+        built = vouchers.build_vouchers(ctx['school'], [s.id for s in ctx['students']], 2026, 12)
+        assert built and all(v['kuickpay_on'] and v['kuickpay_number'] == '' for v in built)
+        # The PDF draws "Kuickpay number not available yet. Ask the school office." for these.
+        assert vouchers.render_vouchers_pdf(ctx['school'], built)[:4] == b'%PDF'

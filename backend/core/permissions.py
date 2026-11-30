@@ -633,7 +633,8 @@ class FinanceRoleAccessPermission(permissions.BasePermission):
 
     # ViewSet class name -> allowed actions for TEACHER role.
     TEACHER_ALLOWED_ACTIONS = {
-        'FeePaymentViewSet': {'list', 'retrieve', 'update', 'partial_update', 'fee_summary', 'vouchers'},
+        # voucher_numbers only issues Kuickpay numbers for the vouchers they may print (no money moves).
+        'FeePaymentViewSet': {'list', 'retrieve', 'update', 'partial_update', 'fee_summary', 'vouchers', 'voucher_numbers'},
         'AccountViewSet': {'list', 'retrieve'},
         'AnnualFeeCategoryViewSet': {'list', 'retrieve', 'suggestions'},
         'MonthlyFeeCategoryViewSet': {'list', 'retrieve', 'suggestions'},

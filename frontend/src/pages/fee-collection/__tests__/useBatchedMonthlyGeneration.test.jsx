@@ -61,6 +61,65 @@ describe('useBatchedMonthlyGeneration', () => {
   })
 })
 
+describe('useBatchedMonthlyGeneration retries', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  })
+  const offline = { message: 'Network Error' } // axios: no response at all
+  const fees = { data: { total: 16, done: 16, next_offset: null, result: { created: 16 } } }
+  const bills = { data: { enabled: true, total: 16, done: 16, next_offset: null, counts: { created: 16 } } }
+
+  it('rides out a dropped connection without asking the user', async () => {
+    financeApi.generateMonthly.mockResolvedValueOnce(fees)
+    financeApi.issueKuickpayBills.mockRejectedValueOnce(offline).mockRejectedValueOnce({ response: { status: 502 } }).mockResolvedValueOnce(bills)
+
+    const { result } = renderHook(() => useBatchedMonthlyGeneration({ retryDelays: [0, 0, 0] }), { wrapper })
+    act(() => result.current.trigger(payload))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(financeApi.issueKuickpayBills).toHaveBeenCalledTimes(3)
+    expect(result.current.progress.billCounts.created).toBe(16)
+  })
+
+  it('does not retry when the server refuses (4xx)', async () => {
+    financeApi.generateMonthly.mockRejectedValue({ response: { status: 400, data: { detail: 'Period closed' } } })
+    const { result } = renderHook(() => useBatchedMonthlyGeneration({ retryDelays: [0, 0, 0] }), { wrapper })
+    act(() => result.current.trigger(payload))
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(financeApi.generateMonthly).toHaveBeenCalledTimes(1)
+  })
+
+  it('continues by itself when the user comes back to the page', async () => {
+    financeApi.generateMonthly.mockResolvedValueOnce(fees)
+    financeApi.issueKuickpayBills.mockRejectedValueOnce(offline).mockRejectedValueOnce(offline).mockResolvedValueOnce(bills)
+    const { result } = renderHook(() => useBatchedMonthlyGeneration({ retryDelays: [0] }), { wrapper })
+    act(() => result.current.trigger(payload))
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.progress.failedStep).toBe('bills')
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(financeApi.issueKuickpayBills).toHaveBeenLastCalledWith(expect.objectContaining({ batch_offset: 0 }))
+  })
+})
+
+describe('useBatchedMonthlyGeneration issue-only', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  })
+
+  it('issues missing numbers without running a fee batch', async () => {
+    financeApi.issueKuickpayBills.mockResolvedValueOnce({ data: { enabled: true, total: 16, done: 16, next_offset: null, counts: { created: 16 } } })
+    const { result } = renderHook(() => useBatchedMonthlyGeneration({ retryDelays: [0] }), { wrapper })
+    act(() => result.current.issueOnly({ month: 12, year: 2026, class_id: 8 }))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(financeApi.generateMonthly).not.toHaveBeenCalled()
+    expect(result.current.progress.issueOnly).toBe(true)
+    expect(result.current.progress.billCounts.created).toBe(16)
+  })
+})
+
 describe('GenerationProgress', () => {
   const base = { fees: { done: 0, total: 0 }, bills: { done: 0, total: 0, enabled: null }, result: {}, billCounts: {}, error: null }
 
@@ -77,6 +136,12 @@ describe('GenerationProgress', () => {
     expect(screen.queryByText('Issuing Kuickpay numbers')).toBeNull()
     expect(screen.getByText('All done')).toBeInTheDocument()
     expect(screen.getByText('fee records created')).toBeInTheDocument()
+  })
+
+  it('shows only the numbers step for an issue-only run', () => {
+    render(<GenerationProgress progress={{ ...base, phase: 'bills', issueOnly: true, bills: { done: 5, total: 16, enabled: true } }} />)
+    expect(screen.queryByText('Creating fee records')).toBeNull()
+    expect(screen.getByText('Issuing Kuickpay numbers')).toBeInTheDocument()
   })
 
   it('offers a retry when a batch fails', () => {

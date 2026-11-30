@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Modal from '../../components/ui/Modal'
 import Button from '../../components/ui/Button'
 import { financeApi } from '../../services/api'
+import { withRetries } from './useBatchedMonthlyGeneration'
 import { schoolToday } from '../../utils/schoolTime'
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -75,12 +76,23 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
  * settings (due day, bank account, note). Settings live here because this is where they are used;
  * only admins can change them (the API enforces it too).
  */
+const PAUSED_REASONS = {
+  manual_partial_payment: 'part of the fee was paid in cash',
+  student_not_active: 'student is not active',
+  stale_ledger: 'fee records need a refresh',
+  no_member_rows: 'no fee records',
+  allocation_invariant_violation: 'payment records need checking',
+}
+
 export default function VoucherModal({ open, onClose, month, year, studentIds, scopeParams, scopeLabel, canEditSettings }) {
   const queryClient = useQueryClient()
   const [onlyUnpaid, setOnlyUnpaid] = useState(true)
   const [error, setError] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [preview, setPreview] = useState(null)
+  // Students without a Kuickpay number get one before printing (a generation run may have stopped
+  // before step 2): { total, remaining } while issuing, null otherwise.
+  const [issuing, setIssuing] = useState(null)
   const [form, setForm] = useState({ due_day: 10, voucher_bank_account_id: '', voucher_note: '' })
 
   const { data: settings } = useQuery({
@@ -117,8 +129,33 @@ export default function VoucherModal({ open, onClose, month, year, studentIds, s
     return params
   }
 
+  // Returns how many are still missing (normally 0). Each call issues one batch on the server.
+  const issueMissingNumbers = async (missing) => {
+    let remaining = missing
+    setIssuing({ total: missing, remaining })
+    try {
+      while (remaining > 0) {
+        const res = await withRetries(() => financeApi.issueVoucherNumbers(voucherParams()))
+        const next = res.data.remaining
+        if (!res.data.enabled || next >= remaining) { remaining = next; break } // no progress: stop, never loop
+        remaining = next
+        setIssuing({ total: missing, remaining })
+      }
+    } finally {
+      setIssuing(null)
+    }
+    return remaining
+  }
+
   const previewMutation = useMutation({
-    mutationFn: () => financeApi.previewFeeVouchers(voucherParams()).then((r) => r.data),
+    mutationFn: async () => {
+      let data = (await financeApi.previewFeeVouchers(voucherParams())).data
+      if (data.kuickpay?.missing_numbers > 0) {
+        await issueMissingNumbers(data.kuickpay.missing_numbers)
+        data = (await financeApi.previewFeeVouchers(voucherParams())).data
+      }
+      return data
+    },
     onSuccess: (data) => {
       if (!data.count) setError('No vouchers: nobody in this list owes anything for this month.')
       setPreview(data)
@@ -129,6 +166,8 @@ export default function VoucherModal({ open, onClose, month, year, studentIds, s
   const printMutation = useMutation({
     mutationFn: async () => {
       const params = voucherParams()
+      const missing = (await financeApi.previewFeeVouchers(params)).data.kuickpay?.missing_numbers || 0
+      if (missing > 0) await issueMissingNumbers(missing)
       const res = await financeApi.downloadFeeVouchers(params)
       return { blob: res.data, count: Number(res.headers?.['x-voucher-count'] ?? -1) }
     },
@@ -274,6 +313,27 @@ export default function VoucherModal({ open, onClose, month, year, studentIds, s
             </div>
           )}
         </div>
+
+        {issuing && (
+          <div className="rounded-lg border border-primary-200 bg-primary-50/50 p-3" aria-live="polite">
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="font-medium text-gray-900">Issuing Kuickpay numbers before printing</span>
+              <span className="text-xs tabular-nums text-gray-600">{issuing.total - issuing.remaining} of {issuing.total}</span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-gray-100" role="progressbar"
+              aria-valuenow={Math.round(((issuing.total - issuing.remaining) / issuing.total) * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-primary-600 transition-all duration-500"
+                style={{ width: `${Math.max(4, ((issuing.total - issuing.remaining) / issuing.total) * 100)}%` }} />
+            </div>
+          </div>
+        )}
+
+        {preview?.kuickpay?.not_payable?.length > 0 && (
+          <p className="text-xs text-amber-700">
+            {preview.kuickpay.not_payable.length} voucher{preview.kuickpay.not_payable.length === 1 ? '' : 's'} will show no Kuickpay number because the bill is paused
+            ({[...new Set(preview.kuickpay.not_payable.map((p) => PAUSED_REASONS[p.reason] || p.reason))].join('; ')}). Those parents pay at the bank or office.
+          </p>
+        )}
 
         {preview?.count > 0 && (
           <div className="rounded-lg bg-gray-100 p-3" aria-label="Voucher preview">

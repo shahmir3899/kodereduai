@@ -52,6 +52,7 @@ npx expo export --platform android --output-dir <scratch>   # bundle check
 - **Crashes:** a root error boundary shows a plain "Something went wrong" screen. Sentry reporting is on only when `EXPO_PUBLIC_SENTRY_DSN` is set in the EAS build env and the app env is not `development`; it sends no PII, request data or screenshots (`services/crashReporting.ts`). Never commit the DSN.
 - **Pictures** from the server (avatars, logos, paper and document pictures) use `expo-image`, which keeps them on the phone's disk; camera previews and bundled assets may use the built-in `Image`. `expo-image` is native: an app build without it needs a new APK.
 - **Report files** (finance report, fee collection, defaulters, ledger PDF/Excel) are made by the server and shared through the phone's share sheet (`services/reportShare.ts`), so they are identical to the web downloads. Needs `expo-file-system` and `expo-sharing` (native: rebuild the APK).
+- **Fee vouchers** (`components/finance/VoucherSheet.tsx`): before preview or Share PDF the sheet asks `voucher_numbers` to issue any missing Kuickpay numbers (`services/feeVouchers.ts::issueMissingVoucherNumbers`), so no slip goes out without one. Older APKs rely on the server, which issues up to 25 missing numbers inside the PDF request.
 - **Finance manager** is read-only on all finance APIs; **Staff** is HR self-service, messages, notifications and own inventory.
 
 ## Release

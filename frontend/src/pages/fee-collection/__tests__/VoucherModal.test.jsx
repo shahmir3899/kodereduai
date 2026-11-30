@@ -9,8 +9,12 @@ vi.mock('../../../services/api', () => ({
     getVoucherSettings: vi.fn(),
     updateVoucherSettings: vi.fn(),
     downloadFeeVouchers: vi.fn(),
+    previewFeeVouchers: vi.fn(),
+    issueVoucherNumbers: vi.fn(),
   },
 }))
+
+const previewData = (missing = 0) => ({ data: { count: 2, vouchers: [], school_name: 'S', kuickpay: { enabled: true, missing_numbers: missing, not_payable: [] } } })
 
 const settings = {
   due_day: 10, voucher_bank_account_id: null, voucher_note: '', kuickpay_enabled: false,
@@ -21,6 +25,7 @@ describe('VoucherModal', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     financeApi.getVoucherSettings.mockResolvedValue({ data: settings })
+    financeApi.previewFeeVouchers.mockResolvedValue(previewData(0))
     global.URL.createObjectURL = vi.fn(() => 'blob:x')
     global.URL.revokeObjectURL = vi.fn()
   })
@@ -39,6 +44,37 @@ describe('VoucherModal', () => {
     expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({
       month: 11, year: 2026, only_unpaid: 1, academic_year: 1, student_ids: '5,7',
     }))
+  })
+
+  it('issues missing Kuickpay numbers before downloading, so no slip goes out without one', async () => {
+    financeApi.previewFeeVouchers.mockResolvedValueOnce(previewData(30))
+    financeApi.issueVoucherNumbers
+      .mockResolvedValueOnce({ data: { enabled: true, remaining: 5 } })
+      .mockResolvedValueOnce({ data: { enabled: true, remaining: 0 } })
+    financeApi.downloadFeeVouchers.mockResolvedValue({ data: new Blob(['%PDF']), headers: { 'x-voucher-count': '30' } })
+    const onClose = vi.fn()
+    renderWithProviders(
+      <VoucherModal open onClose={onClose} month={12} year={2026} studentIds={null} scopeParams={{ class_id: 8 }} scopeLabel="Class 5" canEditSettings />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(financeApi.issueVoucherNumbers).toHaveBeenCalledTimes(2)
+    expect(financeApi.issueVoucherNumbers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026, class_id: 8 }))
+    expect(financeApi.issueVoucherNumbers.mock.invocationCallOrder[1]).toBeLessThan(financeApi.downloadFeeVouchers.mock.invocationCallOrder[0])
+  })
+
+  it('preview issues missing numbers and shows paused bills', async () => {
+    financeApi.previewFeeVouchers
+      .mockResolvedValueOnce(previewData(2))
+      .mockResolvedValueOnce({ data: { ...previewData(0).data, kuickpay: { enabled: true, missing_numbers: 0, not_payable: [{ student_id: 9, reason: 'manual_partial_payment' }] } } })
+    financeApi.issueVoucherNumbers.mockResolvedValueOnce({ data: { enabled: true, remaining: 0 } })
+    renderWithProviders(
+      <VoucherModal open onClose={vi.fn()} month={12} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(await screen.findByText(/bill is paused/)).toBeInTheDocument()
+    expect(screen.getByText(/part of the fee was paid in cash/)).toBeInTheDocument()
+    expect(financeApi.issueVoucherNumbers).toHaveBeenCalledTimes(1)
   })
 
   it('says so when nobody owes anything', async () => {

@@ -65,6 +65,8 @@ logger = logging.getLogger(__name__)
 # Page-driven batches: small enough that one request stays a few seconds on the Starter plan.
 GENERATION_BATCH_SIZE = 25
 GENERATION_BATCH_MAX = 50
+# Missing Kuickpay numbers issued inside one voucher PDF request; more goes through voucher_numbers.
+VOUCHER_INLINE_ISSUE_MAX = 25
 
 
 def can_edit_finance_entry(request, entry):
@@ -974,6 +976,13 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
             monthly_category_ids=monthly_cat_ids,
             academic_year_id=academic_year_id,
         )
+        if fee_type == 'MONTHLY':
+            # Existing records without a Kuickpay number (e.g. a run stopped before step 2), so the
+            # page can offer to issue just those.
+            from .kuickpay.bills import enabled_mapping, students_missing_bill
+            preview['missing_kuickpay_numbers'] = len(students_missing_bill(
+                school_id, year, month, students.values_list('id', flat=True),
+            )) if enabled_mapping(school_id) is not None else 0
         return Response(preview)
 
     @action(detail=False, methods=['post'])
@@ -1083,7 +1092,8 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         all_ids = self._scope_student_ids(school_id, request.data, year, month)
         offset, size = self._batch_window(request.data)
         batch = all_ids[offset:offset + size]
-        done = offset + len(batch)
+        # Clamped: an offset past the end (a repeated or stale call) must not report done > total.
+        done = min(offset + len(batch), len(all_ids))
         is_last = done >= len(all_ids)
 
         result = {}
@@ -1137,7 +1147,7 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         all_ids = [sid for sid in scope if sid in with_rows]
         offset, size = self._batch_window(request.data)
         batch = all_ids[offset:offset + size]
-        done = offset + len(batch)
+        done = min(offset + len(batch), len(all_ids))
         return Response({
             'enabled': True, 'total': len(all_ids), 'done': done,
             'next_offset': None if done >= len(all_ids) else done,
@@ -1849,10 +1859,20 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
             due_date = parse_date(request.query_params['due_date'])
             if not due_date:
                 return Response({'detail': 'due_date must be YYYY-MM-DD.'}, status=400)
+        from .kuickpay.bills import enabled_mapping, issue_bills_batch, paused_bills, students_missing_bill
+        kuickpay_live = enabled_mapping(school_id) is not None
+        missing = students_missing_bill(school_id, year, month, student_ids) if kuickpay_live else []
+        is_json = request.query_params.get('format') == 'json'
+        if missing and not is_json and len(missing) <= VOUCHER_INLINE_ISSUE_MAX:
+            # Safety net for prints that skipped the page's pre-step (mobile app, direct download):
+            # a handful of numbers is a few seconds, so issue them rather than print a slip without one.
+            issue_bills_batch(school_id, year, month, missing)
+            missing = students_missing_bill(school_id, year, month, student_ids)
+
         vouchers = voucher_mod.build_vouchers(
             school, student_ids, year, month, only_unpaid=only_unpaid, due_date=due_date,
         )
-        if request.query_params.get('format') == 'json':
+        if is_json:
             # In-app preview: the first few vouchers as data, drawn by the web page.
             from .models import Account
             bank = voucher_mod.voucher_bank_account(school)
@@ -1862,13 +1882,58 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
                 'note': ((school.finance_config or {}).get('voucher_note') or ''),
                 'bank': {f: getattr(bank, f) for f in Account.BANK_DETAIL_FIELDS} if bank else None,
                 'vouchers': [voucher_mod.voucher_json(v) for v in vouchers[:3]],
+                'kuickpay': {
+                    'enabled': kuickpay_live,
+                    'missing_numbers': len(missing),
+                    'not_payable': [
+                        {'student_id': sid, 'reason': reason}
+                        for sid, reason in sorted(paused_bills(school_id, student_ids).items())
+                    ] if kuickpay_live else [],
+                },
             })
         pdf = voucher_mod.render_vouchers_pdf(school, vouchers)
         filename = f"fee-vouchers-{year}-{month:02d}.pdf"
         response = FileResponse(BytesIO(pdf), content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         response['X-Voucher-Count'] = str(len(vouchers))
+        response['X-Kuickpay-Missing'] = str(len(missing))
         return response
+
+    @action(detail=False, methods=['post'], url_path='voucher_numbers')
+    def voucher_numbers(self, request):
+        """Issue missing Kuickpay numbers for the vouchers about to be printed, one batch per call.
+
+        Same scope as ``vouchers`` (query params: month, year, class/section filters, student_ids; a
+        teacher reaches only their sections). Works on the students still missing a number, so the
+        page just calls again until ``remaining`` is 0. Returns {enabled, issued, remaining, counts}.
+        """
+        from .kuickpay.bills import enabled_mapping, issue_bills_batch, students_missing_bill
+
+        try:
+            month = int(request.query_params.get('month'))
+            year = int(request.query_params.get('year'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'month and year are required.'}, status=400)
+        school_id = _resolve_school_id(request)
+        if not school_id:
+            return Response({'detail': 'No school selected.'}, status=400)
+        if enabled_mapping(school_id) is None:
+            return Response({'enabled': False, 'issued': 0, 'remaining': 0, 'counts': {}})
+
+        scope = self.get_queryset().filter(fee_type='MONTHLY', month=month, year=year)
+        raw_ids = request.query_params.get('student_ids')
+        if raw_ids:
+            try:
+                scope = scope.filter(student_id__in=[int(x) for x in raw_ids.split(',') if x.strip()])
+            except ValueError:
+                return Response({'detail': 'student_ids must be comma-separated numbers.'}, status=400)
+        student_ids = list(scope.values_list('student_id', flat=True).distinct())
+        missing = students_missing_bill(school_id, year, month, student_ids)
+        counts = issue_bills_batch(school_id, year, month, missing[:GENERATION_BATCH_SIZE])
+        remaining = len(students_missing_bill(school_id, year, month, student_ids))
+        return Response({
+            'enabled': True, 'issued': counts.get('created', 0), 'remaining': remaining, 'counts': counts,
+        })
 
 
 class FeeVoucherSettingsView(ModuleAccessMixin, APIView):

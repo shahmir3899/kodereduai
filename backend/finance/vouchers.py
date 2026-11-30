@@ -137,7 +137,8 @@ def build_vouchers(school, student_ids, year, month, only_unpaid=True, due_date=
     students = {s.id: s for s in Student.objects.filter(school_id=school.id, id__in=student_ids)}
 
     kuickpay_numbers = {}
-    if KuickpaySchoolMapping.objects.filter(school_id=school.id, is_enabled=True).exists():
+    kuickpay_on = KuickpaySchoolMapping.objects.filter(school_id=school.id, is_enabled=True).exists()
+    if kuickpay_on:
         # The one ACTIVE bill per student is the payable reference: Kuickpay recomputes its
         # amount from the ledger, so it covers arrears too, whatever month it was opened in.
         kuickpay_numbers = dict(
@@ -174,6 +175,7 @@ def build_vouchers(school, student_ids, year, month, only_unpaid=True, due_date=
             'admission_number': student.admission_number or '',
             'voucher_number': f"{year}{month:02d}-{sid}",
             'kuickpay_number': kuickpay_numbers.get(sid, ''),
+            'kuickpay_on': kuickpay_on,
             'month_label': f"{calendar.month_name[month]} {year}",
             'due_date': due,
             **result,
@@ -336,6 +338,12 @@ def render_vouchers_pdf(school, vouchers):
                 'Kuickpay voucher #',
                 v['kuickpay_number'],
                 'Any bank app, ATM or agent',
+            ]))
+        elif v.get('kuickpay_on'):
+            # Never a silent blank: the parent would think Kuickpay is not offered at all.
+            boxes.append(('Pay via Kuickpay', [
+                'Kuickpay number not available yet.',
+                'Ask the school office.',
             ]))
         if not boxes:
             boxes.append(('Payment', ['Pay at the school accounts office.']))

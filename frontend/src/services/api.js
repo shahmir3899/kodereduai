@@ -399,6 +399,8 @@ export const financeApi = {
   // Fee vouchers PDF (School copy | Student copy, 3 students per A4) and the school's voucher settings.
   downloadFeeVouchers: (params) => api.get('/api/finance/fee-payments/vouchers/', { params, responseType: 'blob' }),
   previewFeeVouchers: (params) => api.get('/api/finance/fee-payments/vouchers/', { params: { ...params, format: 'json' } }),
+  // One batch of missing Kuickpay numbers for these vouchers; call until `remaining` is 0.
+  issueVoucherNumbers: (params) => api.post('/api/finance/fee-payments/voucher_numbers/', null, { params }),
   getVoucherSettings: () => api.get('/api/finance/voucher-settings/'),
   updateVoucherSettings: (data) => api.put('/api/finance/voucher-settings/', data),
   getMonthlySummaryAll: (params) => api.get('/api/finance/fee-payments/monthly_summary_all/', { params }),

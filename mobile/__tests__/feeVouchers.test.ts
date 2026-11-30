@@ -29,3 +29,27 @@ describe('voucherParams', () => {
     expect(voucherFileName(3, 2026)).toBe('fee-vouchers-2026-03.pdf');
   });
 });
+
+describe('issueMissingVoucherNumbers', () => {
+  const { issueMissingVoucherNumbers } = require('../services/feeVouchers');
+
+  it('repeats batches until none remain and reports progress', async () => {
+    const replies = [{ enabled: true, remaining: 15 }, { enabled: true, remaining: 0 }];
+    const progress: number[] = [];
+    const left = await issueMissingVoucherNumbers(40, async () => replies.shift(), (done: number) => progress.push(done));
+    expect(left).toBe(0);
+    expect(progress).toEqual([25, 40]);
+  });
+
+  it('stops instead of looping when a batch makes no progress', async () => {
+    const batch = jest.fn(async () => ({ enabled: true, remaining: 3 }));
+    expect(await issueMissingVoucherNumbers(3, batch)).toBe(3);
+    expect(batch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when nothing is missing or Kuickpay is off', async () => {
+    const batch = jest.fn(async () => ({ enabled: false, remaining: 0 }));
+    expect(await issueMissingVoucherNumbers(0, batch)).toBe(0);
+    expect(batch).not.toHaveBeenCalled();
+  });
+});

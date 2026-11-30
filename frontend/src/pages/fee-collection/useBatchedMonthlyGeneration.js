@@ -14,21 +14,50 @@ function addCounts(into, from, keys = Object.keys(from || {})) {
   return out
 }
 
-async function withOneRetry(fn) {
-  try {
-    return await fn()
-  } catch (err) {
-    // A network blip or a slow request: try the same batch once more before asking the user.
-    if (err?.response?.status && err.response.status < 500) throw err
-    return fn()
+// Waits before each retry. On a phone the connection often drops for a few seconds (screen lock,
+// switching apps, weak data), so one immediate retry was not enough: Class 5 (30 Nov 2026) stopped
+// after its fee records were saved but before any Kuickpay number was issued.
+export const RETRY_DELAYS_MS = [2000, 5000, 10000]
+
+// A 4xx is the server saying no (closed period, bad input): retrying cannot help.
+export const isTransient = (err) => !err?.response?.status || err.response.status >= 500
+
+function whenVisible() {
+  if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return Promise.resolve()
+  return new Promise((resolve) => {
+    const onChange = () => {
+      if (document.visibilityState !== 'hidden') {
+        document.removeEventListener('visibilitychange', onChange)
+        resolve()
+      }
+    }
+    document.addEventListener('visibilitychange', onChange)
+  })
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export async function withRetries(fn, delays = RETRY_DELAYS_MS) {
+  let lastErr
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    if (attempt > 0) await sleep(delays[attempt - 1])
+    // A hidden tab's requests are throttled or dropped: wait until the user is back on the page.
+    await whenVisible()
+    try {
+      return await fn()
+    } catch (err) {
+      if (!isTransient(err)) throw err
+      lastErr = err
+    }
   }
+  throw lastErr
 }
 
 /**
  * Same surface as useBackgroundTask (trigger, isSubmitting, isSuccess, isError, error, data, reset)
  * plus `progress` and `retry`, so FeeGenerationSurface can use either.
  */
-export function useBatchedMonthlyGeneration({ onDone } = {}) {
+export function useBatchedMonthlyGeneration({ onDone, retryDelays = RETRY_DELAYS_MS } = {}) {
   const queryClient = useQueryClient()
   const [state, setState] = useState(IDLE)
   const stateRef = useRef(IDLE)
@@ -52,7 +81,7 @@ export function useBatchedMonthlyGeneration({ onDone } = {}) {
         while (next != null && aliveRef.current) {
           resumeRef.current = { step: 'fees', offset: next }
           const changedBefore = Boolean(stateRef.current.result.created || stateRef.current.result.updated)
-          const res = await withOneRetry(() => financeApi.generateMonthly({ ...payload, batch_offset: next, changed_before: changedBefore }))
+          const res = await withRetries(() => financeApi.generateMonthly({ ...payload, batch_offset: next, changed_before: changedBefore }), retryDelays)
           const body = res.data
           update((s) => ({ fees: { done: body.done, total: body.total }, result: addCounts(s.result, body.result, RESULT_KEYS) }))
           next = body.next_offset
@@ -73,7 +102,7 @@ export function useBatchedMonthlyGeneration({ onDone } = {}) {
         let next = offset
         while (next != null && aliveRef.current) {
           resumeRef.current = { step: 'bills', offset: next }
-          const res = await withOneRetry(() => financeApi.issueKuickpayBills({ ...scope, batch_offset: next }))
+          const res = await withRetries(() => financeApi.issueKuickpayBills({ ...scope, batch_offset: next }), retryDelays)
           const body = res.data
           update((s) => ({
             bills: { done: body.done, total: body.total, enabled: body.enabled },
@@ -91,13 +120,21 @@ export function useBatchedMonthlyGeneration({ onDone } = {}) {
     } catch (err) {
       update({ phase: 'error', error: err, failedStep: resumeRef.current?.step || 'fees' })
     }
-  }, [onDone, queryClient, update])
+  }, [onDone, queryClient, retryDelays, update])
 
   const trigger = useCallback((payload) => {
     payloadRef.current = payload
     stateRef.current = IDLE
     setState(IDLE)
     run('fees', 0)
+  }, [run])
+
+  // Records already exist but some have no Kuickpay number: run step 2 only, records untouched.
+  const issueOnly = useCallback((payload) => {
+    payloadRef.current = payload
+    stateRef.current = { ...IDLE, issueOnly: true }
+    setState(stateRef.current)
+    run('bills', 0)
   }, [run])
 
   const retry = useCallback(() => {
@@ -114,6 +151,15 @@ export function useBatchedMonthlyGeneration({ onDone } = {}) {
 
   const running = state.phase === 'fees' || state.phase === 'bills'
 
+  // Stopped by a dropped connection while the page was in the background: carry on by itself as
+  // soon as the user comes back, instead of waiting for them to find Retry.
+  useEffect(() => {
+    if (state.phase !== 'error' || !isTransient(state.error)) return undefined
+    const onVisible = () => { if (document.visibilityState === 'visible') retry() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [retry, state.error, state.phase])
+
   // Leaving mid-run would stop it (nothing on the server continues it), so ask first.
   useEffect(() => {
     if (!running) return undefined
@@ -124,6 +170,7 @@ export function useBatchedMonthlyGeneration({ onDone } = {}) {
 
   return {
     trigger,
+    issueOnly,
     retry,
     reset,
     progress: state,

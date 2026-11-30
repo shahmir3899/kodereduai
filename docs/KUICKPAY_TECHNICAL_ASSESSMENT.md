@@ -341,6 +341,8 @@ Billers and school mappings can be switched on/off from Platform Administration 
 Production runs **no background worker** (no Celery, nothing consuming the DB job queue), so the periodic `kuickpay_sweep_task` does not run there and cannot be relied on. Every path that creates a monthly fee row issues the bill itself:
 - **Bulk generation (web):** the page runs `generate_monthly` in batches (`batch_offset`), then `issue_kuickpay_bills` in batches, showing a progress bar for each (`useBatchedMonthlyGeneration`, `GenerationProgress`). The task's own `activate_kuickpay`/`notify` are off in batch mode; the view notifies once on the last batch.
 - **Single fee record, admissions conversion, transfer:** `bills.issue_after_fee_change` runs after commit and never fails the fee row. Pressing Generate Single Fee Record again for a student without a bill creates it.
+- **Issue missing numbers (Generate Fee Records):** when existing records have no number (`preview_generation.missing_kuickpay_numbers`), the page offers a step-2-only run that leaves the records untouched.
+- **Vouchers (safety net):** web Print Vouchers and the mobile app's voucher sheet call `voucher_numbers` until nothing is missing before making the PDF; the PDF request itself issues up to 25 missing numbers inline and otherwise prints "Kuickpay number not available yet, ask the school office" (never a blank). Paused (SUSPENDED) bills are reported, not reissued: a new number cannot fix them.
 - **Manual repair:** `python manage.py kuickpay_activate_bills` (the sweep, run by hand).
 
 ### 5.4 Worked example (AD-1/AD-3, Rs. 5,000 monthly, one category)

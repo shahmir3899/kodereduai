@@ -421,6 +421,9 @@ export const financeApi = {
   // The same vouchers as data, for the in-app preview, and the school's voucher settings (due day).
   previewFeeVouchers: (params: Record<string, unknown>) =>
     api.get('/api/finance/fee-payments/vouchers/', { params: { ...params, format: 'json' } }),
+  // One batch of missing Kuickpay numbers for these vouchers; repeat until `remaining` is 0.
+  issueVoucherNumbers: (params: Record<string, unknown>) =>
+    api.post('/api/finance/fee-payments/voucher_numbers/', null, { params, timeout: 60000 }),
   getVoucherSettings: () => api.get('/api/finance/voucher-settings/'),
   createFeeEnrollment: (data: object) => api.post('/api/finance/fee-enrollments/', data),
   // Permanent delete of one fee record. The phone offers it only for a record with nothing paid.

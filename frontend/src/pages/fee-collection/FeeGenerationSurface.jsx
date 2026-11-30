@@ -277,6 +277,16 @@ export default function FeeGenerationSurface({
 		else monthlyMutation?.mutate(payload)
 	}
 
+	const issueMissingNumbers = () => {
+		monthlyMutation.issueOnly({
+			month: selectedMonth,
+			year: selectedYear,
+			...(resolvedClassFilter && { class_id: parseInt(resolvedClassFilter) }),
+			...(resolvedSessionClassFilter && { session_class_id: parseInt(resolvedSessionClassFilter) }),
+			...(academicYearId && { academic_year: academicYearId }),
+		})
+	}
+
 	const submitAnnual = () => {
 		if (selectedAnnualCategories.length === 0) {
 			showWarning('Select at least one annual category before generating records.')
@@ -515,6 +525,28 @@ export default function FeeGenerationSurface({
 							))}
 						</tbody>
 					</table>
+				</div>
+			)}
+
+			{isMonthly && !monthlyRunning && preview?.missing_kuickpay_numbers > 0 && monthlyMutation?.issueOnly && (
+				<div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+						<div>
+							<p className="text-sm font-semibold text-amber-900">
+								{preview.missing_kuickpay_numbers} student{preview.missing_kuickpay_numbers === 1 ? ' has a record' : 's have records'} but no Kuickpay number.
+							</p>
+							<p className="mt-0.5 text-xs text-amber-800">
+								Issue them now without touching the fee records. Generate Monthly Fees also fills them in after creating records.
+							</p>
+						</div>
+						<button
+							type="button"
+							onClick={issueMissingNumbers}
+							className="shrink-0 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+						>
+							Issue missing numbers
+						</button>
+					</div>
 				</div>
 			)}
 

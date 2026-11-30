@@ -93,7 +93,9 @@ export default function GenerationProgress({ progress, onRetry, onClose }) {
 
   return (
     <div className="mt-4 space-y-3" aria-live="polite">
-      <Step number={1} title="Creating fee records" status={feeStatus} done={fees.done} total={fees.total} unit="students" />
+      {!progress.issueOnly && (
+        <Step number={1} title="Creating fee records" status={feeStatus} done={fees.done} total={fees.total} unit="students" />
+      )}
       {!billsOff && (
         <Step number={2} title="Issuing Kuickpay numbers" status={billStatus} done={bills.done} total={bills.total} unit="students"
           note={billStatus === 'active' ? 'Each student gets this month\'s number for the voucher.' : null} />

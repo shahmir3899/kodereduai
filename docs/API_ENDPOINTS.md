@@ -156,7 +156,9 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | POST | /api/finance/fee-payments/bulk_update/ | Body: {ids, amount_paid, account, payment_method, payment_date}. Supports `mode=pay_full` to set each student's paid amount = their total payable (amount_due + previous_balance) |
 | POST | /api/finance/fee-payments/bulk_delete/ | |
 | GET | /api/finance/fee-payments/resolve_amount/ | student_id, fee_type. Returns resolved fee amount from fee structure (student override > class default) |
-| GET | /api/finance/fee-payments/preview_generation/ | fee_type, class_id, year, month. Dry-run preview of fee generation (counts, amounts, per-student details) |
+| GET | /api/finance/fee-payments/preview_generation/ | fee_type, class_id, year, month. Dry-run preview of fee generation (counts, amounts, per-student details). MONTHLY also returns `missing_kuickpay_numbers`: existing records in scope with no Kuickpay number (0 when Kuickpay is off) |
+| GET | /api/finance/fee-payments/vouchers/ | month, year, class/section filters, student_ids, only_unpaid, due_date. A4 PDF (teachers: own sections). Up to 25 missing Kuickpay numbers are issued inline first; more print "Kuickpay number not available yet" and are counted in `X-Kuickpay-Missing`. `format=json`: preview, plus `kuickpay: {enabled, missing_numbers, not_payable: [{student_id, reason}]}` (read-only) |
+| POST | /api/finance/fee-payments/voucher_numbers/ | Same query params and scope as `vouchers` (teachers allowed). Issues one batch (25) of the missing Kuickpay numbers: `{enabled, issued, remaining, counts}`; call until `remaining` is 0 |
 | POST | /api/finance/fee-payments/generate_annual_fees/ | Body: {class_id?, annual_category_ids[], year, academic_year?, conflict_strategy?}. `conflict_strategy` supports `skip`, `update`, `delete_recreate` |
 | GET/POST | /api/finance/expenses/ | category, date range |
 | GET | /api/finance/expenses/category_summary/ | |

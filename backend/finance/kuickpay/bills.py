@@ -150,6 +150,29 @@ def issue_after_fee_change(school_id, student_id, year, month):
     transaction.on_commit(_run)
 
 
+def students_missing_bill(school_id, year, month, student_ids):
+    """Of these students, those with a monthly row for (year, month) but no open bill for that cycle
+    (or a later one, which already covers it). Sorted, so batches over it are stable."""
+    with_rows = set(FeePayment.objects.filter(
+        school_id=school_id, fee_type='MONTHLY', year=year, month=month, student_id__in=list(student_ids),
+    ).values_list('student_id', flat=True))
+    covered = {
+        sid for sid, y, m in KuickpayBill.objects.filter(
+            school_id=school_id, status__in=OPEN, student_ref__in=with_rows,
+        ).values_list('student_ref', 'year', 'month')
+        if (y, m) >= (year, month)
+    }
+    return sorted(with_rows - covered)
+
+
+def paused_bills(school_id, student_ids):
+    """{student_id: suspend_reason} for open bills that exist but cannot be paid right now.
+    A new number cannot fix these (cash part-payment, inactive student, stale ledger...)."""
+    return dict(KuickpayBill.objects.filter(
+        school_id=school_id, status=KuickpayBill.Status.SUSPENDED, student_ref__in=list(student_ids),
+    ).values_list('student_ref', 'suspend_reason'))
+
+
 def issue_bills_batch(school_id, year, month, student_ids):
     """Activate the (year, month) bill for each given student. Returns {action: count}.
 

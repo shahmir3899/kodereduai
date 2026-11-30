@@ -43,7 +43,29 @@ export function defaultDueDate(year: number, month: number, dueDay: number | nul
   return { date: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`, late: true, usual };
 }
 
+/**
+ * Give students in this print who have no Kuickpay number one, before the PDF is made (a generation
+ * run on the web may have stopped before its numbers step). `issueBatch` is one call to
+ * voucher_numbers; it is repeated until nothing remains, stopping if a call makes no progress.
+ * Returns how many are still missing (normally 0).
+ */
+export async function issueMissingVoucherNumbers(
+  missing: number,
+  issueBatch: () => Promise<{ enabled: boolean; remaining: number }>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<number> {
+  let remaining = missing;
+  while (remaining > 0) {
+    const res = await issueBatch();
+    if (!res.enabled || res.remaining >= remaining) return res.remaining;
+    remaining = res.remaining;
+    onProgress?.(missing - remaining, missing);
+  }
+  return remaining;
+}
+
 export interface VoucherPreview {
+  kuickpay?: { enabled: boolean; missing_numbers: number; not_payable: Array<{ student_id: number; reason: string }> };
   count: number;
   school_name: string;
   note: string;
