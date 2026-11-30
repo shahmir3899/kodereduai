@@ -201,6 +201,8 @@ The report card screen has a PDF layout picker (Enhanced or Traditional, remembe
 
 **Student, Batch 14 (2026-11-02):** Fees has Due / Paid / Outstanding tiles and a year filter (shared with the parent child view); the profile shows guardian email; the AI Study Helper has starter questions (`ChatInterface` got an optional `suggestions` prop); the student timetable shows Break / Lunch / Assembly rows with a legend. No new packages or native modules: no APK rebuild needed for this batch.
 
+**Student Kuickpay card (2026-11-29):** the student Fees screen shows the same Kuickpay bill card as the parent child view (`KuickpayBillSummaryCard` in `components/parent/KuickpayBillCard.tsx`, `useStudentKuickpayBill`, `GET /api/students/portal/kuickpay-bill/`). Nothing shows for a school without Kuickpay. No new packages or native modules; needs the server deploy first.
+
 **Parent, Batch 15 (2026-11-02):** the parent Home has an attention strip (`components/parent/AttentionStrip.tsx`, `attentionItems` in `services/parentPortal.ts`, `useChildOverviews`). No new packages or native modules: no APK rebuild needed for this batch.
 
 **Finance manager, Batch 16 (2026-11-02):** the Fees screen opens with the fee collection card (`FeeOverviewCard`); Home has an Income vs expense panel and an Account balances list (`components/finance/IncomeExpenseCard.tsx`, now also used by Reports); the finance manager balances now load (`accountsOf` in `services/finance manager.ts`; they read as empty before). No new packages or native modules: no APK rebuild needed for this batch.

@@ -87,6 +87,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/students/portal/dashboard/ | Student dashboard |
 | GET | /api/students/portal/attendance/ | View attendance |
 | GET | /api/students/portal/fees/ | View fees |
+| GET | /api/students/portal/kuickpay-bill/ | Own Kuickpay bill to pay (same shape as the parent child bill; `enabled:false` when the school has no Kuickpay) |
 | GET | /api/students/portal/timetable/ | View timetable |
 | GET | /api/students/portal/results/ | View results |
 | GET | /api/students/portal/assignments/ | View assignments |
@@ -144,7 +145,8 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | POST | /api/finance/fee-structures/bulk_set/ | Body: {items: [{class_id, amount, fee_type?}]}. fee_type per item (default MONTHLY) |
 | GET/POST | /api/finance/fee-payments/ | student, class_obj, month, year, status, academic_year, fee_type |
 | PATCH | /api/finance/fee-payments/{id}/ | Direct inline record updates. Supports `amount_due`, `previous_balance`, `amount_paid`, `payment_date`, `payment_method`, `receipt_number`, `notes`, `account` |
-| POST | /api/finance/fee-payments/generate_monthly/ | Scoped to MONTHLY fee_type only. Body supports `conflict_strategy=skip|update|delete_recreate` |
+| POST | /api/finance/fee-payments/generate_monthly/ | Scoped to MONTHLY fee_type only. Body supports `conflict_strategy=skip|update|delete_recreate`. With `batch_offset` (+ optional `batch_size`, default 25, max 50, and `changed_before`): one page-driven batch of the scope's students (ordered by id), returns `{total, done, next_offset, result}`; call again until `next_offset` is null. Without it: runs inline (never queued: production has no queue worker) |
+| POST | /api/finance/fee-payments/issue_kuickpay_bills/ | Admin roles. Body `year, month, batch_offset` (+ `batch_size`, `class_id`, `session_class_id`, `academic_year`). Issues that month's Kuickpay bills for scope students who have a monthly row, one batch per call: `{enabled, total, done, next_offset, counts}`. Safe to repeat; `enabled:false` when the school has no live Kuickpay |
 | POST | /api/finance/fee-payments/generate_single/ | Body: {student, fee_type, month/year, annual_category or monthly_category, conflict_strategy?}. Uses fee structure amount resolution and monthly carry-forward balance logic |
 | POST | /api/finance/fee-payments/generate_onetime_fees/ | Body: {student_ids, fee_types, year, month}. Generates non-MONTHLY fee records |
 | GET | /api/finance/fee-payments/monthly_summary/ | month, year, fee_type |
@@ -283,6 +285,9 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | Method | URL | Params | Description |
 |--------|-----|--------|-------------|
 | GET/POST | /api/examinations/exam-types/ | | |
+| GET | /api/examinations/paper-parts/ | | Question Parts: every part kind with its fields, the picker groups and the built-in designs: the 20 old types' plus 11 made only of parts (`"new": true`, Phase 5) (`paper_blocks/parts.py`, `designs.py`) |
+| GET/POST | /api/examinations/question-designs/ | | Designs saved for the whole school (parts, content removed). POST: any teacher; body {name, parts, based_on} |
+| PATCH/DELETE | /api/examinations/question-designs/{id}/ | | Rename / delete: the teacher who saved it, or an admin / principal |
 | GET/POST | /api/examinations/exams/ | academic_year, exam_type | POST auto-creates ExamSubjects from class's assigned subjects |
 | POST | /api/examinations/exams/{id}/publish/ | | |
 | POST | /api/examinations/exams/{id}/generate-comments/ | | Generate AI report card comments. Body: {force: bool}. force=true regenerates all |
@@ -378,6 +383,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/parents/children/{student_id}/overview/ | Child overview |
 | GET | /api/parents/children/{student_id}/attendance/ | Child attendance |
 | GET | /api/parents/children/{student_id}/fees/ | Child fees |
+| GET | /api/parents/children/{student_id}/kuickpay-bill/ | Child's Kuickpay bill to pay |
 | POST | /api/parents/children/{student_id}/pay-fee/ | Pay fee |
 | GET | /api/parents/children/{student_id}/timetable/ | Child timetable |
 | GET | /api/parents/children/{student_id}/exam-results/ | Child results |

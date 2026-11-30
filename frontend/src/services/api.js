@@ -391,7 +391,9 @@ export const financeApi = {
   getFeePayments: (params) => api.get('/api/finance/fee-payments/', { params }),
   recordPayment: (id, data) => api.patch(`/api/finance/fee-payments/${id}/`, data),
   generateSingleFee: (data) => api.post('/api/finance/fee-payments/generate_single/', data),
+  // With batch_offset: one page-driven batch, returns {total, done, next_offset, result}.
   generateMonthly: (data) => api.post('/api/finance/fee-payments/generate_monthly/', data),
+  issueKuickpayBills: (data) => api.post('/api/finance/fee-payments/issue_kuickpay_bills/', data),
   generateAnnualFees: (data) => api.post('/api/finance/fee-payments/generate_annual_fees/', data),
   getMonthlySummary: (params) => api.get('/api/finance/fee-payments/monthly_summary/', { params }),
   // Fee vouchers PDF (School copy | Student copy, 3 students per A4) and the school's voucher settings.
@@ -1047,6 +1049,7 @@ export const studentPortalApi = {
 
   // Fees
   getFees: (params) => api.get('/api/students/portal/fees/', { params }),
+  getKuickpayBill: () => api.get('/api/students/portal/kuickpay-bill/'),
 
   // Timetable
   getTimetable: () => api.get('/api/students/portal/timetable/'),
@@ -1552,6 +1555,12 @@ export const questionPaperApi = {
 
   // Block-based Paper Builder (backend examinations/paper_blocks, docs/PAPER_BUILDER_V2_PLAN.md)
   getBlockTypes: () => api.get('/api/examinations/paper-blocks/'),
+  // Question Parts (docs/QUESTION_PARTS_PHASE2.md): the part kinds and built-in designs, and the school's saved designs.
+  getPartKinds: () => api.get('/api/examinations/paper-parts/'),
+  listDesigns: () => api.get('/api/examinations/question-designs/'),
+  saveDesign: (data) => api.post('/api/examinations/question-designs/', data),
+  renameDesign: (id, name) => api.patch(`/api/examinations/question-designs/${id}/`, { name }),
+  deleteDesign: (id) => api.delete(`/api/examinations/question-designs/${id}/`),
   getPaperDocument: (id) => api.get(`/api/examinations/exam-papers/${id}/document/`),
   saveDocument: (id, document) => api.post(`/api/examinations/exam-papers/${id}/autosave/`, { document }),
   // embed=1: library pictures inside the page. The preview frame is sandboxed (no origin), and Chrome

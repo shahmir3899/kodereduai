@@ -416,3 +416,11 @@ The old paper export, old scan and old item editors were removed, and their test
   the question bank forms could not read, and every unchanged pick from the bank made a copy. The editor now writes the bank
   shape, "edited?" compares pairs, and both forms read either shape (plan: "Matching format fix").
 
+
+## Found while building Question Parts Phase 1 (2026-11-28)
+- **4 failing, not fixed:** `test_worksheet_document.py` `test_teacher_without_the_class_cannot_save`,
+  `test_questions_need_a_subject`, `test_preview_of_unsaved_blocks`, `test_old_items_open_converted_and_are_not_rewritten`.
+  Each asserts a new worksheet's `document == {}`, but since commit 083e6c46 (2026-11-23) `views.py` starts a new worksheet
+  with `{'header': {'header_style': 'compact'}}`. The tests are stale, not the code; fix = expect the compact header.
+- **Fixed 2026-11-29 (Question Parts Phase 4):** the 4 stale `test_worksheet_document.py` tests now expect a new
+  worksheet's compact-header document (`NEW_SHEET`).

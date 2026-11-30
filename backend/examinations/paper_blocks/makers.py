@@ -220,6 +220,86 @@ def grid(spec: Dict[str, Any]) -> Scene:
     return scene
 
 
+PLACE_NAMES = ['O', 'T', 'H', 'Th', 'TTh']
+# Scene units in one printed centimetre (the page's 174 mm are 660 units): rulers print at true size.
+CM = 660 / 17.4
+
+
+def abacus(spec: Dict[str, Any]) -> Scene:
+    """Rods on a stand with beads for each digit (Phase 5): "what number does the abacus show", or empty rods
+    (``empty``) for the child to draw the beads."""
+    number = _int(spec.get('number'), 0, 0, 99999)
+    digits = [int(d) for d in str(number)]
+    rods = max(len(digits), _int(spec.get('rods'), 3, 2, 5))
+    digits = [0] * (rods - len(digits)) + digits
+    gap, bead_h = 56, 13
+    width = rods * gap + 20
+    scene = Scene(width, 196 if spec.get('labels', True) is not False else 172)
+    base_y = 160
+    scene.rect(4, base_y, width - 8, 12, stroke=2, radius=3, fill=SHADE)
+    for index, digit in enumerate(digits):
+        x = 10 + gap / 2 + index * gap
+        scene.line(x, 12, x, base_y, stroke=3)
+        if not spec.get('empty'):
+            for bead in range(digit):
+                scene.ellipse(x, base_y - 8 - bead * bead_h, 18, 6.2, stroke=1.6, fill='#ffffff')
+        if spec.get('labels', True) is not False:
+            scene.text(x, 186, PLACE_NAMES[rods - 1 - index], size=19)
+    return scene
+
+
+def ruler(spec: Dict[str, Any]) -> Scene:
+    """A ruler marked in centimetres (and millimetres), or a plain line of a given length. Both print at true size
+    (``parts_html`` / ``parts_docx`` never scale them), so a child can measure them with a real ruler."""
+    cm = _int(spec.get('cm'), 10, 1, 15)
+    unit = CM
+    if spec.get('style') == 'line':
+        scene = Scene(cm * unit + 20, 46)
+        scene.line(10, 16, 10 + cm * unit, 16, stroke=2.5)
+        scene.line(10, 8, 10, 24, stroke=2)
+        scene.line(10 + cm * unit, 8, 10 + cm * unit, 24, stroke=2)
+        scene.text(10 + cm * unit / 2, 36, f'{cm} cm', size=14, bold=False)
+        return scene
+    scene = Scene(cm * unit + 40, 64)
+    scene.rect(4, 4, cm * unit + 32, 56, stroke=1.6, radius=4)
+    left = 20
+    for mm in range(cm * 10 + 1):
+        x = left + mm * unit / 10
+        tall = 20 if mm % 10 == 0 else 13 if mm % 5 == 0 else 8
+        scene.line(x, 4, x, 4 + tall, stroke=1.6 if mm % 10 == 0 else 0.9)
+        if mm % 10 == 0 and spec.get('numbers', True) is not False:
+            scene.text(x, 36, str(mm // 10), size=13)
+    scene.text(cm * unit + 26, 50, 'cm', size=10, bold=False)
+    return scene
+
+
+def thermometer(spec: Dict[str, Any]) -> Scene:
+    """A thermometer with a °C scale. The liquid shows ``temperature``; with ``blank`` the tube is empty for the
+    child to colour in the reading."""
+    low, high = _num(spec.get('low'), 0), _num(spec.get('high'), 50)
+    if high <= low:
+        high = low + 50
+    step = abs(_num(spec.get('step'), 10)) or 10
+    ticks = min(20, max(1, round((high - low) / step)))
+    temperature = min(high, max(low, _num(spec.get('temperature'), low)))
+    top, bottom, x = 14, 170, 34
+    scene = Scene(120, 220)
+    scene.rect(x - 9, top - 8, 18, bottom - top + 14, stroke=2, radius=9, fill='#ffffff')
+    scene.circle(x, bottom + 24, 19, stroke=2, fill='#ffffff' if spec.get('blank') else '#dc2626')
+    if not spec.get('blank'):
+        level = bottom - (bottom - top) * (temperature - low) / (high - low)
+        scene.rect(x - 4.5, level, 9, bottom - level + 12, stroke=0.01, fill='#dc2626', color='#dc2626')
+    for index in range(ticks + 1):
+        y = bottom - (bottom - top) * index / ticks
+        scene.line(x + 9, y, x + 22, y, stroke=1.6)
+        scene.text(x + 26, y, _label(low + index * step), size=17, bold=False, anchor='start')
+        if index < ticks:
+            mid = y - (bottom - top) / ticks / 2
+            scene.line(x + 9, mid, x + 15, mid, stroke=1)
+    scene.text(x + 26, bottom + 26, '°C', size=17, anchor='start')
+    return scene
+
+
 # ``fields`` describes what the editor asks for: name -> {type, and limits or choices}.
 MAKERS: Dict[str, Dict[str, Any]] = {
     'shape': {'label': 'Shape', 'draw': shape, 'fields': {
@@ -259,6 +339,25 @@ MAKERS: Dict[str, Dict[str, Any]] = {
     'grid': {'label': 'Squared paper', 'draw': grid, 'fields': {
         'rows': {'type': 'int', 'min': 1, 'max': 30},
         'cols': {'type': 'int', 'min': 1, 'max': 30},
+    }},
+    # Question Parts Phase 5, batch 5c
+    'abacus': {'label': 'Abacus', 'draw': abacus, 'fields': {
+        'number': {'type': 'int', 'min': 0, 'max': 99999},
+        'rods': {'type': 'int', 'min': 2, 'max': 5, 'optional': True},
+        'labels': {'type': 'bool', 'optional': True},
+        'empty': {'type': 'bool', 'optional': True},
+    }},
+    'ruler': {'label': 'Ruler or line', 'draw': ruler, 'fields': {
+        'cm': {'type': 'int', 'min': 1, 'max': 15},
+        'style': {'type': 'choice', 'choices': ['ruler', 'line']},
+        'numbers': {'type': 'bool', 'optional': True},
+    }},
+    'thermometer': {'label': 'Thermometer', 'draw': thermometer, 'fields': {
+        'temperature': {'type': 'number'},
+        'low': {'type': 'number', 'optional': True},
+        'high': {'type': 'number', 'optional': True},
+        'step': {'type': 'number', 'optional': True},
+        'blank': {'type': 'bool', 'optional': True},
     }},
 }
 

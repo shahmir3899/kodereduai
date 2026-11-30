@@ -199,6 +199,11 @@ def _carry_fees(exit_case, new_student, year):
             )
         handed_over.append(line['payment_id'])
     FeePayment.objects.filter(pk__in=handed_over).update(handed_over_to_exit=exit_case)
+    monthly = [(line['year'], line['month']) for line in plan['lines'] if line['fee_type'] == 'MONTHLY']
+    if monthly:
+        # The carried balance becomes payable through Kuickpay at the new school (latest cycle only).
+        from finance.kuickpay.bills import issue_after_fee_change
+        issue_after_fee_change(destination.id, new_student.id, *max(monthly))
     return plan
 
 

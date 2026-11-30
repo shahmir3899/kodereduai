@@ -8,7 +8,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     ClassViewSet, StudentViewSet,
     StudentRegistrationView, StudentDashboardView, StudentProfileView,
-    StudentAttendanceView, StudentFeesView, StudentTimetableView,
+    StudentAttendanceView, StudentFeesView, StudentKuickpayBillView, StudentTimetableView,
     StudentLibraryView, StudentTransportView,
     StudentExamScheduleView,
     StudentResultsView, StudentAssignmentsView, AdminStudentInviteView,
@@ -26,6 +26,7 @@ urlpatterns = [
     path('students/portal/profile/', StudentProfileView.as_view(), name='student-profile'),
     path('students/portal/attendance/', StudentAttendanceView.as_view(), name='student-attendance'),
     path('students/portal/fees/', StudentFeesView.as_view(), name='student-fees'),
+    path('students/portal/kuickpay-bill/', StudentKuickpayBillView.as_view(), name='student-kuickpay-bill'),
     path('students/portal/timetable/', StudentTimetableView.as_view(), name='student-timetable'),
     path('students/portal/library/', StudentLibraryView.as_view(), name='student-library'),
     path('students/portal/transport/', StudentTransportView.as_view(), name='student-transport'),

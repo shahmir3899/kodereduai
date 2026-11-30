@@ -62,6 +62,10 @@ from .fee_month_summary import month_payments, summarize, summarize_schools
 
 logger = logging.getLogger(__name__)
 
+# Page-driven batches: small enough that one request stays a few seconds on the Starter plan.
+GENERATION_BATCH_SIZE = 25
+GENERATION_BATCH_MAX = 50
+
 
 def can_edit_finance_entry(request, entry):
     """Allow edits only for admins or the original recorder."""
@@ -631,6 +635,16 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
     @transaction.atomic
     def generate_single(self, request):
         """Generate a single fee record from fee structure using bulk-consistent calculations."""
+        response = self._generate_single(request)
+        record = response.data.get('record') if isinstance(response.data, dict) else None
+        if response.status_code < 400 and record and record.get('fee_type') == 'MONTHLY':
+            # Created, updated or already there: the student needs this cycle's Kuickpay bill either
+            # way (pressing it again repairs a student who has none). Runs after commit, never fails it.
+            from .kuickpay.bills import issue_after_fee_change
+            issue_after_fee_change(record['school'], record['student'], record['year'], record['month'])
+        return response
+
+    def _generate_single(self, request):
         serializer = GenerateSingleFeeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -1017,43 +1031,118 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         }
         title = f"Generating fees for {month}/{year}"
 
-        student_qs = _filter_students_by_scope(
-            Student.objects.filter(school_id=school_id, is_active=True),
-            school_id,
-            class_id=class_id,
-            academic_year_id=academic_year_id,
-            session_class_id=session_class_id,
-            year=year,
-            month=month,
-        )
-        student_count = student_qs.count()
+        if request.data.get('batch_offset') is not None:
+            return self._generate_monthly_batch(request, school_id, task_kwargs)
 
-        if student_count < 100:
-            from core.task_utils import run_task_sync
-            try:
-                bg_task = run_task_sync(
-                    generate_monthly_fees_task, BackgroundTask.TaskType.FEE_GENERATION,
-                    title, school_id, request.user, task_kwargs=task_kwargs,
-                )
-            except Exception as e:
-                return Response({'detail': str(e)}, status=500)
-            return Response({
-                'task_id': bg_task.celery_task_id,
-                'message': bg_task.result_data.get('message', 'Fees generated.') if bg_task.result_data else 'Fees generated.',
-                'result': bg_task.result_data,
-            })
-        else:
-            from core.task_utils import dispatch_background_task
-            bg_task = dispatch_background_task(
-                celery_task_func=generate_monthly_fees_task,
-                task_type=BackgroundTask.TaskType.FEE_GENERATION,
-                title=title, school_id=school_id, user=request.user,
-                task_kwargs=task_kwargs,
+        # Production runs no queue worker (no Celery, nothing consuming the DB job queue), so a
+        # dispatched job would wait forever. The web page uses the batched mode above; this one-shot
+        # path always runs inline. Kept for scripts and any caller that has not moved to batches.
+        from core.task_utils import run_task_sync
+        try:
+            bg_task = run_task_sync(
+                generate_monthly_fees_task, BackgroundTask.TaskType.FEE_GENERATION,
+                title, school_id, request.user, task_kwargs=task_kwargs,
             )
-            return Response({
-                'task_id': bg_task.celery_task_id,
-                'message': 'Fee generation started.',
-            }, status=202)
+        except Exception as e:
+            return Response({'detail': str(e)}, status=500)
+        return Response({
+            'task_id': bg_task.celery_task_id,
+            'message': bg_task.result_data.get('message', 'Fees generated.') if bg_task.result_data else 'Fees generated.',
+            'result': bg_task.result_data,
+        })
+
+    def _scope_student_ids(self, school_id, data, year, month):
+        """Scope students in a stable order, so batches by offset never skip or repeat anyone."""
+        def _int(key):
+            value = data.get(key)
+            return int(value) if value not in (None, '') else None
+        qs = _filter_students_by_scope(
+            Student.objects.filter(school_id=school_id, is_active=True), school_id,
+            class_id=_int('class_id'), academic_year_id=_int('academic_year'),
+            session_class_id=_int('session_class_id'), year=year, month=month,
+        )
+        return list(qs.order_by('id').values_list('id', flat=True))
+
+    @staticmethod
+    def _batch_window(data):
+        try:
+            offset = max(0, int(data.get('batch_offset') or 0))
+            size = int(data.get('batch_size') or GENERATION_BATCH_SIZE)
+        except (TypeError, ValueError):
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({'batch_offset': 'batch_offset and batch_size must be numbers.'})
+        return offset, min(max(size, 1), GENERATION_BATCH_MAX)
+
+    def _generate_monthly_batch(self, request, school_id, task_kwargs):
+        """One batch of the page-driven generation: the page calls again with next_offset until it
+        is null, drawing a progress bar from done/total. Each call is short, so no worker is needed."""
+        import uuid
+        from .tasks import generate_monthly_fees_task
+
+        year, month = task_kwargs['year'], task_kwargs['month']
+        all_ids = self._scope_student_ids(school_id, request.data, year, month)
+        offset, size = self._batch_window(request.data)
+        batch = all_ids[offset:offset + size]
+        done = offset + len(batch)
+        is_last = done >= len(all_ids)
+
+        result = {}
+        if batch:
+            result = generate_monthly_fees_task.apply(
+                kwargs={**task_kwargs, 'only_student_ids': batch, 'activate_kuickpay': False, 'notify': False},
+                task_id=f'batch-{uuid.uuid4()}',
+            ).get()
+            if result.get('error'):
+                return Response({'detail': result['error']}, status=400)
+
+        changed = bool(result.get('created') or result.get('updated')) or bool(request.data.get('changed_before'))
+        if is_last and changed:
+            # Once per run, as the one-shot task does; a failure here never fails the generation.
+            try:
+                from schools.models import School
+                from notifications.triggers import trigger_fee_pending_in_app
+                trigger_fee_pending_in_app(School.objects.get(pk=school_id), month, year)
+            except Exception:
+                logger.exception('Fee-pending notification failed for school %s (%s/%s)', school_id, month, year)
+
+        return Response({
+            'total': len(all_ids), 'done': done, 'next_offset': None if is_last else done,
+            'result': result,
+        })
+
+    @action(detail=False, methods=['post'], url_path='issue_kuickpay_bills')
+    def issue_kuickpay_bills(self, request):
+        """Issue this month's Kuickpay bills in batches (page-driven, like batched generation).
+
+        Body: year, month, batch_offset, optional batch_size/class_id/session_class_id/academic_year.
+        Only scope students who have a monthly row that month are counted. Safe to repeat: a student
+        who already has the bill is counted as unchanged. A school without Kuickpay returns enabled=false.
+        """
+        from .kuickpay.bills import enabled_mapping, issue_bills_batch
+
+        school_id = _resolve_school_id(request)
+        if not school_id:
+            return Response({'detail': 'No school associated with your account.'}, status=400)
+        try:
+            year, month = int(request.data.get('year')), int(request.data.get('month'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'year and month are required.'}, status=400)
+        if enabled_mapping(school_id) is None:
+            return Response({'enabled': False, 'total': 0, 'done': 0, 'next_offset': None, 'counts': {}})
+
+        scope = self._scope_student_ids(school_id, request.data, year, month)
+        with_rows = set(FeePayment.objects.filter(
+            school_id=school_id, fee_type='MONTHLY', year=year, month=month, student_id__in=scope,
+        ).values_list('student_id', flat=True))
+        all_ids = [sid for sid in scope if sid in with_rows]
+        offset, size = self._batch_window(request.data)
+        batch = all_ids[offset:offset + size]
+        done = offset + len(batch)
+        return Response({
+            'enabled': True, 'total': len(all_ids), 'done': done,
+            'next_offset': None if done >= len(all_ids) else done,
+            'counts': issue_bills_batch(school_id, year, month, batch),
+        })
 
     @action(detail=False, methods=['post'], url_path='generate_onetime_fees')
     def generate_onetime_fees(self, request):

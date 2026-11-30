@@ -332,3 +332,42 @@ class TestPaperPictureEndpoints:
         assert min(without.crop(strip).getdata()) > 150
         assert render_docx(document, store)[:2] == b'PK'
         assert store.png_image(f'upload:{theirs["id"]}') is None
+
+
+class TestPhase5Makers:
+    """Question Parts Phase 5, batch 5c: abacus, ruler and thermometer."""
+
+    def test_abacus_has_a_bead_for_each_unit_of_each_digit(self):
+        beads = [p for kind, p in make({'make': 'abacus', 'number': 245}).items if kind == 'ellipse']
+        assert len(beads) == 2 + 4 + 5
+        assert not [k for k, _p in make({'make': 'abacus', 'number': 245, 'empty': True}).items if k == 'ellipse']
+        labels = [p['text'] for kind, p in make({'make': 'abacus', 'number': 7, 'rods': 4}).items if kind == 'text']
+        assert labels == ['Th', 'H', 'T', 'O']
+
+    def test_ruler_marks_every_millimetre_and_a_line_is_the_same_scale(self):
+        ruler = make({'make': 'ruler', 'cm': 7})
+        assert sum(1 for kind, _p in ruler.items if kind == 'line') == 71
+        line = [p for kind, p in make({'make': 'ruler', 'cm': 7, 'style': 'line'}).items if kind == 'line'][0]
+        ticks = [p['x1'] for kind, p in ruler.items if kind == 'line']
+        assert line['x2'] - line['x1'] == pytest.approx(ticks[70] - ticks[0])
+
+    def test_thermometer_liquid_rises_with_the_temperature(self):
+        def level(t):
+            return [p for kind, p in make({'make': 'thermometer', 'temperature': t}).items if kind == 'rect'][1]['y']
+        assert level(40) < level(10)
+        blank = make({'make': 'thermometer', 'temperature': 40, 'blank': True})
+        assert sum(1 for kind, _p in blank.items if kind == 'rect') == 1
+
+    def test_a_ruler_prints_at_true_size_on_the_page_and_in_word(self):
+        import re
+        from examinations.paper_blocks.html_renderer import render_html
+        from examinations.paper_blocks.docx_renderer import render_docx
+        from docx import Document
+        block = {'id': 'r', 'type': 'custom', 'title': 'Measure.', 'marks': 1, 'data': {'parts': [
+            {'id': 'p', 'kind': 'picture', 'picture': {'make': 'ruler', 'cm': 7, 'style': 'line'}, 'size': 's'}]}}
+        page = {'header': {}, 'blocks': [block]}
+        width = float(re.search(r'class="pdraw" style="width:([\d.]+)mm"', render_html(page, PictureStore())).group(1))
+        scene = make({'make': 'ruler', 'cm': 7, 'style': 'line'})
+        assert width == pytest.approx(scene.width * 174 / 660, abs=0.01)
+        shape = Document(io.BytesIO(render_docx(page, PictureStore()))).inline_shapes[0]
+        assert shape.width.mm == pytest.approx(width, abs=0.1)

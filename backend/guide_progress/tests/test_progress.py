@@ -256,3 +256,19 @@ def test_old_duplicate_video_progress_is_merged(world):
     mig.merge_progress(apps, None)
     rows = GuideProgress.objects.filter(user=user, kind='video')
     assert rows.count() == 1 and rows[0].completed_at and rows[0].seconds_played == 40
+
+
+def test_last_seen_counts_app_use_without_a_new_sign_in(world):
+    # A phone session that only refreshes its token never moves last_login.
+    from datetime import timedelta
+    from django.utils import timezone
+    from core.models import UserActiveDay
+    User.objects.filter(pk=world['teacher'].pk).update(last_login=timezone.now() - timedelta(days=20))
+    post_video(client(world['teacher'], world['a']), [[0, 10]])
+    GuideProgress.objects.filter(user=world['teacher']).update(last_activity=timezone.now() - timedelta(days=20))
+    c = client(world['admin'], world['a'])
+    row = lambda: next(r for r in c.get('/api/guide/progress/overview/').data['results'] if r['username'] == 'gp_teacher')
+    assert row()['status'] == 'inactive'
+    UserActiveDay.objects.create(user=world['teacher'], school_id=world['a'].id, date=timezone.localdate() - timedelta(days=1))
+    got = row()
+    assert got['status'] == 'in_progress' and (timezone.now() - got['last_seen']) < timedelta(days=2)

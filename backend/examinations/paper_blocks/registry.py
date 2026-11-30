@@ -6,7 +6,8 @@ saved papers against it, so the two can never disagree about what a block holds.
 """
 from typing import Any, Dict, Iterator, List, Optional, Set
 
-DOCUMENT_VERSION = 1
+# 2 since Question Parts Phase 4: every question is made of parts (old types are turned into parts on arrival).
+DOCUMENT_VERSION = 2
 MAX_GRID = 30
 MAX_ITEMS = 60
 
@@ -227,6 +228,15 @@ def structure_lists(block_type: str) -> List[str]:
 def structure_row(block: Dict[str, Any]) -> Dict[str, Any]:
     """One Structure row from a question: its type, marks, number of parts and its choice settings (Big and
     small or Long and short...). Never its content: a copied structure is a plan, not a copied paper."""
+    if is_parts(block):
+        from .parts import structure_count
+        row = {'type': block.get('type'), 'marks': block.get('marks')}
+        if block.get('design'):
+            row['design'] = block['design']
+        count = structure_count(block)
+        if count is not None:
+            row['parts'] = count
+        return row
     spec = BLOCK_TYPES.get(block.get('type')) or {}
     data = block.get('data') or {}
     row: Dict[str, Any] = {'type': block.get('type'), 'marks': block.get('marks')}
@@ -253,6 +263,12 @@ def structure_templates() -> List[Dict[str, Any]]:
         rows = [structure_row(block) for block in document.get('blocks') or [] if is_question(block)]
         templates.append({'id': name, 'label': label, 'rows': rows})
     return templates
+
+
+def is_parts(block: Any) -> bool:
+    """A question made of parts (paper_blocks/parts.py) rather than one fixed type."""
+    from .parts import PARTS_BLOCK
+    return isinstance(block, dict) and block.get('type') == PARTS_BLOCK
 
 
 def is_question(block: Dict[str, Any]) -> bool:
@@ -288,7 +304,8 @@ def picture_refs(value: Any) -> Iterator[Any]:
     ``{"make": ...}``, including pictures inside a made picture."""
     if isinstance(value, dict):
         for key, inner in value.items():
-            if key == 'picture' and inner:
+            # ``start_picture`` / ``end_picture`` of a row along a path are pictures too (Phase 5).
+            if (key == 'picture' or (isinstance(key, str) and key.endswith('_picture'))) and inner:
                 yield inner
             yield from picture_refs(inner)
     elif isinstance(value, list):
@@ -395,6 +412,15 @@ def _check_field(field: Dict[str, Any], value: Any, path: str, errors: List[str]
 def validate_block(block: Any, to_fill: Optional[List[str]] = None) -> List[str]:
     if not isinstance(block, dict):
         return ['must be an object.']
+    if is_parts(block):
+        from .parts import validate_parts_block
+        if block.get('title') is not None and not isinstance(block.get('title'), str):
+            return ['the title must be text.']
+        errors = validate_parts_block(block, to_fill)
+        marks = block.get('marks')
+        if marks is not None and (isinstance(marks, bool) or not isinstance(marks, (int, float)) or marks < 0):
+            errors.append('marks must be a number, zero or more.')
+        return errors
     spec = BLOCK_TYPES.get(block.get('type'))
     if spec is None:
         return [f"unknown block type '{block.get('type')}'."]
@@ -472,6 +498,10 @@ def item_to_fill(block_type: str, item: Any) -> bool:
 
 def per_item_marks(block: Dict[str, Any]) -> Optional[float]:
     """Marks for one part of a text block: the block's marks shared over the parts that count."""
+    if is_parts(block):
+        from .parts import counted_items
+        counted = counted_items(block)
+        return round(block_marks(block) / counted, 2) if counted else None
     items = (block.get('data') or {}).get('items') or []
     if not items:
         return None

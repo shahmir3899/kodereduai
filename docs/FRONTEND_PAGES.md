@@ -205,7 +205,7 @@ Redirects: /attendance/upload, /attendance/review, /attendance/records, /accurac
 |-------|-----------|-------------|-----------|
 | /student/dashboard | StudentDashboard.jsx | Student home: 4 stat cards (Attendance, Fees, Assignments, Last Exam), two-column layout with timetable (current period highlight), assignments (urgency indicators), recent exam results, quick links (8, incl. Library and Transport), NotificationsFeed | GET portal/dashboard/, GET portal/exam-results/ |
 | /student/attendance | StudentAttendance.jsx | View attendance | GET portal/attendance/ |
-| /student/fees | StudentFees.jsx | View fees | GET portal/fees/ |
+| /student/fees | StudentFees.jsx | View fees, Kuickpay bill card (`KuickpayBillCard`) | GET portal/fees/, portal/kuickpay-bill/ |
 | /student/timetable | StudentTimetable.jsx | View timetable | GET portal/timetable/ |
 | /student/results | StudentResults.jsx | View results | GET portal/results/ |
 | /student/assignments | StudentAssignments.jsx | View assignments | GET portal/assignments/ |

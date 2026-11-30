@@ -1702,6 +1702,19 @@ class StudentFeesView(APIView):
         return Response(history.fee_rows(student))
 
 
+class StudentKuickpayBillView(APIView):
+    """The student's own current Kuickpay bill: the same summary the parent sees for this child."""
+    permission_classes = [IsAuthenticated, IsStudent]
+
+    def get(self, request):
+        student = _get_student_for_request(request)
+        if not student:
+            return Response({'error': 'No student profile linked.'}, status=404)
+
+        from finance.kuickpay.parent_summary import build_parent_summary
+        return Response(build_parent_summary(student))
+
+
 class StudentTimetableView(APIView):
     """Student's class timetable."""
     permission_classes = [IsAuthenticated, IsStudent]

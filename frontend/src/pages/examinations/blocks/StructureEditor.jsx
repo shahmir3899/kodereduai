@@ -25,7 +25,17 @@ function newRow(type, registry, rows) {
  * question is written. Applying it makes every question at once with empty parts, so the teacher only fills them
  * in, instead of "+ Add question" and retyping heading and marks each time (docs/PAPER_BUILDER_STRUCTURE_PLAN.md).
  */
-export default function StructureEditor({ blocks, registry, kind = 'paper', paperId, classId, subjectId, className = '', readOnly, onApply, onSkip }) {
+export default function StructureEditor({ blocks, registry, partKinds = null, kind = 'paper', paperId, classId, subjectId, className = '', readOnly, onApply, onSkip }) {
+  // A question made of parts shows as its design ("Multiple choice (parts)") or as "Own design".
+  const partsLabel = (row) => {
+    const design = (partKinds?.designs || []).find((d) => d.id === row.design)
+    return design ? `${design.label} (parts)` : 'Own design (parts)'
+  }
+  const newPartsBlock = (row) => {
+    const design = (partKinds?.designs || []).find((d) => d.id === row.design)
+    if (!design) return null
+    return { id: newId(), type: 'custom', design: design.id, title: '', marks: 0, data: { parts: JSON.parse(JSON.stringify(design.parts)) } }
+  }
   const [rows, setRows] = useState(() => structureFromBlocks(blocks, registry))
   const [target, setTarget] = useState(() => structureTotal(structureFromBlocks(blocks, registry)) || '')
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -75,7 +85,7 @@ export default function StructureEditor({ blocks, registry, kind = 'paper', pape
   }
 
   const apply = (confirmed = false) => {
-    const result = applyStructure(blocks, rows, registry, kind)
+    const result = applyStructure(blocks, rows, registry, kind, { newPartsBlock })
     const losing = result.removed.filter((block) => blockHasContent(block, registry))
     if (losing.length && !confirmed) {
       setPendingRemoval(losing.length)
@@ -139,13 +149,13 @@ export default function StructureEditor({ blocks, registry, kind = 'paper', pape
                 <tr key={row.key} className="border-t border-gray-100">
                   <td className="px-3 py-2 text-gray-500">{index + 1}</td>
                   <td className="px-3 py-2">
-                    <span className="text-gray-900">{spec?.label || row.type}</span>
+                    <span className="text-gray-900">{row.type === 'custom' ? partsLabel(row) : spec?.label || row.type}</span>
                     {row.blockId && <span className="ml-2 text-xs text-gray-400">in the paper</span>}
                   </td>
                   <td className="px-3 py-2">
-                    {list ? (
+                    {list || (row.type === 'custom' && Number.isInteger(row.parts)) ? (
                       <NumberBox value={row.parts} onCommit={(value) => setRow(row.key, { parts: value })}
-                        limits={{ min: 0, max: list.max ?? 60, integer: true, fallback: 1 }}
+                        limits={{ min: 0, max: list?.max ?? 60, integer: true, fallback: 1 }}
                         readOnly={readOnly} className={`${inputClass} w-16`} ariaLabel={`Question ${index + 1} parts`} />
                     ) : <span className="text-gray-400">—</span>}
                   </td>

@@ -35,9 +35,9 @@ def _paper(*blocks):
 class TestRegistry:
     def test_every_block_type_has_a_way_to_print(self):
         from examinations.paper_blocks.registry import LAYOUT_BLOCKS
-        from examinations.paper_blocks.text_blocks import DOCX_RENDERERS, HTML_RENDERERS
-        assert set(HTML_RENDERERS) == set(DOCX_RENDERERS)
-        assert set(BLOCK_TYPES) == set(layouts.SCENE_BUILDERS) | {'oral'} | set(HTML_RENDERERS) | LAYOUT_BLOCKS
+        # Since Question Parts Phase 4 every type prints as a question made of parts, from its built-in design.
+        from examinations.paper_blocks.designs import designs_for_api
+        assert {d['id'] for d in designs_for_api() if not d.get('new')} == set(BLOCK_TYPES) - LAYOUT_BLOCKS
 
     @pytest.mark.parametrize('name', SAMPLE_NAMES)
     def test_sample_papers_are_valid_and_total_50(self, name):

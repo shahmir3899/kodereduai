@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import PageHeader from '../../components/ui/PageHeader'
 import Spinner from '../../components/ui/Spinner'
 import FeeLedger from '../../components/fees/FeeLedger'
+import KuickpayBillCard from '../../components/KuickpayBillCard'
 import { studentPortalApi } from '../../services/api'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 
@@ -14,6 +15,12 @@ export default function StudentFees() {
     queryKey: ['studentFees', activeAcademicYear?.id],
     queryFn: () => studentPortalApi.getFees(),
     enabled: !!activeAcademicYear,
+  })
+
+  // Not blocking, as on the parent screen: a school without Kuickpay returns enabled:false and the card hides.
+  const { data: kuickpayData } = useQuery({
+    queryKey: ['studentKuickpayBill'],
+    queryFn: () => studentPortalApi.getKuickpayBill(),
   })
 
   if (isLoading || yearLoading) {
@@ -38,6 +45,7 @@ export default function StudentFees() {
   return (
     <div className="space-y-6">
       <PageHeader title="My Fees" subtitle={`Payment history and balance · ${activeAcademicYear?.name || ''}`} />
+      <KuickpayBillCard summary={kuickpayData?.data} />
       <FeeLedger rows={rows} activeYear={activeAcademicYear} viewKey="student-fees" />
     </div>
   )

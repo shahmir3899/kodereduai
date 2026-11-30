@@ -315,3 +315,27 @@ Inline SVG components defined in Layout.jsx (no external icon library).
 - **Library**: React Testing Library + MSW
 - **Commands**: `npm test` (watch), `npm run test:run` (single), `npm run test:phase3:coverage`
 - **Test files**: `src/pages/__tests__/`, `src/pages/{module}/__tests__/`
+
+## Question parts editor (src/pages/examinations/blocks/, Question Parts Phases 2 and 4)
+
+Every Paper Builder and worksheet question is made of parts since Phase 4 (`docs/QUESTION_PARTS_PLAN.md`).
+- **partsDocument.js** — pure helpers shared with the phone (generated copy in `mobile/services/shared/`): paths, add /
+  move / copy parts, numbered-part items, tables, columns, still-to-fill, design stripping, keys and bank ids after an
+  autosave, `fromOldBlock` / `toPartsBlocks` (old question types as parts; pinned by `docs/paper-contract/parts-from-old.json`),
+  the counting helper and picture-names helper logic.
+- **PartsEditor.jsx** — the panel for a question: heading, marks, parts outline, "Add part", the chosen part's settings,
+  "Save this design for the school". **PartsOutline.jsx** (indented list, move / copy / delete / drag),
+  **PartPicker.jsx** (grouped "Add part"), **PartFields.jsx** (numbered parts, options, columns, table, card, writing grid,
+  counting helper, picture names), **SaveDesignDialog.jsx**.
+- **TypePicker.jsx** — every type card makes a parts question from its design; "Build your own" (blank) and "School designs".
+- **BlockForm.jsx** — now only the section heading form; its `FieldInput` is shared by the parts editors.
+- **Phase 5 (batch 5a):** `PartFields.jsx` `EntriesEditor` edits the items of "Items to mark", "Put in order" and
+  "Sort into groups" with each item's answer (a tick, its place, its group); `partsDocument.js` `entriesMove` /
+  `entriesRemove` / `entriesSetAnswer` keep the answer in step. `TypePicker.jsx` lists the built-in designs made only
+  of parts (`designs` with `new: true`) under "More designs". Passage, word bank, tiles and drawing box need no editor
+  of their own (their fields come from `GET paper-parts/`).
+- **Phase 5 (batch 5b):** `PartFields.jsx` `PointerEditor` (Label the picture: click the picture to add a pointer,
+  drag a numbered dot to move it; the box has the paper's picture-box shape, `LABEL_PICTURE_SIZES`) and
+  `WorkedAnswer` (the worked answer of a column sum or long division). Helpers in `partsDocument.js`: `pointerOrder`,
+  `pointerNumbers`, `addPointer`, `setPointer`, `removePointer`, `workedSum`, `workedDivision` (twins of
+  `parts_scenes.pointer_order` / `worked_sum` / `worked_division`). On the phone, a dot is tapped and then the picture.

@@ -15,7 +15,7 @@ from typing import Any, Dict, List
 
 from ..html_sanitize import sanitize_for_docx, sanitize_for_html
 from .registry import block_marks, format_marks, is_question
-from .text_blocks import BLANK, OPTION_KEYS, _right_key, items_of, option_key, part_label, shuffled_right
+from .text_blocks import BLANK
 from .urdu import is_rtl, labels_for
 
 KEY_LABELS = {
@@ -71,37 +71,6 @@ def _labelled(line: KeyLine, label: str) -> KeyLine:
     return line
 
 
-def _mcq(block, labels, words) -> List[KeyLine]:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    lines = []
-    for index, item in enumerate(items_of(block), start=1):
-        label = part_label(index, style, labels)
-        answer = str(item.get('answer') or '').strip().upper()
-        options = [o if isinstance(o, dict) else {'text': o} for o in (item.get('options') or [])]
-        position = OPTION_KEYS.find(answer) if answer else -1
-        if position < 0 or position >= len(options):
-            lines.append(_missing(label, words))
-            continue
-        letter = option_key(position, labels)
-        option = _rich(options[position].get('text'))
-        lines.append(KeyLine(label, f'<b>{escape(letter)}.</b> {option.html}', f'{letter}. {option.text}'.strip()))
-    return lines
-
-
-def _true_false(block, labels, words) -> List[KeyLine]:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    lines = []
-    for index, item in enumerate(items_of(block), start=1):
-        label = part_label(index, style, labels)
-        answer = str(item.get('answer') or '').strip().upper()
-        if answer not in ('TRUE', 'FALSE'):
-            lines.append(_missing(label, words))
-            continue
-        word = words['true' if answer == 'TRUE' else 'false']
-        lines.append(KeyLine(label, f'<b>{escape(word)}</b>', word))
-    return lines
-
-
 def _filled(text: str, answers: List[str], wrap) -> str:
     """Each blank (three or more underscores) takes the next answer; answers left over go at the end."""
     queue = list(answers)
@@ -114,91 +83,22 @@ def _filled(text: str, answers: List[str], wrap) -> str:
     return filled
 
 
-def _fill_blank(block, labels, words) -> List[KeyLine]:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    lines = []
-    for index, item in enumerate(items_of(block), start=1):
-        label = part_label(index, style, labels)
-        answers = [str(a).strip() for a in (item.get('answers') or []) if str(a).strip()]
-        if not answers:
-            lines.append(_missing(label, words))
-            continue
-        html = _filled(sanitize_for_html(str(item.get('text') or '')), answers, lambda a: f'<b class="ans">{escape(a)}</b>')
-        text = _filled(sanitize_for_docx(str(item.get('text') or '')), answers, lambda a: f'[{a}]')
-        lines.append(KeyLine(label, html, text))
-    return lines
-
-
-def _written(block, labels, words) -> List[KeyLine]:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    lines = []
-    for index, item in enumerate(items_of(block), start=1):
-        label = part_label(index, style, labels)
-        if not sanitize_for_docx(str(item.get('answer') or '')).strip():
-            lines.append(_missing(label, words))
-            continue
-        lines.append(_labelled(_rich(item.get('answer')), label))
-    return lines
-
-
-def _matching(block, labels, words) -> List[KeyLine]:
-    """Column B is printed shuffled (text_blocks.shuffled_right); the key gives each left item the letter its
-    match is printed with. A repeated right-hand text takes the next free letter, so no letter is used twice."""
-    items = items_of(block)
-    printed = shuffled_right(block)
-    free = list(range(len(printed)))
-    lines = []
-    for index, item in enumerate(items, start=1):
-        right = str(item.get('right') or '')
-        position = next((p for p in free if printed[p] == right), None)
-        if position is None:
-            lines.append(_missing(str(index), words))
-            continue
-        free.remove(position)
-        letter = _right_key(position + 1, labels)
-        left = str(item.get('left') or '')
-        lines.append(KeyLine(str(index), f'{escape(left)} → <b>{escape(letter)}.</b> {escape(right)}',
-                             f'{left} → {letter}. {right}'))
-    return lines
-
-
-def _count_write(block, labels, words) -> List[KeyLine]:
-    rows = [row for row in ((block.get('data') or {}).get('rows') or []) if isinstance(row, dict)]
-    return [_plain(f'{words["row"].format(n=i)}: {row.get("count")}') for i, row in enumerate(rows, start=1)]
-
-
-def _find_colour(block, labels, words) -> List[KeyLine]:
-    data = block.get('data') or {}
-    target = str(data.get('target') or '').strip()
-    if not target:
-        return [_missing('', words)]
-    # The page draws at most 20 circles (layouts.FIND_COLOUR_MAX); count only what is printed.
-    from .layouts import FIND_COLOUR_MAX
-    count = sum(1 for item in (data.get('items') or [])[:FIND_COLOUR_MAX] if str(item).strip().lower() == target.lower())
-    return [_plain(words['colour'].format(n=count, t=target) if count else words['colour_none'].format(t=target))]
-
-
-KEY_BUILDERS = {
-    'mcq': _mcq, 'true_false': _true_false, 'fill_blank': _fill_blank,
-    'short_answer': _written, 'long_answer': _written, 'essay': _written,
-    'matching': _matching, 'count_write': _count_write, 'find_colour': _find_colour,
-}
-
-
 def key_questions(document: Dict[str, Any]) -> List[Any]:
     """Questions in paper order (numbered like the paper), with section headings kept as plain strings."""
+    from .designs import to_parts_blocks
+    from .parts_key import parts_key_lines
     labels, words = labels_for(document), key_labels(document)
     out: List[Any] = []
     number = 0
-    for block in document.get('blocks') or []:
+    # Every question is made of parts (Question Parts Phase 4); an old-type one is turned into parts here.
+    for block in to_parts_blocks(document.get('blocks') or []):
         if not isinstance(block, dict):
             continue
         if not is_question(block):
             out.append(str(block.get('title') or ''))
             continue
         number += 1
-        builder = KEY_BUILDERS.get(block.get('type'))
-        lines = builder(block, labels, words) if builder else [_plain(words['teacher'])]
+        lines = parts_key_lines(block, labels, words) if block.get('type') == 'custom' else [_plain(words['teacher'])]
         marks = format_marks(block_marks(block)) if block.get('marks') is not None else None
         out.append(KeyQuestion(number, str(block.get('title') or ''), marks, lines))
     return out

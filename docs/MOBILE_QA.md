@@ -137,6 +137,38 @@ Follow the 12-step checklist in `docs/ANDROID_BACKGROUND_LOCATION.md`.
 - [ ] Admin or principal: More > HR & Staff > Teacher Performance lists teachers by rank with score and band; tapping one opens the breakdown; the (i) sheet opens; Share PDF and Share Excel open the share sheet and both files open on the phone.
 - [ ] Read the info sheet and long lists with the font size turned up: nothing is cut off and the sheet scrolls.
 
+## 6p. Questions made of parts (2026-11-29, docs/QUESTION_PARTS_PHASE3.md)
+
+- [ ] Paper Builder > Fill > + Add question: "Build your own" and "School designs" sit above the question types; the cards are readable with the font size turned up.
+- [ ] "Start from a question type" > Multiple choice > Use this type: the question opens with its parts list (Numbered parts → Picture, Text, Options).
+- [ ] Tap "Numbered parts": the sheet scrolls; fill a part's text (the rich editor opens) and its options; the "correct" switch sticks after closing and reopening the sheet.
+- [ ] Tap "Options" in the list: change "Look" to "A row of boxes"; the preview shows the options in boxes.
+- [ ] Blank question > Add part > Table: tap a cell, type a number, Done; the grid shows it; Add row / Add column / Remove last row work; an empty cell takes an answer.
+- [ ] ↑ ↓, copy and delete in the parts list move, copy and remove the right part; nothing else changes.
+- [ ] "Save this design for the school", name it, Save: it appears under School designs, on the phone and on the website; Rename and Delete work only for its saver (or an admin).
+- [ ] Use a school design: the new question has the design's parts and size, nothing filled in.
+- [ ] Structure step: a parts question shows as "Multiple choice (parts)" (or "Own design (parts)"); changing its parts number adds empty parts; Apply keeps the question.
+- [ ] Print, Word and Answer key for a paper with parts questions: they open, and the key lists the correct options and table answers.
+- [ ] The same on a worksheet.
+
+## 6q. New parts, batch 5a (2026-11-30, docs/QUESTION_PARTS_PHASE5.md)
+
+- [ ] + Add question: "More designs" lists 11 designs (Fill in from a word bank, Read and answer, Join the letters...); each one adds a question with its heading filled in.
+- [ ] "Sort into groups": type two headings, add three items, choose each item's group; close and reopen the sheet: the groups stay.
+- [ ] "Circle, tick or colour": add items, turn on "right" for two; set "The child should" to Tick; the preview shows a box under each item.
+- [ ] "Put in order": choose each item's right place; ↑ ↓ moves an item and its place goes with it; remove an item and the places close up.
+- [ ] An item's picture: Choose, pick a library picture; the preview shows it.
+- [ ] "Join the letters" on an Urdu paper: letters in boxes run right to left with + between and the answer line on the left.
+- [ ] Print, Word and Answer key with these questions: the key lists the right items, the order and each group's items.
+
+## 6r. New parts, batch 5b (2026-11-30)
+
+- [ ] "Label the picture": choose a picture, tap it to add pointers; tap a dot, then tap the picture to move it; "Done moving"; type labels; the preview shows lines to numbered boxes in the same places.
+- [ ] "Column sums": type numbers in one sum; the sheet shows "Worked out: …"; the answer key shows it; type another answer and the key shows yours.
+- [ ] "Long division", "Trace" (try an Urdu word: dotted letters right to left, first one solid), "Numbers along a path" (circles wind back and forth between two pictures).
+- [ ] "Name the pictures": pictures in speech bubbles with the tail where chosen; a frame set to "Wavy" prints a wavy edge.
+- [ ] Word export of these: drawings come in as pictures, trace letters dotted.
+
 ## 7. Performance feel
 
 1. Students list with the largest class: scrolling is smooth, more rows load near the end.

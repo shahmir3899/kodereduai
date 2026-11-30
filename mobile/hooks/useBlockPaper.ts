@@ -3,6 +3,7 @@ import { examinationsApi } from '../services/api';
 import type { DocKind } from '../services/blockPaper';
 import type { BlockDocument, Registry } from '../services/shared/blockDocument';
 import type { CatalogEntry, Maker, UploadEntry } from '../services/shared/pictureRefs';
+import type { Part, PartKinds } from '../services/shared/partsDocument';
 import { useScopedQuery } from './useScopedQuery';
 
 // Block paper builder (Paper Builder v2) data: the server's block types and fields, a paper as blocks, the picture
@@ -10,6 +11,38 @@ import { useScopedQuery } from './useScopedQuery';
 
 export function useBlockRegistry() {
   return useScopedQuery<Registry & { makers?: Maker[] }>('paperBlockTypes', [], async () => (await examinationsApi.getPaperBlockTypes()).data, { staleTime: 60 * 60 * 1000 });
+}
+
+/** Part kinds and the built-in designs (GET paper-parts/), for questions made of parts. */
+export function usePartKinds() {
+  return useScopedQuery<PartKinds>('paperPartKinds', [], async () => (await examinationsApi.getPartKinds()).data, { staleTime: 60 * 60 * 1000 });
+}
+
+export interface QuestionDesign {
+  id: number;
+  name: string;
+  parts: Part[];
+  based_on: string;
+  created_by_name: string;
+  can_change: boolean;
+}
+
+/** Designs saved by this school's teachers (user decision 4: shared with the whole school). */
+export function useQuestionDesigns() {
+  return useScopedQuery<QuestionDesign[]>('questionDesigns', [], async () => {
+    const data = (await examinationsApi.listQuestionDesigns()).data;
+    return Array.isArray(data) ? data : [];
+  }, { staleTime: 5 * 60 * 1000 });
+}
+
+/** Save, rename or delete a school design; the list is fetched again afterwards. */
+export function useQuestionDesignActions() {
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ predicate: (q) => q.queryKey.includes('questionDesigns') });
+  const save = useMutation({ mutationFn: (data: { name: string; parts: Part[]; based_on?: string }) => examinationsApi.saveQuestionDesign(data), onSuccess: refresh });
+  const rename = useMutation({ mutationFn: ({ id, name }: { id: number; name: string }) => examinationsApi.renameQuestionDesign(id, name), onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (id: number) => examinationsApi.deleteQuestionDesign(id), onSuccess: refresh });
+  return { save, rename, remove };
 }
 
 export interface PaperDocumentResponse { document: BlockDocument; converted: boolean; header?: Record<string, unknown> }

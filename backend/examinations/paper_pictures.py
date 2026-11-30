@@ -192,6 +192,18 @@ class PaperBlockTypesView(ModuleAccessMixin, APIView):
                          'structure_templates': structure_templates(), 'type_groups': TYPE_GROUPS})
 
 
+class PaperPartKindsView(ModuleAccessMixin, APIView):
+    """Every part kind with its fields, how the editors group them, and the built-in designs (today's question
+    types made of parts). The web and phone parts editors (Question Parts Phase 2 and 3) build their forms from it."""
+    required_module = 'examinations'
+    permission_classes = [IsAuthenticated, HasSchoolAccess]
+
+    def get(self, request):
+        from .paper_blocks.designs import designs_for_api
+        from .paper_blocks.parts import GROUPS, parts_for_api
+        return Response({'version': 2, 'kinds': parts_for_api(), 'groups': GROUPS, 'designs': designs_for_api()})
+
+
 LIBRARY_URL = '/api/examinations/paper-picture-library/'
 # Library SVGs are cleaned when they are added, but a file opened on its own should still not be
 # able to run or load anything.

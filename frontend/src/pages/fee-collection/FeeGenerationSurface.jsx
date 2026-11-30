@@ -15,6 +15,7 @@ import {
 	resolveClassIdToMasterClassId,
 	resolveSessionClassId,
 } from '../../utils/classScope'
+import GenerationProgress from './GenerationProgress'
 
 const FEE_TYPE_TABS = [
 	{ value: 'MONTHLY', label: 'Monthly', caption: 'Recurring monthly records' },
@@ -181,6 +182,10 @@ export default function FeeGenerationSurface({
 	const [selectedMonthlyCategories, setSelectedMonthlyCategories] = useState([])
 
 	const isMonthly = feeType === 'MONTHLY'
+	// Batched generation (useBatchedMonthlyGeneration) shows its own progress panel and summary.
+	const monthlyProgress = monthlyMutation?.progress
+	const monthlyRunning = Boolean(monthlyMutation?.isRunning)
+	const showMonthlyProgress = isMonthly && monthlyProgress && monthlyProgress.phase !== 'idle'
 	const stepLabel = isMonthly ? 'Quick Generate' : (showConfirm ? 'Step 2 of 2' : 'Step 1 of 2')
 	const { sessionClasses } = useSessionClasses(academicYearId, activeSchool?.id)
 	const classOptions = useMemo(() => {
@@ -298,7 +303,7 @@ export default function FeeGenerationSurface({
 	}
 
 	useEffect(() => {
-		if (isMonthly && monthlyMutation?.isError) {
+		if (isMonthly && monthlyMutation?.isError && !monthlyProgress) {
 			showError(getErrorMessage(monthlyMutation.error, 'Failed to generate monthly fees'))
 		}
 	}, [isMonthly, monthlyMutation?.isError, monthlyMutation?.error, showError])
@@ -309,7 +314,7 @@ export default function FeeGenerationSurface({
 		}
 	}, [isMonthly, annualMutation?.isError, annualMutation?.error, showError])
 
-	useEscapeKey(onClose, isModal && show)
+	useEscapeKey(onClose, isModal && show && !monthlyRunning)
 
 	if (!show) return null
 
@@ -535,7 +540,7 @@ export default function FeeGenerationSurface({
 
 			<div className={footerClass}>
 				<div className="flex flex-col gap-3 sm:flex-row">
-					{isModal && (
+					{isModal && !monthlyRunning && (
 						<Button variant="secondary" type="button" onClick={() => { resetState(); onClose?.() }}>
 							Cancel
 						</Button>
@@ -571,7 +576,7 @@ export default function FeeGenerationSurface({
 							disabled={monthlyMutation?.isSubmitting ?? monthlyMutation?.isPending}
 							className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 text-sm disabled:opacity-50"
 						>
-							{(monthlyMutation?.isSubmitting ?? monthlyMutation?.isPending) ? 'Starting...' : 'Generate Monthly Fees'}
+							{monthlyRunning ? 'Generating...' : (monthlyMutation?.isSubmitting ?? monthlyMutation?.isPending) ? 'Starting...' : 'Generate Monthly Fees'}
 						</button>
 					) : (
 						<button
@@ -586,7 +591,14 @@ export default function FeeGenerationSurface({
 				</div>
 			</div>
 
-			{isMonthly && monthlyMutation?.isSuccess && (
+			{showMonthlyProgress && (
+				<GenerationProgress
+					progress={monthlyProgress}
+					onRetry={monthlyMutation.retry}
+					onClose={isModal ? () => { resetState(); onClose?.() } : () => monthlyMutation.reset()}
+				/>
+			)}
+			{isMonthly && !showMonthlyProgress && monthlyMutation?.isSuccess && (
 				<div className="mt-3 rounded bg-green-50 p-3 text-sm text-green-700">
 					{formatGenerationResult(monthlyMutation.data?.data, { fallbackMessage: 'Monthly fee generation started. Track progress in Tasks.' })}
 				</div>
@@ -596,7 +608,7 @@ export default function FeeGenerationSurface({
 					{formatGenerationResult(annualMutation.data?.data, { fallbackMessage: 'Annual fee generation started. Track progress in Tasks.', includeNoFeeStructure: false })}
 				</div>
 			)}
-			{isMonthly && monthlyMutation?.isError && (
+			{isMonthly && !showMonthlyProgress && monthlyMutation?.isError && (
 				<p className="mt-3 text-sm text-red-600">{getErrorMessage(monthlyMutation.error, 'Failed to generate monthly fees')}</p>
 			)}
 			{!isMonthly && annualMutation?.isError && (

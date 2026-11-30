@@ -1533,3 +1533,31 @@ class PaperPicture(models.Model):
 
     def __str__(self):
         return f"{self.label} (school {self.school_id})"
+
+
+class QuestionDesign(models.Model):
+    """A question's design saved for the whole school (Question Parts, docs/QUESTION_PARTS_PHASE2.md): its parts
+    with the content removed, so a teacher can start a new question from it ("Urdu letter joining, 5 rows").
+
+    ``parts`` is stripped by ``paper_blocks.parts.strip_content`` before it is stored. The 20 built-in designs live
+    in code (``paper_blocks/designs.py``), not here.
+    """
+
+    school = models.ForeignKey('schools.School', on_delete=models.CASCADE, related_name='question_designs')
+    name = models.CharField(max_length=120)
+    parts = models.JSONField(default=list)
+    based_on = models.CharField(max_length=40, blank=True, default='',
+                                help_text='Built-in design it started from, if any (e.g. "mcq")')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='question_designs')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(fields=['school', 'name'], name='unique_question_design_name_per_school'),
+        ]
+
+    def __str__(self):
+        return f"{self.name} (school {self.school_id})"

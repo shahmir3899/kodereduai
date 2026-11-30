@@ -12,17 +12,22 @@ import { useToast } from '../../ui/Toast';
 import { confirm } from '../../ui/confirm';
 import PaperPagesSheet from '../PaperPagesSheet';
 import BlockForm from './BlockForm';
+import PartsForm from './PartsForm';
+import SaveDesignSheet from './SaveDesignSheet';
 import PaperPreview from './PaperPreview';
 import StructureEditor from './StructureEditor';
 import TypePickerSheet from './TypePickerSheet';
 import { examinationsApi } from '../../../services/api';
-import { useBlockRegistry, usePaperDocument } from '../../../hooks/useBlockPaper';
+import { useBlockRegistry, usePaperDocument, usePartKinds, useQuestionDesignActions, useQuestionDesigns, type QuestionDesign } from '../../../hooks/useBlockPaper';
 import { useQuestionsPaged } from '../../../hooks/useQuestionBank';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import {
   bankAddedMessage, bankQuestionsToBlocks, blockSummary, documentMarks, duplicateBlock, isLostActivity, isQuestionBlock, mergeSavedIds, moveBlock, newBlockFor,
-  isEarlyClass, problemsByQuestion, questionNumbers, scannedBlocksToBlocks, stillToFill, withItemKeys, type Block, type BlockDocument,
+  isEarlyClass, newId, problemsByQuestion, questionNumbers, scannedBlocksToBlocks, stillToFill, withItemKeys, type Block, type BlockDocument,
 } from '../../../services/shared/blockDocument';
+import {
+  duplicatePartsBlock, fromOldBlock, isPartsBlock, mergePartsSavedIds, newPartsBlock, partsBlockSummary, partsStillToFill, stripContent, toPartsBlocks, withPartsKeys,
+} from '../../../services/shared/partsDocument';
 import {
   answerKeyErrorMessage, formatMarks, stillToFillFromError, generalProblems, headerSwitchOn, insertBlocks, kindNoun, nextSelection, problemsFromError, SAVE_DELAY_MS, SAVE_LABEL,
   type DocKind, type SaveState,
@@ -64,6 +69,12 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
   const registryQuery = useBlockRegistry();
   const registry = registryQuery.data ?? null;
   const documentQuery = usePaperDocument(paperId, kind);
+  // Questions made of parts (docs/QUESTION_PARTS_PHASE3.md): part kinds, built-in designs, the school's designs.
+  const partKinds = usePartKinds().data ?? null;
+  const schoolDesigns = useQuestionDesigns().data ?? [];
+  const designActions = useQuestionDesignActions();
+  const [designSheet, setDesignSheet] = useState<{ mode: 'save' } | { mode: 'rename'; design: QuestionDesign } | null>(null);
+  const [designError, setDesignError] = useState<string | null>(null);
 
   const [doc, setDoc] = useState<BlockDocument | null>(null);
   const [converted, setConverted] = useState(false);
@@ -91,7 +102,7 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
     const body = documentQuery.data;
     if (!body || loadedFor.current === paperId) return;
     loadedFor.current = paperId;
-    const loaded = withItemKeys(body.document || { blocks: [] }) as BlockDocument;
+    const loaded = withPartsKeys(withItemKeys(body.document || { blocks: [] })) as BlockDocument;
     setDoc(loaded);
     docRef.current = loaded;
     setConverted(Boolean(body.converted));
@@ -112,6 +123,9 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
   }, [readOnly]);
 
   const blocks = useMemo(() => doc?.blocks ?? [], [doc]);
+  // Parts questions are judged by partsDocument.js, the old types by blockDocument.js.
+  const toFillCheck = useCallback((block: Block) => (isPartsBlock(block) ? partsStillToFill(block, partKinds) : stillToFill(block, registry)), [partKinds, registry]);
+  const summaryOf = (block: Block) => (isPartsBlock(block) ? partsBlockSummary(block, partKinds) : blockSummary(block, registry));
   const numbers = useMemo(() => questionNumbers(blocks, registry), [blocks, registry]);
   const total = useMemo(() => documentMarks(doc, registry), [doc, registry]);
   const problemMap = useMemo(() => problemsByQuestion(problems), [problems]);
@@ -132,7 +146,7 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
       const response = await (isWorksheet ? examinationsApi.saveWorksheetDocument(paperId, sent) : examinationsApi.savePaperDocument(paperId, sent));
       const saved = (response.data as { document?: BlockDocument })?.document ?? { blocks: [] };
       setDoc((current) => {
-        const merged = mergeSavedIds(current ?? sent, saved);
+        const merged = mergePartsSavedIds(mergeSavedIds(current ?? sent, saved), saved);
         docRef.current = merged;
         return merged;
       });
@@ -193,7 +207,7 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
   const replace = (next: Block) => update((prev) => ({ ...prev, blocks: prev.blocks.map((b) => (b.id === next.id ? next : b)) }));
   const move = (index: number, delta: number) => update((prev) => ({ ...prev, blocks: moveBlock(prev.blocks, index, delta) }));
   const copy = (index: number) => {
-    const clone = duplicateBlock(blocks[index]);
+    const clone = isPartsBlock(blocks[index]) ? duplicatePartsBlock(blocks[index], newId()) : duplicateBlock(blocks[index]);
     update((prev) => {
       const list = [...prev.blocks];
       list.splice(index + 1, 0, clone);
@@ -236,11 +250,12 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
 
   if (mode === 'structure') {
     return (
-      <StructureEditor blocks={blocks} registry={registry} kind={kind} paperId={paperId} classId={classId} subjectId={subjectId} className={className} readOnly={readOnly}
+      <StructureEditor blocks={blocks} registry={registry} partKinds={partKinds} kind={kind} paperId={paperId} classId={classId} subjectId={subjectId} className={className} readOnly={readOnly}
         onSkip={() => onModeChange?.('fill')}
-        onApply={(next) => {
+        onApply={(applied) => {
+          const next = toPartsBlocks(applied); // new Structure rows are made as the old type, then turned into parts
           update((prev) => ({ ...prev, blocks: next }));
-          setSelectedId((next.find((b) => stillToFill(b, registry)) ?? next[0])?.id ?? null);
+          setSelectedId((next.find((b) => toFillCheck(b)) ?? next[0])?.id ?? null);
           setTab('paper');
           onModeChange?.('fill');
         }} />
@@ -249,9 +264,9 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
 
   const header = (doc.header ?? {}) as Record<string, any>;
   const general = generalProblems(problems);
-  const toFill = blocks.filter((block) => stillToFill(block, registry));
+  const toFill = blocks.filter((block) => toFillCheck(block));
   const nextToFill = () => {
-    const target = blocks.slice(selectedIndex + 1).find((block) => stillToFill(block, registry)) ?? toFill[0];
+    const target = blocks.slice(selectedIndex + 1).find((block) => toFillCheck(block)) ?? toFill[0];
     if (target) setSelectedId(target.id);
   };
 
@@ -295,7 +310,7 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
             const number = numbers[index];
             const flagged = !!number && problemMap.has(number);
             const on = block.id === selectedId;
-            const todo = stillToFill(block, registry);
+            const todo = toFillCheck(block);
             return (
               <View key={block.id} style={[styles.card, on && styles.cardOn]}>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${number ? `Question ${number}` : 'Heading'}: ${block.title || 'no heading'}. Open to edit.`}
@@ -303,7 +318,7 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
                   <Text style={[styles.num, flagged && styles.errorText, !flagged && todo && styles.todoText]}>{number ? `Q${number}` : '§'}{flagged || todo ? ' ●' : ''}</Text>
                   <View style={styles.flex}>
                     <Text style={[styles.title, todo && styles.sub]} numberOfLines={2}>{block.title || '(no heading)'}{todo ? '  (still to fill)' : ''}</Text>
-                    <Text style={styles.sub} numberOfLines={1}>{blockSummary(block, registry)}{isQuestionBlock(block, registry) && (!isWorksheet || block.marks != null) ? ` · ${block.marks ?? 0} marks` : ''}</Text>
+                    <Text style={styles.sub} numberOfLines={1}>{summaryOf(block)}{isQuestionBlock(block, registry) && (!isWorksheet || block.marks != null) ? ` · ${block.marks ?? 0} marks` : ''}</Text>
                   </View>
                 </TouchableOpacity>
                 {!readOnly ? (
@@ -381,7 +396,14 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
               {toFill.length > 0 && !readOnly ? (
                 <Button title={`Next to fill (${toFill.length} left)`} size="sm" variant="outline" onPress={nextToFill} />
               ) : null}
-              <BlockForm key={selected.id} block={selected} registry={registry} onChange={replace} readOnly={readOnly} problems={selectedProblems} direction={direction} optionalMarks={isWorksheet} />
+              {isPartsBlock(selected) ? (
+                partKinds ? (
+                  <PartsForm key={selected.id} block={selected} partKinds={partKinds} onChange={replace} readOnly={readOnly} problems={selectedProblems}
+                    direction={direction} optionalMarks={isWorksheet} onSaveDesign={() => { setDesignError(null); setDesignSheet({ mode: 'save' }); }} />
+                ) : <Skeleton rows={3} />
+              ) : (
+                <BlockForm key={selected.id} block={selected} registry={registry} onChange={replace} readOnly={readOnly} problems={selectedProblems} direction={direction} optionalMarks={isWorksheet} />
+              )}
             </View>
           ) : null}
         </View>
@@ -389,12 +411,47 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
 
       <TypePickerSheet visible={addOpen} onClose={() => setAddOpen(false)} registry={registry} early={isEarlyClass(className)}
         used={blocks.map((block) => block.type)}
-        onPick={(type) => { add([newBlockFor(kind, type, registry, blocks)]); setTab('paper'); }} />
+        // Every type makes a question made of parts from its design (Question Parts Phase 4); marks follow the last
+        // question of the same design.
+        onPick={(type) => { add([fromOldBlock(newBlockFor(kind, type, registry, blocks.map((b) => (b.design ? { ...b, type: b.design } : b))))]); setTab('paper'); }}
+        partKinds={partKinds}
+        schoolDesigns={schoolDesigns}
+        onPickParts={({ design, parts, title }) => {
+          const block = newPartsBlock({ id: newId(), title: title || '', marks: 5, design, parts });
+          if (isWorksheet) delete block.marks; // worksheet questions start ungraded, as the other types do
+          add([block]);
+          setTab('paper');
+        }}
+        onRenameDesign={(design) => { setDesignError(null); setDesignSheet({ mode: 'rename', design }); }}
+        onDeleteDesign={async (design) => {
+          if (!(await confirm({ title: `Delete the design “${design.name}”?`, message: 'Questions already made from it stay as they are.', confirmLabel: 'Delete', destructive: true }))) return;
+          designActions.remove.mutate(design.id, { onError: () => toast.show('The design could not be deleted.', 'error') });
+        }} />
+
+      <SaveDesignSheet visible={!!designSheet} onClose={() => setDesignSheet(null)} error={designError}
+        title={designSheet?.mode === 'rename' ? 'Rename this design' : 'Save this design for the school'}
+        startName={designSheet?.mode === 'rename' ? designSheet.design.name : ''}
+        busy={designActions.save.isPending || designActions.rename.isPending}
+        onSubmit={(name) => {
+          const failed = (err: any) => {
+            const body = err?.response?.data;
+            setDesignError(body?.name?.[0] ?? body?.parts?.[0] ?? body?.error ?? 'The design could not be saved. Please try again.');
+          };
+          if (designSheet?.mode === 'rename') {
+            designActions.rename.mutate({ id: designSheet.design.id, name }, { onSuccess: () => setDesignSheet(null), onError: failed });
+            return;
+          }
+          if (!selected || !isPartsBlock(selected)) return;
+          designActions.save.mutate(
+            { name, parts: stripContent(selected.data?.parts, partKinds), based_on: selected.design ?? '' },
+            { onSuccess: () => { setDesignSheet(null); toast.show(`“${name}” is saved. Every teacher in this school can start from it.`, 'success'); }, onError: failed },
+          );
+        }} />
 
       <BankPicker visible={bankOpen} subject={subjectId} noun={noun} onClose={() => setBankOpen(false)}
         onAdd={(questions) => {
           const picked = questions as unknown as Array<Record<string, any>>;
-          add(bankQuestionsToBlocks(picked));
+          add(toPartsBlocks(bankQuestionsToBlocks(picked)));
           setBankOpen(false);
           // An old activity saved without its drawing is left out; the message says so instead of a plain success.
           toast.show(bankAddedMessage(picked), picked.some(isLostActivity) ? 'info' : 'success');
@@ -403,7 +460,7 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
       <PaperPagesSheet visible={photoOpen} onClose={() => setPhotoOpen(false)} classId={classId} subjectId={subjectId}
         session={capture} setSession={setCapture} registry={registry}
         onAcceptBlocks={({ blocks: read, direction: scanned, uploadIds }) => {
-          const added = scannedBlocksToBlocks(read);
+          const added = toPartsBlocks(scannedBlocksToBlocks(read));
           // An empty paper (or worksheet) takes the photo's direction, so a scanned Urdu paper prints right to left.
           if (scanned && blocks.length === 0) update((prev) => ({ ...prev, direction: scanned }));
           add(added);

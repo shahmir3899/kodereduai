@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-vi.mock('../../../services/api', () => ({ studentPortalApi: { getFees: vi.fn() } }))
+vi.mock('../../../services/api', () => ({ studentPortalApi: { getFees: vi.fn(), getKuickpayBill: vi.fn() } }))
 import { studentPortalApi } from '../../../services/api'
 import StudentFees from '../StudentFees'
 
@@ -26,6 +26,7 @@ describe('Student fee screen: received via Kuickpay', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     studentPortalApi.getFees.mockResolvedValue({ data: ROWS })
+    studentPortalApi.getKuickpayBill.mockResolvedValue({ data: { enabled: false, active_bill: null, history: [] } })
   })
 
   it('shows what was received through Kuickpay and its reference', async () => {
@@ -34,5 +35,33 @@ describe('Student fee screen: received via Kuickpay', () => {
     expect((await screen.findAllByText('PKR 6,500 received via Kuickpay (paid in full)')).length).toBeGreaterThan(0)
     expect(document.body.textContent).toContain('Ref 550727')
     expect(document.querySelectorAll('[data-testid="kuickpay-received"]').length).toBeGreaterThan(0)
+  })
+})
+
+describe('Student fee screen: Kuickpay bill to pay', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    studentPortalApi.getFees.mockResolvedValue({ data: ROWS })
+  })
+
+  it("shows the student's own consumer number and amount", async () => {
+    studentPortalApi.getKuickpayBill.mockResolvedValue({ data: { enabled: true, history: [], active_bill: {
+      consumer_number: '015207935524', biller_name: 'Kuickpay', cycle: { year, month: 2 }, status: 'ACTIVE',
+      payable: true, payable_amount: '6500.00', processing_amount: '0.00', scope_note: 'This bill covers monthly fees only.',
+      message: '', breakdown: [], transactions: [],
+    } } })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><MemoryRouter><StudentFees /></MemoryRouter></QueryClientProvider>)
+    expect(await screen.findByTestId('kuickpay-bill-card')).toBeTruthy()
+    expect(document.body.textContent).toContain('015207935524')
+    expect(document.body.textContent).toContain('PKR 6,500')
+  })
+
+  it('shows no card when the school has no Kuickpay', async () => {
+    studentPortalApi.getKuickpayBill.mockResolvedValue({ data: { enabled: false, active_bill: null, history: [] } })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><MemoryRouter><StudentFees /></MemoryRouter></QueryClientProvider>)
+    await screen.findAllByText('PKR 6,500 received via Kuickpay (paid in full)')
+    expect(screen.queryByTestId('kuickpay-bill-card')).toBeNull()
   })
 })

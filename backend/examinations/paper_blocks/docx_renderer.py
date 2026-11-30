@@ -4,11 +4,11 @@ import io
 import re
 from typing import Any, Dict
 
-from .layouts import SCENE_WIDTH, build_scene
-from .registry import block_marks, format_marks, is_question, question_blocks, total_marks
-from .text_blocks import DOCX_RENDERERS, attempt_note
+
+from .registry import block_marks, format_marks, is_parts, is_question, question_blocks, total_marks
+from .text_blocks import attempt_note
 from .html_renderer import is_compact_header, sign_label, subject_label_key
-from .scene import to_png
+
 from .urdu import document_has_urdu, is_rtl, labels_for
 
 _ORDINAL = re.compile(r'\b(\d+)(st|nd|rd|th)\b')
@@ -279,7 +279,9 @@ def render_docx(document: Dict[str, Any], store) -> bytes:
     _footer(doc, document, labels)
 
     number = 0
-    for block in document.get('blocks') or []:
+    # Every question is made of parts (Question Parts Phase 4); an old-type one is turned into parts here.
+    from .designs import to_parts_blocks
+    for block in to_parts_blocks(document.get('blocks') or []):
         if not isinstance(block, dict):
             continue
         if not is_question(block):
@@ -292,12 +294,14 @@ def render_docx(document: Dict[str, Any], store) -> bytes:
             continue
         number += 1
         _title(doc, number, block, labels)
-        text_renderer = DOCX_RENDERERS.get(block.get('type'))
-        if text_renderer is not None:
-            text_renderer(doc, block, store, labels)
+        if not is_parts(block):
+            continue  # not a question type this app knows: nothing to write
+        from .parts_docx import render_block_docx
+        if render_block_docx(doc, block, store, labels, rtl):
             continue
-        scene = build_scene(block, rtl)
-        if scene is None:
+        from .designs import to_old_block
+        block = to_old_block(block)  # a built-in oral design: written below as oral questions always were
+        if True:
             items: Any = (block.get('data') or {}).get('items') or []
             for index, item in enumerate(items, start=1):
                 item = item if isinstance(item, dict) else {'text': item}
@@ -306,6 +310,4 @@ def render_docx(document: Dict[str, Any], store) -> bytes:
                 _run(paragraph, f'{index}. {item.get("text") or ""}')
                 if isinstance(item.get('marks'), (int, float)):
                     _run(paragraph, f'\t({format_marks(float(item["marks"]))})', bold=True, color=MARKS_BLUE)
-            continue
-        doc.add_picture(io.BytesIO(to_png(scene, store)), width=Mm(CONTENT_WIDTH_MM * scene.width / SCENE_WIDTH))
     return finish_document(doc, document)

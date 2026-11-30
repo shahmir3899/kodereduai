@@ -11,11 +11,14 @@ import {
   structureTotal, type Block, type Registry, type StructureRow, type StructureTemplate,
 } from '../../../services/shared/blockDocument';
 import type { DocKind } from '../../../services/blockPaper';
+import type { PartKinds } from '../../../services/shared/partsDocument';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../../constants/colors';
 
 interface Props {
   blocks: Block[];
   registry: Registry;
+  /** Questions made of parts: their rows are named after their design and can be rebuilt from it. */
+  partKinds?: PartKinds | null;
   kind?: DocKind;
   paperId: number;
   classId: number | null;
@@ -47,7 +50,17 @@ function NumBox({ value, onCommit, min, max, integer, label, readOnly }: {
  * Step 2 on the phone, as on the web (blocks/StructureEditor.jsx): the paper's questions, parts and marks first, made
  * at once with empty parts; the teacher then writes them on the paper (docs/PAPER_BUILDER_STRUCTURE_PLAN.md).
  */
-export default function StructureEditor({ blocks, registry, kind = 'paper', paperId, classId, subjectId, className = '', readOnly, onApply, onSkip }: Props) {
+export default function StructureEditor({ blocks, registry, partKinds = null, kind = 'paper', paperId, classId, subjectId, className = '', readOnly, onApply, onSkip }: Props) {
+  // As the web's StructureEditor.jsx: a parts question shows as its design, and a copied row is rebuilt from it.
+  const partsLabel = (row: StructureRow) => {
+    const design = partKinds?.designs?.find((d) => d.id === row.design);
+    return design ? `${design.label} (parts)` : 'Own design (parts)';
+  };
+  const newPartsBlock = (row: StructureRow): Block | null => {
+    const design = partKinds?.designs?.find((d) => d.id === row.design);
+    if (!design) return null;
+    return { id: newId(), type: 'custom', design: design.id, title: '', marks: 0, data: { parts: JSON.parse(JSON.stringify(design.parts)) } };
+  };
   const [rows, setRows] = useState<StructureRow[]>(() => structureFromBlocks(blocks, registry));
   const [target, setTarget] = useState<number | undefined>(() => structureTotal(structureFromBlocks(blocks, registry)) || undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -98,7 +111,7 @@ export default function StructureEditor({ blocks, registry, kind = 'paper', pape
     return next;
   }, prev));
   const apply = async () => {
-    const result = applyStructure(blocks, rows, registry, kind);
+    const result = applyStructure(blocks, rows, registry, kind, { newPartsBlock });
     const losing = result.removed.filter((block) => blockHasContent(block, registry)).length;
     if (losing && !(await confirm({
       title: 'Remove questions?',
@@ -140,13 +153,13 @@ export default function StructureEditor({ blocks, registry, kind = 'paper', pape
           <View key={row.key} style={styles.card}>
             <View style={styles.row}>
               <Text style={styles.qnum}>Q{index + 1}</Text>
-              <Text style={[styles.title, styles.flex]} numberOfLines={2}>{spec?.label ?? row.type}{row.blockId ? '  · in the paper' : ''}</Text>
+              <Text style={[styles.title, styles.flex]} numberOfLines={2}>{row.type === 'custom' ? partsLabel(row) : spec?.label ?? row.type}{row.blockId ? '  · in the paper' : ''}</Text>
             </View>
             <View style={styles.row}>
-              {list ? (
+              {list || (row.type === 'custom' && Number.isInteger(row.parts)) ? (
                 <>
                   <Text style={styles.sub}>Parts</Text>
-                  <NumBox value={row.parts} onCommit={(v) => setRow(row.key, { parts: v })} min={0} max={list.max ?? 60} integer label={`Question ${index + 1} parts`} readOnly={readOnly} />
+                  <NumBox value={row.parts} onCommit={(v) => setRow(row.key, { parts: v })} min={0} max={list?.max ?? 60} integer label={`Question ${index + 1} parts`} readOnly={readOnly} />
                 </>
               ) : null}
               <Text style={styles.sub}>Marks</Text>

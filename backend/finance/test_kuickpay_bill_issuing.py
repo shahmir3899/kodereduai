@@ -1,0 +1,168 @@
+"""Kuickpay bills for fee rows made outside one bulk run, and the page-driven batched paths.
+
+Production runs no background worker, so nothing repairs a missing bill later: every path that
+creates a monthly fee row must issue the bill itself, and bulk work runs as short page-driven batches.
+"""
+from datetime import date
+from decimal import Decimal as D
+
+import pytest
+
+from admissions.models import AdmissionEnquiry
+from finance.kuickpay import bills
+from finance.models import (
+    Account, FeePayment, FeeStructure, KuickpayBill, KuickpayBiller, KuickpaySchoolMapping, MonthlyFeeCategory,
+)
+
+pytestmark = [pytest.mark.kuickpay, pytest.mark.django_db]
+
+SINGLE = '/api/finance/fee-payments/generate_single/'
+GENERATE = '/api/finance/fee-payments/generate_monthly/'
+ISSUE = '/api/finance/fee-payments/issue_kuickpay_bills/'
+
+
+@pytest.fixture
+def ctx(seed_data):
+    school = seed_data['school_a']
+    school.contact_email, school.contact_phone = 'office@alpha.pk', '03001234567'
+    school.save(update_fields=['contact_email', 'contact_phone'])
+    students = [s for s in seed_data['students'] if s.school_id == school.id]
+    tuition = MonthlyFeeCategory.objects.create(school=school, name='Tuition K')
+    for st in students:
+        FeeStructure.objects.create(
+            school=school, student=st, fee_type='MONTHLY', monthly_category=tuition,
+            monthly_amount=D('2150'), effective_from=date(2024, 1, 1),
+        )
+    biller = KuickpayBiller.objects.create(name='Live', prefix='33690', mode='PROD', consumer_number_length=12, is_enabled=True)
+    bank = Account.objects.create(school=school, name='HBL', account_type='BANK')
+    mapping = KuickpaySchoolMapping.objects.create(school=school, biller=biller, settlement_account=bank, is_enabled=True)
+    return {**seed_data, 'school': school, 'students': students, 'tuition': tuition, 'mapping': mapping}
+
+
+def _single(api, ctx, student, month=12):
+    return api.post(SINGLE, {
+        'student': student.id, 'fee_type': 'MONTHLY', 'month': month, 'year': 2026,
+        'monthly_category': ctx['tuition'].id,
+    }, ctx['tokens']['admin'], ctx['school'].id)
+
+
+def _bill(student, month=12):
+    return KuickpayBill.objects.filter(student_ref=student.id, year=2026, month=month, status__in=bills.OPEN).first()
+
+
+def _run_batches(api, ctx, url, body, size=2):
+    """Drive the batched endpoint like the page does; returns every response body."""
+    pages, offset = [], 0
+    while offset is not None:
+        resp = api.post(url, {**body, 'batch_offset': offset, 'batch_size': size}, ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code == 200, resp.content
+        pages.append(resp.json())
+        offset = pages[-1]['next_offset']
+    return pages
+
+
+class TestSingleFeeRecord:
+    def test_creates_the_bill(self, api, ctx, django_capture_on_commit_callbacks):
+        student = ctx['students'][0]
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = _single(api, ctx, student)
+        assert resp.status_code == 201, resp.content
+        bill = _bill(student)
+        assert bill and bill.consumer_number.startswith('33690') and len(bill.consumer_number) == 12
+
+    def test_pressing_it_again_repairs_a_student_without_a_bill(self, api, ctx, django_capture_on_commit_callbacks):
+        student = ctx['students'][0]
+        _single(api, ctx, student)              # callbacks not run: like the old code, no bill
+        assert _bill(student) is None
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = _single(api, ctx, student)
+        assert resp.json()['skipped'] is True
+        assert _bill(student) is not None
+
+    def test_no_bill_when_kuickpay_is_off(self, api, ctx, django_capture_on_commit_callbacks):
+        KuickpaySchoolMapping.objects.filter(pk=ctx['mapping'].pk).update(is_enabled=False)
+        with django_capture_on_commit_callbacks(execute=True):
+            assert _single(api, ctx, ctx['students'][0]).status_code == 201
+        assert not KuickpayBill.objects.exists()
+
+    def test_a_kuickpay_failure_never_fails_the_fee_record(self, api, ctx, django_capture_on_commit_callbacks, monkeypatch):
+        def boom(*a, **k):
+            raise RuntimeError('kuickpay down')
+        monkeypatch.setattr(bills, 'activate_bill_for_cycle', boom)
+        student = ctx['students'][0]
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = _single(api, ctx, student)
+        assert resp.status_code == 201
+        assert FeePayment.objects.filter(student=student, month=12, year=2026).exists()
+
+
+class TestBatchedGeneration:
+    def test_batches_cover_every_student_once(self, api, ctx):
+        pages = _run_batches(api, ctx, GENERATE, {'month': 12, 'year': 2026, 'monthly_category_ids': [ctx['tuition'].id]})
+        total = pages[0]['total']
+        assert total == len(ctx['students'])
+        assert [p['done'] for p in pages][-1] == total
+        assert sum(p['result'].get('created', 0) for p in pages) == total
+        assert FeePayment.objects.filter(school=ctx['school'], monthly_category=ctx['tuition'], month=12).count() == total
+        # Bulk generation no longer issues bills itself: the page does it next, with a progress bar.
+        assert not KuickpayBill.objects.exists()
+
+    def test_closed_period_is_refused(self, api, ctx):
+        from finance.models import MonthlyClosing
+        MonthlyClosing.objects.create(school=ctx['school'], year=2026, month=12, closed_by=ctx['users']['admin'])
+        resp = api.post(GENERATE, {'month': 12, 'year': 2026, 'monthly_category_ids': [ctx['tuition'].id], 'batch_offset': 0},
+                        ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code == 400
+
+
+class TestIssueBills:
+    def _generate(self, api, ctx):
+        _run_batches(api, ctx, GENERATE, {'month': 12, 'year': 2026, 'monthly_category_ids': [ctx['tuition'].id]}, size=50)
+
+    def test_issues_in_batches_and_is_safe_to_repeat(self, api, ctx):
+        self._generate(api, ctx)
+        pages = _run_batches(api, ctx, ISSUE, {'month': 12, 'year': 2026})
+        total = len(ctx['students'])
+        assert pages[0]['enabled'] and pages[0]['total'] == total
+        assert sum(p['counts'].get(bills.CREATED, 0) for p in pages) == total
+        assert KuickpayBill.objects.filter(school=ctx['school'], year=2026, month=12).count() == total
+
+        again = _run_batches(api, ctx, ISSUE, {'month': 12, 'year': 2026})
+        assert sum(p['counts'].get(bills.UNCHANGED, 0) for p in again) == total
+
+    def test_only_students_with_that_months_rows_count(self, api, ctx):
+        _single(api, ctx, ctx['students'][0])
+        pages = _run_batches(api, ctx, ISSUE, {'month': 12, 'year': 2026})
+        assert pages[0]['total'] == 1
+
+    def test_school_without_kuickpay_returns_at_once(self, api, ctx):
+        KuickpaySchoolMapping.objects.filter(pk=ctx['mapping'].pk).update(is_enabled=False)
+        resp = api.post(ISSUE, {'month': 12, 'year': 2026, 'batch_offset': 0}, ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.json() == {'enabled': False, 'total': 0, 'done': 0, 'next_offset': None, 'counts': {}}
+
+    def test_teacher_cannot_issue_or_generate(self, api, ctx):
+        body = {'month': 12, 'year': 2026, 'batch_offset': 0}
+        assert api.post(ISSUE, body, ctx['tokens']['teacher'], ctx['school'].id).status_code == 403
+        assert api.post(GENERATE, body, ctx['tokens']['teacher'], ctx['school'].id).status_code == 403
+
+
+class TestOtherPaths:
+    def test_admissions_conversion_issues_the_bill(self, api, ctx, django_capture_on_commit_callbacks):
+        klass = ctx['classes'][0]
+        FeeStructure.objects.create(
+            school=ctx['school'], class_obj=klass, fee_type='MONTHLY', monthly_category=ctx['tuition'],
+            monthly_amount=D('2150'), effective_from=date(2024, 1, 1),
+        )
+        enquiry = AdmissionEnquiry.objects.create(
+            school=ctx['school'], name='New Child', father_name='Father', mobile='03001112223', status='CONFIRMED',
+        )
+        with django_capture_on_commit_callbacks(execute=True):
+            resp = api.post('/api/admissions/enquiries/batch-convert/', {
+                'enquiry_ids': [enquiry.id], 'academic_year_id': ctx['academic_year'].id, 'class_id': klass.id,
+                'generate_fees': True, 'fee_types': ['MONTHLY'],
+            }, ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code in (200, 201), resp.content
+        body = resp.json()
+        assert body['fees_generated_count'] == 1, body
+        student_id = body['converted'][0]['student_id']
+        assert KuickpayBill.objects.filter(student_ref=student_id, status__in=bills.OPEN).exists()

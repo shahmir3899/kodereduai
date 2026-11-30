@@ -2,6 +2,7 @@
 empty parts are listed as "still to fill", printing a draft waits for them, and the structure templates."""
 import pytest
 
+from examinations.parts_view_for_tests import items
 from examinations.models import ExamPaper, PaperQuestion
 from examinations.paper_blocks.registry import (
     document_to_fill, structure_row, structure_templates, validate_document,
@@ -65,15 +66,15 @@ class TestHalfWrittenPaper:
         assert texts == ['<p>Why is the sky blue?</p>']
         paper.refresh_from_db()
         assert 'question_id' not in paper.document['blocks'][0]
-        assert 'question_id' not in paper.document['blocks'][1]['data']['items'][1]
+        assert 'question_id' not in items(paper.document['blocks'][1])[1]
 
     def test_a_linked_question_keeps_its_link_while_it_is_emptied_again(self, api, seed_data, paper):
         document = _half_written()
-        document['blocks'][1]['data']['items'][1]['text'] = '<p>How?</p>'
+        document['blocks'][1]['data']['items'][1]['text'] = '<p>How?</p>'   # sent the old way: saved as parts
         _call(api, seed_data, 'post', f'{PAPERS}{paper.id}/autosave/', {'document': document})
         paper.refresh_from_db()
         saved = paper.document
-        saved['blocks'][1]['data']['items'][1]['text'] = ''
+        items(saved['blocks'][1])[1]['q']['text'] = ''
         _call(api, seed_data, 'post', f'{PAPERS}{paper.id}/autosave/', {'document': saved})
         assert PaperQuestion.objects.filter(exam_paper=paper).count() == 2
 

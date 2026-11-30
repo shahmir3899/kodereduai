@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import type { Q } from './types';
 import { View, Text, StyleSheet } from 'react-native';
-import { useStudentFees } from '../../hooks/useStudentPortal';
+import { useStudentFees, useStudentKuickpayBill } from '../../hooks/useStudentPortal';
+import { KuickpayBillSummaryCard } from '../parent/KuickpayBillCard';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import { defaultFeeYear, feeTotals, feeYears, filterFeesByYear, sortFees, type FeeYear, type PortalFee } from '../../services/studentPortal';
 import { MONTH_NAMES, balanceOf, feeLabel, formatMoney, statusTone } from '../../services/feeCollect';
@@ -15,7 +16,7 @@ import KuickpayReceivedLabel from '../finance/KuickpayReceivedLabel';
 import { Colors, FontSize, Spacing } from '../../constants/colors';
 import AppList from '../ui/AppList';
 
-// The student's own fee ledger. Paying happens at school: no payment gateway is live.
+// The student's own fee ledger. Where the school has Kuickpay, the bill to pay sits on top.
 export function FeesView({ query, header }: { query: Q<PortalFee[]>; header?: React.ReactNode }) {
   const refreshControl = useRefreshControl(query.refetch);
   const all = useMemo(() => sortFees(query.data ?? []), [query.data]);
@@ -79,7 +80,8 @@ export function FeesView({ query, header }: { query: Q<PortalFee[]>; header?: Re
 }
 
 export default function StudentFeesScreen() {
-  return <FeesView query={useStudentFees()} />;
+  const { data: kuickpay } = useStudentKuickpayBill();
+  return <FeesView query={useStudentFees()} header={<KuickpayBillSummaryCard summary={kuickpay} />} />;
 }
 
 const styles = StyleSheet.create({

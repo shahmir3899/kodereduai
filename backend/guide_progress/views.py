@@ -1,5 +1,5 @@
 import csv
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.http import HttpResponse
 from django.utils import timezone
@@ -255,6 +255,17 @@ class GuideProgressViewSet(viewsets.GenericViewSet):
         ).values_list('user_id', 'kind', 'key', 'completed_at', 'last_activity'):
             progress.setdefault(uid, {})[(kind, key)] = (completed_at, last_activity)
 
+        # A phone stays signed in for weeks and only refreshes its token, so last_login alone made
+        # daily app users look idle. The active-day marker (sign-in or refresh) is what teacher
+        # performance's login days counts; use the same record here.
+        from django.db.models import Max
+        from core.models import UserActiveDay
+        active_day = {
+            uid: timezone.make_aware(datetime.combine(d, time.min))
+            for uid, d in UserActiveDay.objects.filter(user_id__in=user_ids)
+            .values('user_id').annotate(d=Max('date')).values_list('user_id', 'd')
+        }
+
         classes = {
             p.user_id: str(p.student.class_obj)
             for p in StudentProfile.objects.filter(school_id=school_id, user_id__in=user_ids)
@@ -277,8 +288,8 @@ class GuideProgressViewSet(viewsets.GenericViewSet):
                 counts['steps_done'], counts['steps_total'], counts['videos_watched'], counts['videos_total'],
             )
             last = max((v[1] for v in mine.values()), default=None)
-            # One "last seen" for the admin: the later of signing in and using the guide.
-            seen = max((t for t in (last, m.user.last_login) if t), default=None)
+            # One "last seen" for the admin: the latest of signing in, using the app and using the guide.
+            seen = max((t for t in (last, m.user.last_login, active_day.get(m.user_id)) if t), default=None)
             if not mine:
                 state = 'not_started'
             elif total and done >= total:

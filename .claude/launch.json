@@ -51,7 +51,7 @@
       "runtimeExecutable": "C:/Program Files/Git/bin/bash.exe",
       "runtimeArgs": [
         "-c",
-        "source docs/media/_authoring/scratch_env.sh && export CORS_ALLOWED_ORIGINS=http://localhost:8282 && cd backend && python manage.py runserver 8300 --noreload"
+        "source docs/media/_authoring/scratch_env.sh && export CORS_ALLOWED_ORIGINS=http://localhost:8282,http://localhost:3300 && cd backend && python manage.py runserver 8300 --noreload"
       ],
       "port": 8300
     },
@@ -92,6 +92,31 @@
         "source docs/media/_authoring/scratch_env.sh && cd backend && python manage.py runserver 8000 --noreload"
       ],
       "port": 8000
+    },
+    {
+      "name": "parts-compare",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8765",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/hp/AppData/Local/Temp/claude/b826338fe590fa80/6ce25675-d8cf-4b3e-baad-72d555233933/scratchpad/compare"
+      ],
+      "port": 8765
+    },
+    {
+      "name": "web-scratch-3300",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--config",
+        "C:/Users/hp/AppData/Local/Temp/claude/b33ba97d8fccdcf6/6ce25675-d8cf-4b3e-baad-72d555233933/scratchpad/vite.parts.config.mjs"
+      ],
+      "cwd": "frontend",
+      "port": 3300
     }
   ]
 }

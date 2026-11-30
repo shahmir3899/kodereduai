@@ -7,7 +7,8 @@ import pytest
 
 from examinations.models import ExamPaper, PaperQuestion, Question
 from examinations.paper_blocks.answer_key import key_questions, missing_count, render_key_docx, render_key_html
-from examinations.paper_blocks.text_blocks import shuffled_right
+from examinations.paper_blocks.designs import from_old_block
+from examinations.paper_blocks.parts_html import printed_columns
 
 PAPERS = '/api/examinations/exam-papers/'
 
@@ -51,9 +52,11 @@ class TestKeyQuestions:
 
     def test_matching_uses_the_letters_column_b_is_printed_with(self):
         [match] = key_questions(_doc([MATCH]))
-        printed = shuffled_right(MATCH)
-        for line, item in zip(match.lines, MATCH['data']['items']):
-            letter = chr(97 + printed.index(item['right']))
+        # Old-type questions are keyed as parts (Phase 4); Column B prints in the mixed order the parts question uses.
+        parts = from_old_block(MATCH)
+        printed = printed_columns(parts['data']['parts'][0], parts)[1]
+        for row, (line, item) in enumerate(zip(match.lines, MATCH['data']['items'])):
+            letter = chr(97 + printed.index(row))
             assert line.text == f"{item['left']} → {letter}. {item['right']}"
 
     def test_activities_count_or_are_left_to_the_teacher(self):
@@ -195,9 +198,12 @@ def test_old_matching_paper_prints_and_keys_its_pairs(api, seed_data, paper):
     PaperQuestion.objects.create(exam_paper=paper, question=question, question_order=1).sync_question_snapshot()
     token, sid = seed_data['tokens']['admin'], seed_data['SID_A']
     block = api.get(f'{PAPERS}{paper.id}/document/', token, sid).json()['document']['blocks'][0]
-    assert block['data']['items'] == [{'left': 'Fish', 'right': 'Water'}, {'left': 'Bird', 'right': 'Nest'}]
+    from examinations.parts_view_for_tests import view
+    assert view(block)['items'] == [{'left': 'Fish', 'right': 'Water'}, {'left': 'Bird', 'right': 'Nest'}]
     page = api.get(f'{PAPERS}{paper.id}/print-html/', token, sid).content.decode()
     assert 'Fish' in page and 'Nest' in page
     key = api.get(f'{PAPERS}{paper.id}/print-html/?answer_key=1', token, sid).content.decode()
-    printed = shuffled_right(block)
-    assert f'Fish → <b>{chr(97 + printed.index("Water"))}.</b> Water' in key
+    # Column B prints mixed (seeded by the question's id, as before); the key gives Water the letter it prints with.
+    from examinations.paper_blocks.parts_html import printed_columns
+    printed = printed_columns(block['data']['parts'][0], block)[1]
+    assert f'Fish → <b>{chr(97 + printed.index(0))}.</b> Water' in key

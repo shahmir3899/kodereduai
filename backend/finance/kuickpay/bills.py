@@ -131,6 +131,41 @@ def _activate(school_id, student_id, year, month, *, now=None):
         return ActivationResult(CREATED, bill)
 
 
+def issue_after_fee_change(school_id, student_id, year, month):
+    """Give the student their Kuickpay bill for (year, month) once the current transaction commits.
+
+    For the places that create or change one student's monthly fee rows outside bulk generation
+    (single fee record, admissions conversion, transfer). Production runs no background worker, so
+    the periodic sweep is not a safety net there: this call is what puts the number on the voucher.
+    Never raises: the fee row is already saved and must stay saved whatever Kuickpay does.
+    """
+    def _run():
+        try:
+            if enabled_mapping(school_id) is not None:
+                activate_bill_for_cycle(school_id, student_id, year, month)
+        except Exception:
+            logger.exception('Kuickpay bill activation failed (school=%s student=%s %s/%s)',
+                             school_id, student_id, month, year)
+
+    transaction.on_commit(_run)
+
+
+def issue_bills_batch(school_id, year, month, student_ids):
+    """Activate the (year, month) bill for each given student. Returns {action: count}.
+
+    The page-driven bulk path calls this in small batches so each request stays short.
+    """
+    counts = {}
+    for sid in student_ids:
+        try:
+            action = activate_bill_for_cycle(school_id, sid, year, month).action
+        except Exception:
+            logger.exception('Kuickpay bill activation failed (school=%s student=%s %s/%s)', school_id, sid, month, year)
+            action = 'error'
+        counts[action] = counts.get(action, 0) + 1
+    return counts
+
+
 def activate_bills_for_scope(school_id, year, month, student_ids=None):
     """Activate the (year, month) bill for every student who has monthly rows that month.
 

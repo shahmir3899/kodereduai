@@ -683,3 +683,6 @@ unchanged bank matching question into a paper made a copy every time (the editor
   and 121 (Urdu, old text pairs) open with their pairs. Not checked in the web question bank: it lists only questions
   linked to the class's curriculum topics, and these block-made questions have none (old behaviour); the unit test covers it.
 
+## Later: Question Parts (2026-11-30)
+Since Question Parts Phase 4 every question is a `custom` block made of parts; the 20 block types above are only
+starting designs. See `docs/QUESTION_PARTS_PLAN.md` and `docs/QUESTION_PARTS_PHASE4.md`.

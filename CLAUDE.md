@@ -26,6 +26,13 @@ Multi-tenant school management SaaS (ERP) for K-12 schools, covering attendance,
 - **Always show `git show` (or an equivalent diff) before a commit is approved.**
 - **Confirm before any destructive git operation** — force push, `reset --hard`, history rewrite, branch deletion.
 - **Confirm before dropping or altering any database table or column.** The Master Class / Session Class migration (`CLASS_SYSTEM_GUIDE.md`) is still mid-rollout — schema changes need explicit sign-off, not just a passing test suite.
+- **Every new-feature plan must cover all six surfaces**, each as its own section (write "not needed" with a reason rather than leaving one out):
+  1. **Web app** — the `frontend/` pages, components and API calls.
+  2. **Mobile view** — how the same web pages look and work on a phone browser (responsive layout, the `src/components/cards/` system).
+  3. **Mobile app** — the `mobile/` (Expo) screens and API calls.
+  4. **Docs** — updates to the relevant files in `docs/` (and this file if conventions change).
+  5. **User guide** — updates to the in-app guide steps and guide videos (`docs/GUIDE_VIDEO_HOSTING.md`).
+  6. **Landing site** — updates to the Astro marketing site (`frontend/apps/educationai-landing-astro`), e.g. feature pages, feature lists and screenshots; it builds and deploys separately.
 
 ## Directory Structure
 
@@ -172,6 +179,7 @@ npm run build         # frontend/apps/educationai-landing-astro/ -> its own dist
 
 - **Attendance OCR is parked.** `OCR_ENABLED` defaults to `False` in settings — the handwritten-register pipeline above is not active by default; the code lives in `backend/attendance/_deprecated_ocr/`. Don't assume it's live without checking this flag.
 - **WhatsApp integration is deprecated.** The `WHATSAPP_*` settings block is commented out in `config/settings.py` (see `backend/core/_deprecated_whatsapp/README.md`); in-app/push notifications are the primary channel now. `infra/waha/` still exists for local dev if it's ever re-enabled, but treat it as inactive.
+- **Production runs no background worker (checked 2026-11-30).** `D:/personal/start.sh` starts only gunicorn; `ENABLE_CELERY`/`ENABLE_CELERY_BEAT` are `false` and nothing consumes the DB job queue (`DB_JOB_QUEUE_ENABLED=true`), so Celery Beat jobs below do not run there and a queued job waits forever. Long user-triggered work is run as page-driven batches with a progress bar instead (monthly fee generation + Kuickpay bills: `batch_offset` on `generate_monthly`, `issue_kuickpay_bills`). Migrations are also not applied on deploy: apply them to Supabase by hand.
 - **Three different background-execution paths coexist, on purpose — don't unify them:**
   1. *Notification scheduling* (`daily-absence-summary`, `scheduled-absence-in-app-digest`, `fee-pending-in-app-5th/8th`, `class-teacher-attendance-reminder-11am`, `process-notification-queue`, `dispatch-scheduled-notifications`, `mark-stale-toc-jobs-timed-out`, etc.) lives entirely on **Celery Beat**. Production needs `ENABLE_CELERY=true` and `ENABLE_CELERY_BEAT=true` (`render.yaml`) so `start.sh` launches the worker + scheduler. Local dev uses `CELERY_TASK_ALWAYS_EAGER` (set automatically when `ENVIRONMENT=local`).
   2. *Curriculum TOC OCR* (`POST /api/lms/books/{id}/ocr_toc/?async=1`) does **not** use Celery — it spawns an in-process daemon thread (`lms.views._process_toc_job_in_background`), returning 202 + `poll_url`. Intentional: keeps OCR working regardless of Celery worker health on the Starter plan and avoids competing with notification scheduling for the single worker slot. Do **not** re-couple it to `ENABLE_CELERY`. `LMS_TOC_OCR_FORCE_SYNC=true` is debug-only.

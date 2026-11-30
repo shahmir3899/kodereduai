@@ -27,6 +27,8 @@ class Scene:
         self.width = width
         self.height = height
         self.items: List[Tuple[str, Dict[str, Any]]] = []
+        # Digits lined up by place value, and pointers on a picture, must not be flipped on an Urdu paper.
+        self.keep_ltr = False
 
     def rect(self, x, y, w, h, *, stroke=1.6, radius=0, dash=False, fill=None, color=INK):
         self.items.append(('rect', dict(x=x, y=y, w=w, h=h, stroke=stroke, radius=radius, dash=dash, fill=fill, color=color)))
@@ -40,9 +42,11 @@ class Scene:
     def polygon(self, points: Sequence[Tuple[float, float]], *, stroke=1.6, fill=None, color=INK):
         self.items.append(('polygon', dict(points=list(points), stroke=stroke, fill=fill, color=color)))
 
-    def text(self, x, y, text, *, size=18, bold=True, anchor='middle', outline=False, color=INK):
-        """``y`` is the vertical middle of the text. ``outline`` draws hollow letters for colouring in."""
-        self.items.append(('text', dict(x=x, y=y, text=str(text), size=size, bold=bold, anchor=anchor, outline=outline, color=color)))
+    def text(self, x, y, text, *, size=18, bold=True, anchor='middle', outline=False, color=INK, trace=False):
+        """``y`` is the vertical middle of the text. ``outline`` draws hollow letters for colouring in; ``trace`` draws
+        them as a dotted outline to trace over."""
+        self.items.append(('text', dict(x=x, y=y, text=str(text), size=size, bold=bold, anchor=anchor, outline=outline,
+                                        color=color, trace=trace)))
 
     def ellipse(self, cx, cy, rx, ry, *, stroke=1.6, fill=None, color=INK):
         self.items.append(('ellipse', dict(cx=cx, cy=cy, rx=rx, ry=ry, stroke=stroke, fill=fill, color=color)))
@@ -96,6 +100,8 @@ class Scene:
         """The same drawing laid out right to left, for Urdu papers: every position is flipped across the
         page, but pictures and text are not turned round. A train then leads from the right and the first
         column of a matching question sits on the right."""
+        if self.keep_ltr:
+            return self
         out = Scene(self.width, self.height)
         W = self.width
         for kind, p in self.items:
@@ -154,6 +160,10 @@ def to_svg(scene: Scene, store) -> str:
                 f'fill="#ffffff" stroke="{p["color"]}" stroke-width="{_n(max(1, p["size"] / 50))}" stroke-linejoin="round"'
                 if p['outline'] else f'fill="{p["color"]}"'
             )
+            if p.get('trace'):
+                dot = _n(max(1.5, p['size'] / 16))
+                paint = (f'fill="none" stroke="{p["color"]}" stroke-width="{_n(max(1, p["size"] / 30))}" '
+                         f'stroke-dasharray="{dot} {dot}" stroke-linecap="round"')
             urdu = has_urdu(p['text'])
             # Nastaliq letters are small for their size and sit high, so Urdu is drawn larger and lower.
             size = p['size'] * URDU_SCALE if urdu else p['size']
@@ -234,6 +244,28 @@ def _dashed_line(draw, start, end, width, color, unit):
         position += on + off
 
 
+def _trace_text(image, xy, p, font, anchor, unit, extra) -> None:
+    """Dotted letters for Word: the letters' outline is drawn on its own, then cut into dots by a checker pattern, so
+    it works for any font, Urdu included (Pillow cannot dash a text outline)."""
+    from PIL import Image, ImageChops, ImageDraw
+    ring = Image.new('L', image.size, 0)
+    ImageDraw.Draw(ring).text(xy, p['text'], font=font, anchor=anchor, fill=0, stroke_width=max(1, round(p['size'] / 30 * unit)),
+                              stroke_fill=255, **extra)
+    box = ring.getbbox()
+    if not box:
+        return
+    step = max(2, round(p['size'] / 16 * unit))
+    tile = Image.new('L', (step * 2, step * 2), 0)
+    ImageDraw.Draw(tile).rectangle([0, 0, step - 1, step - 1], fill=255)
+    ImageDraw.Draw(tile).rectangle([step, step, step * 2 - 1, step * 2 - 1], fill=255)
+    pattern = Image.new('L', image.size, 0)
+    for x in range(box[0] - box[0] % (step * 2), box[2], step * 2):
+        for y in range(box[1] - box[1] % (step * 2), box[3], step * 2):
+            pattern.paste(tile, (x, y))
+    dots = ImageChops.multiply(ring, pattern)
+    image.paste(Image.new('RGB', image.size, p['color']), (0, 0), dots)
+
+
 def to_png(scene: Scene, store, scale: float = 2.0) -> bytes:
     """PNG bytes, ``scale`` pixels per scene unit. Drawn at twice that and shrunk, because Pillow's own
     shapes have hard, stepped edges."""
@@ -280,7 +312,9 @@ def to_png(scene: Scene, store, scale: float = 2.0) -> bytes:
             anchor = {'middle': 'mm', 'start': 'lm', 'end': 'rm'}[p['anchor']]
             # Urdu needs Pillow's shaping engine (raqm) to join letters and run right to left.
             extra = {'direction': 'rtl', 'language': 'ur'} if urdu and _can_shape() else {}
-            if p['outline']:
+            if p.get('trace'):
+                _trace_text(image, (px(p['x']), px(y)), p, font, anchor, unit, extra)
+            elif p['outline']:
                 draw.text((px(p['x']), px(y)), p['text'], font=font, anchor=anchor, fill='white',
                           stroke_width=max(1, round(p['size'] / 100 * unit)), stroke_fill=p['color'], **extra)
             else:

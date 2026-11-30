@@ -57,3 +57,8 @@ Expect `Access-Control-Allow-Origin` echoing the origin (and none for a foreign 
 
 Main app is on the new host. The landing site must be rebuilt after the main app, and the old `videos/` folder on the
 main app's server removed only after that.
+
+## Out of date (2026-11-29)
+- `ch6-question-paper-builder-and-question-papers` (guide 6.10) shows the old per-type question forms. Since Question
+  Parts Phase 4 every question is made of parts; the written steps are updated, the video is re-recorded only when the
+  user asks for it.

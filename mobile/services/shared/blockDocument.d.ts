@@ -41,6 +41,8 @@ export interface Block {
   marks?: number;
   question_id?: number;
   page_number?: number;
+  /** A question made of parts (type "custom"): the built-in design it started from, if any. */
+  design?: string;
   data?: Record<string, any>;
 }
 
@@ -93,6 +95,8 @@ export interface StructureRow {
   type: string;
   marks: number;
   parts?: number;
+  /** A parts question's design (type "custom"). */
+  design?: string;
   data?: Record<string, unknown>;
 }
 export interface StructureTemplate { id: string; label: string; rows: Array<Omit<StructureRow, 'key'>> }
@@ -102,7 +106,8 @@ export function freshStructureRows(rows: Array<Partial<StructureRow>> | null | u
 export function structureTotal(rows: Array<{ marks?: unknown }> | null | undefined): number;
 export function stillToFill(block: Block | null | undefined, registry: Registry | null | undefined): boolean;
 export function blockHasContent(block: Block | null | undefined, registry: Registry | null | undefined): boolean;
-export function applyStructure(blocks: Block[] | null | undefined, rows: StructureRow[], registry: Registry | null | undefined, kind?: string): { blocks: Block[]; removed: Block[] };
+export function applyStructure(blocks: Block[] | null | undefined, rows: StructureRow[], registry: Registry | null | undefined, kind?: string,
+  options?: { newPartsBlock?: (row: StructureRow) => Block | null }): { blocks: Block[]; removed: Block[] };
 
 /** Question type picker (server TYPE_GROUPS). */
 export interface TypeGroup { id: string; label: string; early?: boolean }

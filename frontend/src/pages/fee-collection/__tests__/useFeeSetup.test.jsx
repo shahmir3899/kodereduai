@@ -33,6 +33,11 @@ vi.mock('../../../hooks/useBackgroundTask', () => ({
   },
 }))
 
+const batchedGeneration = { trigger: vi.fn(), isRunning: false }
+vi.mock('../useBatchedMonthlyGeneration', () => ({
+  useBatchedMonthlyGeneration: () => batchedGeneration,
+}))
+
 vi.mock('../../../hooks/useClasses', () => ({
   useClasses: () => ({ classes: [], isLoading: false, error: null }),
 }))
@@ -45,8 +50,10 @@ describe('useFeeSetup generation invalidation parity', () => {
     capturedBackgroundTaskOptions.length = 0
   })
 
-  it('invalidates fee queries after monthly generation success', () => {
-    renderHook(() => useFeeSetup({
+  it('runs monthly generation as page-driven batches, not a background task', () => {
+    // Production has no background worker; the batched hook invalidates the fee queries itself
+    // (see useBatchedMonthlyGeneration.test.jsx).
+    const { result } = renderHook(() => useFeeSetup({
       academicYearId: 1,
       feeType: 'MONTHLY',
       studentClassId: null,
@@ -55,18 +62,8 @@ describe('useFeeSetup generation invalidation parity', () => {
       year: 2026,
     }))
 
-    const monthlyTaskConfig = capturedBackgroundTaskOptions.find(
-      (config) => config.title === 'Generating fees for Sep 2026'
-    )
-
-    expect(monthlyTaskConfig).toBeTruthy()
-    expect(typeof monthlyTaskConfig.onSuccess).toBe('function')
-
-    monthlyTaskConfig.onSuccess()
-
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['feePayments'] })
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['feeSummary'] })
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['generate-preview'] })
+    expect(result.current.generateMutation).toBe(batchedGeneration)
+    expect(capturedBackgroundTaskOptions.find((c) => c.title === 'Generating fees for Sep 2026')).toBeUndefined()
   })
 
   it('invalidates fee queries after annual generation success', () => {

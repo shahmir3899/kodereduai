@@ -218,3 +218,54 @@ class TestReconciliation(ParentBase):
         txn = self.receive(self.bill, '700', status='HELD', held_amount=Decimal('700'))
         KuickpayReconciliationEvent.objects.create(transaction=txn, action='NOTE', details={'note': 'checked'})
         self.assertEqual(txn.reconciliation_events.count(), 1)
+
+
+class TestStudentEndpoint(ParentBase):
+    """The student portal shows the student's own bill, built by the same summary parents get."""
+
+    def make_student_user(self, username, student):
+        from students.models import StudentProfile
+        User = get_user_model()
+        user = User.objects.create_user(
+            username=username, email=f'{username}@test.com', password='pw12345678', role='STUDENT', school=self.school,
+        )
+        UserSchoolMembership.objects.create(user=user, school=self.school, role='STUDENT', is_default=True)
+        if student is not None:
+            StudentProfile.objects.create(user=user, student=student, school=self.school)
+        return user
+
+    def get_own(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.get('/api/students/portal/kuickpay-bill/', HTTP_X_SCHOOL_ID=str(self.school.id))
+
+    def test_a_student_sees_their_own_active_bill(self):
+        _gen(self.school, 1, 2026, [self.tuition])
+        body = self.get_own(self.make_student_user('student000001', self.student)).json()
+        self.assertTrue(body['enabled'])
+        self.assertEqual(body['active_bill']['consumer_number'],
+                         KuickpayBill.objects.get(student_ref=self.student.id).consumer_number)
+        self.assertEqual(body, parent_summary.build_parent_summary(self.student))
+
+    def test_a_student_never_sees_another_students_number(self):
+        _gen(self.school, 1, 2026, [self.tuition])
+        other = KuickpayBill.objects.get(student_ref=self.student2.id).consumer_number
+        body = self.get_own(self.make_student_user('student000001', self.student)).json()
+        self.assertNotIn(other, str(body))
+
+    def test_a_school_without_kuickpay_shows_nothing(self):
+        from finance.models import KuickpaySchoolMapping
+        KuickpaySchoolMapping.objects.filter(pk=self.mapping.pk).update(is_enabled=False)
+        body = self.get_own(self.make_student_user('student000001', self.student)).json()
+        self.assertEqual(body, {'enabled': False, 'active_bill': None, 'history': []})
+
+    def test_a_student_account_without_a_linked_student_gets_404(self):
+        self.assertEqual(self.get_own(self.make_student_user('student000002', None)).status_code, 404)
+
+    def test_a_parent_cannot_use_the_student_endpoint(self):
+        parent = self.make_parent('parent0000001', self.student)
+        self.assertEqual(self.get_own(parent).status_code, 403)
+
+    def test_anonymous_requests_are_rejected(self):
+        response = APIClient().get('/api/students/portal/kuickpay-bill/')
+        self.assertIn(response.status_code, (401, 403))

@@ -370,6 +370,10 @@ class AdmissionEnquiryViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.M
                                             amount_paid=0,
                                             academic_year_id=academic_year_id,
                                         )
+                                        if ft == 'MONTHLY':
+                                            # Kuickpay number on the new student's first voucher.
+                                            from finance.kuickpay.bills import issue_after_fee_change
+                                            issue_after_fee_change(school_id, student.id, y, m)
                                         fees_generated_count += 1
                                         student_fees.append(ft)
                         break

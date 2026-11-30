@@ -61,8 +61,13 @@ def generate_monthly_fees_task(
     self, school_id, month, year, class_id=None, session_class_id=None, academic_year_id=None,
     monthly_category_ids=None,
     conflict_strategy='skip',
+    only_student_ids=None, activate_kuickpay=True, notify=True,
 ):
-    """Bulk generate fee payment records for a month/year, per monthly category."""
+    """Bulk generate fee payment records for a month/year, per monthly category.
+
+    ``only_student_ids`` limits the run to those students (within the same scope): the page-driven
+    batched path uses it with ``activate_kuickpay``/``notify`` off and does both once, itself.
+    """
     from core.task_utils import update_task_progress, mark_task_success, mark_task_failed
 
     task_id = self.request.id
@@ -115,6 +120,8 @@ def generate_monthly_fees_task(
             year=year,
             month=month,
         )
+        if only_student_ids is not None:
+            student_qs = student_qs.filter(id__in=list(only_student_ids))
         students = list(student_qs)
         student_ids = [s.id for s in students]
 
@@ -311,9 +318,10 @@ def generate_monthly_fees_task(
         # reason as the notification below (generation already committed); kuickpay_sweep_task
         # repairs anything this misses. A school with no enabled Kuickpay mapping returns at once.
         try:
-            from finance.kuickpay.bills import activate_bills_for_scope
+            if activate_kuickpay:
+                from finance.kuickpay.bills import activate_bills_for_scope
 
-            activate_bills_for_scope(school_id, year, month, student_ids=student_ids)
+                activate_bills_for_scope(school_id, year, month, student_ids=student_ids)
         except Exception as e:
             logger.error(f"Kuickpay bill activation failed for school {school_id} ({month}/{year}): {e}")
 
@@ -321,7 +329,7 @@ def generate_monthly_fees_task(
         # instead of waiting on the old day-5/day-8 Celery Beat schedule.
         # Non-fatal — generation already succeeded, a notification hiccup
         # shouldn't turn that into a task failure.
-        if created_count or updated_count:
+        if notify and (created_count or updated_count):
             try:
                 from schools.models import School
                 from notifications.triggers import trigger_fee_pending_in_app

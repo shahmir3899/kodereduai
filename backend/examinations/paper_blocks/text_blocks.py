@@ -50,35 +50,13 @@ def option_key(index: int, labels=None) -> str:
 def attempt_note(block: Dict[str, Any], labels=None) -> str:
     attempt = (block.get('data') or {}).get('attempt')
     count = len(items_of(block))
+    if block.get('type') == 'custom':
+        from .parts import first_list
+        holder = first_list(block) or {}
+        attempt, count = holder.get('attempt'), len([i for i in holder.get('items') or [] if isinstance(i, dict)])
     if isinstance(attempt, int) and not isinstance(attempt, bool) and 0 < attempt < count:
         return (labels or EN)['attempt'].format(n=attempt)
     return ''
-
-
-def shuffled_right(block: Dict[str, Any]) -> List[str]:
-    """Column B in a fixed shuffled order: the same paper always prints the same way, but the answer
-    is not simply next to its question. Seeded from the block's id (or its content)."""
-    rights = [str(item.get('right') or '') for item in items_of(block)]
-    seed_text = str(block.get('id') or '') or '|'.join(rights)
-    rng = random.Random(int(hashlib.sha1(seed_text.encode('utf-8')).hexdigest()[:12], 16))
-    order = list(range(len(rights)))
-    for _ in range(5):
-        rng.shuffle(order)
-        if len(order) < 2 or any(i != j for i, j in enumerate(order)):
-            break
-    return [rights[i] for i in order]
-
-
-def _option_columns(block: Dict[str, Any], options: List[Dict[str, Any]]) -> int:
-    setting = str((block.get('data') or {}).get('columns') or 'auto')
-    if setting in ('1', '2', '4'):
-        return int(setting)
-    if any(o.get('picture') for o in options):
-        return 4 if len(options) <= 4 else 2
-    longest = max((len(sanitize_for_docx(o.get('text') or '')) for o in options), default=0)
-    if longest <= 14 and len(options) <= 4:
-        return 4
-    return 2 if longest <= 34 else 1
 
 
 # ---------------------------------------------------------------- HTML
@@ -138,89 +116,8 @@ def _picture_img(store, ref, css_class='qpic') -> str:
     return f'<img class="{css_class}" src="{escape(uri, quote=True)}" alt="">'
 
 
-def _part(label: str, inner: str, extra: str = '') -> str:
-    return f'<li class="part"><span class="pn">({escape(label)})</span><div class="pt">{inner}</div>{extra}</li>'
-
-
 def _lines_html(count: int) -> str:
     return f'<div class="lines">{"<div></div>" * count}</div>' if count > 0 else ''
-
-
-def _mcq_html(block, store, labels=None) -> str:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    parts = []
-    for index, item in enumerate(items_of(block), start=1):
-        options = [o if isinstance(o, dict) else {'text': o} for o in (item.get('options') or [])][:6]
-        columns = _option_columns(block, options)
-        cells = ''.join(
-            f'<span class="opt"><b>{option_key(i, labels)}.</b> {_rich(o.get("text"))}{_picture_img(store, o.get("picture"), "")}</span>'
-            for i, o in enumerate(options)
-        )
-        inner = f'{_picture_img(store, item.get("picture"))}{_rich(item.get("text"))}<div class="opts c{columns}">{cells}</div>'
-        parts.append(_part(part_label(index, style, labels), inner))
-    return f'<ol class="parts">{"".join(parts)}</ol>'
-
-
-def _true_false_html(block, store, labels=None) -> str:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    return '<ol class="parts">' + ''.join(
-        _part(part_label(i, style, labels), f'{_picture_img(store, item.get("picture"))}{_rich(item.get("text"))}',
-              f'<span class="tf">{(labels or EN)["true_false"]}</span>')
-        for i, item in enumerate(items_of(block), start=1)
-    ) + '</ol>'
-
-
-def _fill_blank_html(block, store, labels=None) -> str:
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    parts = []
-    for index, item in enumerate(items_of(block), start=1):
-        text = _rich(item.get('text'))
-        text, found = BLANK.subn('<span class="blank"></span>', text)
-        if not found:
-            text += ' <span class="blank"></span>'
-        parts.append(_part(part_label(index, style, labels), f'{_picture_img(store, item.get("picture"))}{text}'))
-    return f'<ol class="parts">{"".join(parts)}</ol>'
-
-
-def _written_html(default_lines: int) -> Callable:
-    def render(block, store, labels=None) -> str:
-        data = block.get('data') or {}
-        style = data.get('numbering') or 'roman'
-        lines = data.get('lines') if isinstance(data.get('lines'), int) else default_lines
-        return '<ol class="parts">' + ''.join(
-            _part(part_label(i, style, labels),
-                  f'{_picture_img(store, item.get("picture"))}{_rich(item.get("text"))}{_lines_html(lines)}')
-            for i, item in enumerate(items_of(block), start=1)
-        ) + '</ol>'
-    return render
-
-
-def _matching_html(block, store, labels=None) -> str:
-    labels = labels or EN
-    lefts = [str(item.get('left') or '') for item in items_of(block)]
-    rights = shuffled_right(block)
-    rows = ''.join(
-        f'<tr><td><b>{i}.</b> {escape(left)}</td><td><b>{_right_key(i, labels)}.</b> {escape(right)}</td></tr>'
-        for i, (left, right) in enumerate(zip(lefts, rights), start=1)
-    )
-    return (f'<table class="matching"><tr><th>{labels["column_a"]}</th><th>{labels["column_b"]}</th></tr>'
-            f'{rows}</table>')
-
-
-def _right_key(index: int, labels) -> str:
-    """Column B is lettered a, b, c (الف، ب، ج on Urdu papers)."""
-    return urdu_letter(index) if _urdu(labels) else chr(96 + index)
-
-
-HTML_RENDERERS: Dict[str, Callable] = {
-    'mcq': _mcq_html,
-    'true_false': _true_false_html,
-    'fill_blank': _fill_blank_html,
-    'short_answer': _written_html(2),
-    'long_answer': _written_html(8),
-    'essay': _written_html(15),
-    'matching': _matching_html,
-}
 
 
 # ---------------------------------------------------------------- Word
@@ -343,98 +240,6 @@ def _picture_png(store, ref):
     if holder.items[0][0] == 'picture' and store.png_image(holder.items[0][1]['name']) is None:
         return None
     return io.BytesIO(to_png(holder, store, scale=3))
-
-
-def _mcq_docx(doc, block, store, labels=None) -> None:
-    from docx.shared import Mm, Pt
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    for index, item in enumerate(items_of(block), start=1):
-        _rich_part(doc, part_label(index, style, labels), item.get('text'))
-        picture = _picture_png(store, item.get('picture'))
-        if picture:
-            doc.add_picture(picture, width=Mm(35))
-        options = [o if isinstance(o, dict) else {'text': o} for o in (item.get('options') or [])][:6]
-        if not options:
-            continue
-        columns = _option_columns(block, options)
-        rows = (len(options) + columns - 1) // columns
-        table = doc.add_table(rows=rows, cols=columns)
-        _no_borders(table)
-        for i, option in enumerate(options):
-            cell = table.cell(i // columns, i % columns)
-            cell_paragraph = cell.paragraphs[0]
-            cell_paragraph.paragraph_format.left_indent = Mm(9) if i % columns == 0 else Mm(0)
-            cell_paragraph.paragraph_format.space_after = Pt(1)
-            cell_paragraph.add_run(f'{option_key(i, labels)}. ').bold = True
-            cell_paragraph.add_run(_plain(option.get('text')))
-            option_picture = _picture_png(store, option.get('picture'))
-            if option_picture:
-                cell_paragraph.add_run().add_picture(option_picture, width=Mm(22))
-
-
-def _true_false_docx(doc, block, store, labels=None) -> None:
-    from docx.shared import Mm
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    for index, item in enumerate(items_of(block), start=1):
-        _rich_part(doc, part_label(index, style, labels), item.get('text'), right=(labels or EN)['true_false'])
-        picture = _picture_png(store, item.get('picture'))
-        if picture:
-            doc.add_picture(picture, width=Mm(35))
-
-
-def _fill_blank_docx(doc, block, store, labels=None) -> None:
-    from docx.shared import Mm
-    style = (block.get('data') or {}).get('numbering') or 'roman'
-    for index, item in enumerate(items_of(block), start=1):
-        text, found = BLANK.subn('____________', _plain(item.get('text')))
-        _part_paragraph(doc, part_label(index, style, labels), text if found else f'{text} ____________')
-        picture = _picture_png(store, item.get('picture'))
-        if picture:
-            doc.add_picture(picture, width=Mm(35))
-
-
-def _written_docx(default_lines: int) -> Callable:
-    def render(doc, block, store, labels=None) -> None:
-        from docx.shared import Mm, Pt
-        data = block.get('data') or {}
-        style = data.get('numbering') or 'roman'
-        lines = data.get('lines') if isinstance(data.get('lines'), int) else default_lines
-        for index, item in enumerate(items_of(block), start=1):
-            _rich_part(doc, part_label(index, style, labels), item.get('text'))
-            picture = _picture_png(store, item.get('picture'))
-            if picture:
-                doc.add_picture(picture, width=Mm(45))
-            for _ in range(lines):
-                line = doc.add_paragraph()
-                line.paragraph_format.left_indent = Mm(9)
-                line.paragraph_format.space_before = Pt(10)
-                line.paragraph_format.space_after = Pt(0)
-                _bottom_rule(line)
-    return render
-
-
-def _matching_docx(doc, block, store, labels=None) -> None:
-    labels = labels or EN
-    lefts = [str(item.get('left') or '') for item in items_of(block)]
-    rights = shuffled_right(block)
-    table = doc.add_table(rows=len(lefts) + 1, cols=2)
-    table.style = 'Table Grid'
-    for col, heading in enumerate((labels['column_a'], labels['column_b'])):
-        table.cell(0, col).paragraphs[0].add_run(heading).bold = True
-    for i, (left, right) in enumerate(zip(lefts, rights), start=1):
-        table.cell(i, 0).paragraphs[0].add_run(f'{i}. {left}')
-        table.cell(i, 1).paragraphs[0].add_run(f'{_right_key(i, labels)}. {right}')
-
-
-DOCX_RENDERERS: Dict[str, Callable] = {
-    'mcq': _mcq_docx,
-    'true_false': _true_false_docx,
-    'fill_blank': _fill_blank_docx,
-    'short_answer': _written_docx(2),
-    'long_answer': _written_docx(8),
-    'essay': _written_docx(15),
-    'matching': _matching_docx,
-}
 
 
 def has_math(document: Dict[str, Any]) -> bool:

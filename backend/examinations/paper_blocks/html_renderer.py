@@ -4,10 +4,9 @@ import re
 from html import escape
 from typing import Any, Dict, List
 
-from .layouts import build_scene
+from .parts_html import PARTS_CSS, render_block_html
 from .registry import block_marks, block_to_fill, format_marks, is_question, question_blocks, total_marks
-from .scene import to_svg
-from .text_blocks import HTML_RENDERERS, TEXT_CSS, attempt_note, has_math
+from .text_blocks import TEXT_CSS, attempt_note, has_math
 from .urdu import URDU_FONT, document_has_urdu, font_face_css, is_rtl, isolate_latin, labels_for
 
 _ORDINAL = re.compile(r'\b(\d+)(st|nd|rd|th)\b')
@@ -80,7 +79,7 @@ html[dir="rtl"] .q-title { font-size: 13pt; }
 /* Numbers, marks and equations keep their own direction inside an Urdu line. */
 .marks, .math, .katex, .blank { unicode-bidi: isolate; }
 .math, .katex { direction: ltr; }
-""" + TEXT_CSS.replace('%', '%%')
+""" + TEXT_CSS.replace('%', '%%') + PARTS_CSS.replace('%', '%%')
 
 
 def _text(value: Any) -> str:
@@ -207,6 +206,16 @@ def _open(block: Dict[str, Any], classes: str, interactive: bool) -> str:
     return f'<section class="{classes}" data-block="{escape(str(block.get("id") or ""), quote=True)}">'
 
 
+def _parts_html(number: int, block: Dict[str, Any], store, labels: Dict[str, str], rtl: bool, interactive: bool) -> str:
+    from .designs import to_old_block
+    old = to_old_block(block)
+    if old is not None and old['type'] == 'oral':
+        return _oral_html(number, dict(old, id=block.get('id')), labels, interactive).replace(
+            _open(dict(old, id=block.get('id')), 'q', interactive), _open(block, 'q', interactive), 1)
+    body, drawing = render_block_html(block, store, labels, rtl)
+    return f'{_open(block, "q" if drawing else "q text", interactive)}{_title_html(number, block, labels)}{body}</section>'
+
+
 def _oral_html(number: int, block: Dict[str, Any], labels: Dict[str, str], interactive: bool = False) -> str:
     rows = []
     for index, item in enumerate((block.get('data') or {}).get('items') or [], start=1):
@@ -224,7 +233,9 @@ def render_html(document: Dict[str, Any], store, interactive: bool = False, show
     labels = labels_for(document)
     body: List[str] = [_header_html(document, labels)]
     number = 0
-    for block in document.get('blocks') or []:
+    # Every question is made of parts (Question Parts Phase 4); an old-type one is turned into parts here.
+    from .designs import to_parts_blocks
+    for block in to_parts_blocks(document.get('blocks') or []):
         if not isinstance(block, dict):
             continue
         if not is_question(block):
@@ -232,15 +243,7 @@ def render_html(document: Dict[str, Any], store, interactive: bool = False, show
             body.append(f'<h2 class="section"{mark}>{_text(block.get("title"))}</h2>')
             continue
         number += 1
-        text_renderer = HTML_RENDERERS.get(block.get('type'))
-        if text_renderer is not None:
-            body.append(f'{_open(block, "q text", interactive)}{_title_html(number, block, labels)}{text_renderer(block, store, labels)}</section>')
-            continue
-        scene = build_scene(block, rtl)
-        if scene is None:
-            body.append(_oral_html(number, block, labels, interactive))
-        else:
-            body.append(f'{_open(block, "q", interactive)}{_title_html(number, block, labels)}{to_svg(scene, store)}</section>')
+        body.append(_parts_html(number, block, store, labels, rtl, interactive))
     if not interactive:
         return page_html(document, ''.join(body))
     show_attr = escape(str(show or ''), quote=True)

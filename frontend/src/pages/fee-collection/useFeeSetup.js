@@ -3,9 +3,9 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { financeApi, studentsApi } from '../../services/api'
 import { useBackgroundTask } from '../../hooks/useBackgroundTask'
+import { useBatchedMonthlyGeneration } from './useBatchedMonthlyGeneration'
 import { useClasses } from '../../hooks/useClasses'
 
-const formatGenerationPeriod = (month, year) => new Date(year, month - 1).toLocaleString('en-US', { month: 'short', year: 'numeric' })
 
 /**
  * Data hook for FeeSetupPage — fee structures + record generation.
@@ -76,16 +76,8 @@ export function useFeeSetup({ academicYearId, feeType, studentClassId, structure
     },
   })
 
-  const generateMutation = useBackgroundTask({
-    mutationFn: (data) => financeApi.generateMonthly(data),
-    taskType: 'FEE_GENERATION',
-    title: `Generating fees for ${formatGenerationPeriod(month, year)}`,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['feePayments'] })
-      queryClient.invalidateQueries({ queryKey: ['feeSummary'] })
-      queryClient.invalidateQueries({ queryKey: ['generate-preview'] })
-    },
-  })
+  // Page-driven batches with a progress bar (production has no background worker).
+  const generateMutation = useBatchedMonthlyGeneration()
 
 
   const generateAnnualMutation = useBackgroundTask({

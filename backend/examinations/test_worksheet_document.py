@@ -6,11 +6,14 @@ from decimal import Decimal
 
 import pytest
 
+from examinations.parts_view_for_tests import items, view
 from examinations.models import (
     ExamPaper, PaperFeedback, PaperQuestion, PaperUpload, Question, Worksheet, WorksheetItem,
 )
 
 SHEETS = '/api/examinations/worksheets/'
+# A new worksheet starts with the compact header and no questions (views.py, since 2026-11-23).
+NEW_SHEET = {'header': {'header_style': 'compact'}}
 PAPERS = '/api/examinations/exam-papers/'
 
 
@@ -69,7 +72,7 @@ class TestSavingWorksheetBlocks:
         # Ungraded practice: no marks on the sheet, 0 on the bank question (the column cannot be empty).
         assert [r.marks_override for r in rows] == [None, None, None]
         assert {r.question.marks for r in rows} == {Decimal('0')}
-        assert rows[0].question.type_data['block']['data']['rows'][0] == {'picture': 'star', 'count': 3}
+        assert view(rows[0].question.type_data['block'])['rows'][0] == {'picture': 'star', 'count': 3}
         assert rows[1].item_snapshot['question_text'] == 'Why?'
         assert all('marks' not in b for b in worksheet.document['blocks'])
         assert not PaperQuestion.objects.filter(question__in=[r.question for r in rows]).exists()
@@ -84,8 +87,8 @@ class TestSavingWorksheetBlocks:
         worksheet.refresh_from_db()
         document = worksheet.document
         first_ids = sorted(worksheet.items.values_list('question_id', flat=True))
-        document['blocks'][2]['data']['items'] = document['blocks'][2]['data']['items'][:1]
-        document['blocks'][2]['data']['items'][0]['text'] = 'Why not?'
+        document['blocks'][2]['data']['parts'][0]['items'] = items(document['blocks'][2])[:1]
+        items(document['blocks'][2])[0]['q']['text'] = 'Why not?'
         assert _autosave(api, seed_data, worksheet, {'document': document}).status_code == 200
         rows = list(worksheet.items.select_related('question').order_by('item_order'))
         assert len(rows) == 2
@@ -110,7 +113,7 @@ class TestSavingWorksheetBlocks:
         response = _autosave(api, seed_data, worksheet, {'document': _document()}, who='teacher')
         assert response.status_code in (403, 404)
         worksheet.refresh_from_db()
-        assert worksheet.document == {}
+        assert worksheet.document == NEW_SHEET
 
 
 @pytest.mark.django_db
@@ -127,7 +130,7 @@ class TestWorksheetWithoutSubject:
         assert response.status_code == 400
         assert 'subject' in response.json()['document'][0]
         no_subject.refresh_from_db()
-        assert no_subject.document == {} and no_subject.items.count() == 0
+        assert no_subject.document == NEW_SHEET and no_subject.items.count() == 0
 
     def test_a_subject_sent_with_the_blocks_counts(self, api, seed_data, no_subject):
         response = _autosave(api, seed_data, no_subject,
@@ -171,7 +174,7 @@ class TestWorksheetPages:
         html = response.content.decode()
         assert 'Count and write.' in html and 'paper-picture-library' not in html
         worksheet.refresh_from_db()
-        assert worksheet.document == {}
+        assert worksheet.document == NEW_SHEET
 
     def test_pdf_is_refused_and_word_uses_the_block_renderer(self, api, seed_data, worksheet):
         from docx import Document
@@ -189,7 +192,7 @@ class TestWorksheetPages:
         clone = Worksheet.objects.get(id=clone_id)
         assert clone.document == worksheet.document
         document = clone.document
-        document['blocks'][2]['data']['items'][0]['text'] = 'Changed in the copy'
+        items(document['blocks'][2])[0]['q']['text'] = 'Changed in the copy'
         assert _autosave(api, seed_data, clone, {'document': document}).status_code == 200
         original = worksheet.items.select_related('question').order_by('item_order')[1].question
         assert original.question_text == 'Why?'
@@ -210,10 +213,10 @@ class TestOldWorksheets:
         assert body['converted'] is True
         [block] = body['document']['blocks']
         # The old PDF printed each item's marks (the bank default, 1), so the converted block keeps them.
-        assert block['type'] == 'short_answer' and block['marks'] == 2.0
-        assert [i['text'] for i in block['data']['items']] == ['What is 2 + 2?', 'What is 3 + 3?']
+        assert (block['type'], block['design'], block['marks']) == ('custom', 'short_answer', 2.0)
+        assert [i['text'] for i in view(block)['items']] == ['What is 2 + 2?', 'What is 3 + 3?']
         worksheet.refresh_from_db()
-        assert worksheet.document == {}
+        assert worksheet.document == NEW_SHEET
         # Since Phase 7 an old worksheet prints from print-html too (converted on the fly).
         page = api.get(f'{SHEETS}{worksheet.id}/print-html/', *_ctx(seed_data))
         assert page.status_code == 200 and 'What is 3 + 3?' in page.content.decode()
@@ -253,7 +256,7 @@ class TestQuestionsSharedWithPapers:
         _autosave(api, seed_data, worksheet, {'document': document})
         worksheet.refresh_from_db()
         document = worksheet.document
-        document['blocks'][0]['data']['items'][0]['text'] = 'Why, on the worksheet?'
+        items(document['blocks'][0])[0]['q']['text'] = 'Why, on the worksheet?'
         assert _autosave(api, seed_data, worksheet, {'document': document}).status_code == 200
         question.refresh_from_db()
         assert question.question_text == 'Why?'
@@ -264,7 +267,7 @@ class TestQuestionsSharedWithPapers:
         WorksheetItem.objects.create(worksheet=worksheet, question=question, item_order=1)
         paper.refresh_from_db()
         document = paper.document
-        document['blocks'][0]['data']['items'][0]['text'] = 'Why, on the paper?'
+        items(document['blocks'][0])[0]['q']['text'] = 'Why, on the paper?'
         assert api.post(f'{PAPERS}{paper.id}/autosave/', {'document': document}, *_ctx(seed_data)).status_code == 200
         question.refresh_from_db()
         assert question.question_text == 'Why?'

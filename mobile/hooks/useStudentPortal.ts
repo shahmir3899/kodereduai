@@ -5,6 +5,7 @@ import type {
   ExamScheduleExam, LibraryIssue, PortalAssignment, PortalAttendance, PortalDashboard, PortalFee,
   DayStatusMap, PortalResultExam, PortalStudent, PortalTimetable, PortalTransport,
 } from '../services/studentPortal';
+import type { KuickpayBillSummary } from '../services/kuickpayBill';
 import { useScopedQuery } from './useScopedQuery';
 
 // The signed-in student's own data. Marks, fees and attendance are not on the persisted list
@@ -28,6 +29,11 @@ export function useStudentAttendance(year: number, month: number) {
 export function useStudentFees() {
   return useScopedQuery('feeSummary', ['student'], async () =>
     listOf<PortalFee>((await studentPortalApi.getFees()).data));
+}
+
+export function useStudentKuickpayBill() {
+  return useScopedQuery('feeSummary', ['kuickpayBill'], async () =>
+    (await studentPortalApi.getKuickpayBill()).data as KuickpayBillSummary);
 }
 
 // 'timetable' is persisted, so the week still shows offline.

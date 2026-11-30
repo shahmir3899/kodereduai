@@ -20,20 +20,19 @@ from django.conf import settings
 
 from .models import ExamPaper, PaperQuestion, Question, QuestionType, Worksheet, WorksheetItem
 from .paper_blocks.registry import (
-    BLOCK_TYPES, DOCUMENT_VERSION, LAYOUT_BLOCKS, block_to_fill, document_to_fill, item_to_fill, per_item_marks,
-    picture_refs, total_marks, validate_document,
+    BLOCK_TYPES, DOCUMENT_VERSION, LAYOUT_BLOCKS, block_to_fill, document_to_fill, per_item_marks,
+    is_parts, picture_refs, total_marks, validate_document,
 )
+from .paper_blocks import parts as parts_mod
 
 # Header settings a teacher can change per paper; everything else in the header comes from the paper.
 HEADER_OPTIONS = {'marks_table', 'show_time_marks', 'sign_label', 'exam_title', 'show_logo', 'header_style'}
-BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id'}
+BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id', 'design'}
 
 TYPE_TO_BLOCK = {
     'MCQ': 'mcq', 'TRUE_FALSE': 'true_false', 'FILL_BLANK': 'fill_blank', 'SHORT': 'short_answer',
     'LONG': 'long_answer', 'ESSAY': 'essay', 'MATCHING': 'matching',
 }
-# Blocks whose whole content is one bank question (the rest: one question per part).
-WHOLE_BLOCK_QUESTIONS = {name for name, spec in BLOCK_TYPES.items() if spec['kind'] == 'activity'} | {'matching'}
 
 
 def _new_id() -> str:
@@ -103,10 +102,11 @@ def print_problems(owner, document: Any) -> List[str]:
 def normalize_document(document: Dict[str, Any]) -> Dict[str, Any]:
     """A clean copy: known keys only, every block with an id (the editor and the question bank both
     find blocks by it)."""
+    from .paper_blocks.designs import to_parts_blocks
     header = {k: v for k, v in (document.get('header') or {}).items() if k in HEADER_OPTIONS}
     blocks = []
     seen = set()
-    for raw in document.get('blocks') or []:
+    for raw in to_parts_blocks(document.get('blocks') or []):
         block = {k: deepcopy(v) for k, v in raw.items() if k in BLOCK_KEYS}
         if not isinstance(block.get('id'), str) or not block['id'] or block['id'] in seen or len(block['id']) > 40:
             block['id'] = _new_id()
@@ -115,6 +115,10 @@ def normalize_document(document: Dict[str, Any]) -> Dict[str, Any]:
             block.pop('marks', None)
             block.pop('data', None)
             block.pop('question_id', None)
+        if is_parts(block):
+            block['data'] = {'parts': parts_mod.normalize_parts(parts_mod.block_parts(block))}
+        else:
+            block.pop('design', None)
         blocks.append(block)
     return {
         'version': DOCUMENT_VERSION,
@@ -263,8 +267,13 @@ def render_document(paper, document: Optional[Dict[str, Any]] = None) -> Dict[st
         'direction': direction,
         'footer': f"{header['exam_title']} — {class_word}: {where}",
         'header': header,
-        'blocks': document.get('blocks') or [],
+        'blocks': _parts_blocks(document.get('blocks') or []),
     }
+
+
+def _parts_blocks(blocks):
+    from .paper_blocks.designs import to_parts_blocks
+    return to_parts_blocks(blocks)
 
 
 LOGO_MAX_PX = 400
@@ -345,29 +354,6 @@ def _text_question_fields(block_type: str, item: Dict[str, Any]) -> Dict[str, An
     return fields
 
 
-def _block_question_fields(block: Dict[str, Any]) -> Dict[str, Any]:
-    fields = {
-        'question_text': str(block.get('title') or BLOCK_TYPES[block['type']]['label']),
-        'option_a': '', 'option_b': '', 'option_c': '', 'option_d': '',
-        'correct_answer': '', 'answer_text': '',
-    }
-    if block['type'] == 'matching':
-        items = [item for item in (block.get('data') or {}).get('items') or [] if isinstance(item, dict)]
-        # The question bank's own shape (two lists linked by index), the one its form and serializer use, so a
-        # matching question made here opens there with its pairs. matching_pairs reads either shape back.
-        fields.update(question_type=QuestionType.MATCHING, type_data={
-            'left_items': [str(item.get('left') or '') for item in items],
-            'right_items': [str(item.get('right') or '') for item in items],
-            'pairs': [{'left': index, 'right': index} for index in range(len(items))],
-        })
-    else:
-        fields.update(
-            question_type=QuestionType.ACTIVITY,
-            type_data={'block': {k: deepcopy(block.get(k)) for k in ('type', 'title', 'marks', 'data')}},
-        )
-    return fields
-
-
 def _same_content(question: Question, name: str, value: Any, fields: Dict[str, Any]) -> bool:
     """Whether a bank question already holds this field. Matching pairs are compared as pairs, not as stored, so a
     question kept in the block editor's older text-pair shape is still recognised as unchanged (no needless copy)."""
@@ -412,10 +398,77 @@ def _save_question(owner: '_Owner', user, question_id: Any, fields: Dict[str, An
     return question
 
 
+def _parts_items(block: Dict[str, Any]) -> List[Dict[str, Any]]:
+    holder = parts_mod.first_list(block)
+    return [i for i in (holder or {}).get('items') or [] if isinstance(i, dict)]
+
+
+# Parts designs whose numbered parts each become one bank question of the old type with the same name.
+TEXT_DESIGNS = {'mcq', 'true_false', 'fill_blank', 'short_answer', 'long_answer', 'essay'}
+
+
+def _per_item_design(block: Dict[str, Any]) -> bool:
+    return block.get('design') in TEXT_DESIGNS and parts_mod.first_list(block) is not None
+
+
+def _parts_item_fields(block: Dict[str, Any], item: Dict[str, Any]) -> Dict[str, Any]:
+    """One numbered part of a parts question in the old text type's shape, so the bank keeps the same question
+    types (and marks entry, coverage and reuse keep working)."""
+    holder = parts_mod.first_list(block)
+    resolved = list(parts_mod.walk(parts_mod.resolve_item(holder.get('template') or [], item)))
+    old: Dict[str, Any] = {'bloom_level': item.get('bloom_level')}
+    for part in resolved:
+        kind = part.get('kind')
+        if kind in ('text', 'blanks') and 'text' not in old:
+            old['text'] = part.get('text') or ''
+            if kind == 'blanks':
+                old['answers'] = part.get('answers') or []
+        elif kind == 'picture' and part.get('picture') and 'picture' not in old:
+            old['picture'] = part['picture']
+        elif kind == 'options':
+            old['options'] = part.get('options') or []
+            answer = part.get('answer') or []
+            first = answer[0] if answer else None
+            old['answer'] = 'ABCDEF'[first] if isinstance(first, int) and 0 <= first < 6 else ''
+        elif kind == 'true_false':
+            old['answer'] = part.get('answer') or ''
+        elif kind == 'writing' and part.get('answer'):
+            old['answer'] = part['answer']
+    return _text_question_fields(block['design'], old)
+
+
+def _parts_block_fields(block: Dict[str, Any]) -> Dict[str, Any]:
+    """A whole parts question as one bank question: MATCHING for a two-column text matching, ACTIVITY (the block
+    itself, as today's activity types) for everything else."""
+    fields = {
+        'question_text': str(block.get('title') or 'Question'),
+        'option_a': '', 'option_b': '', 'option_c': '', 'option_d': '',
+        'correct_answer': '', 'answer_text': '',
+    }
+    parts = parts_mod.block_parts(block)
+    first = parts[0] if parts and isinstance(parts[0], dict) else {}
+    columns = first.get('columns') if first.get('kind') == 'columns' else None
+    if (block.get('design') == 'matching' and isinstance(columns, list) and len(columns) == 2
+            and all(isinstance(p, dict) and p.get('kind') == 'text' for column in columns for p in column)):
+        from .html_sanitize import sanitize_for_docx
+        lefts = [sanitize_for_docx(p.get('text') or '') for p in columns[0]]
+        rights = [sanitize_for_docx(p.get('text') or '') for p in columns[1]]
+        pairs = [{'left': a[1], 'right': b[1]} for a, b in (first.get('answer') or [])
+                 if a[0] == 0 and b[0] == 1 and a[1] < len(lefts) and b[1] < len(rights)]
+        fields.update(question_type=QuestionType.MATCHING,
+                      type_data={'left_items': lefts, 'right_items': rights, 'pairs': pairs})
+        return fields
+    fields.update(question_type=QuestionType.ACTIVITY,
+                  type_data={'block': {k: deepcopy(block.get(k)) for k in ('type', 'design', 'title', 'marks', 'data')}})
+    return fields
+
+
 def _referenced_question_ids(document: Dict[str, Any]) -> List[int]:
     ids = []
     for block in document.get('blocks') or []:
         candidates = [block] + [i for i in ((block.get('data') or {}).get('items') or []) if isinstance(i, dict)]
+        if is_parts(block):
+            candidates += _parts_items(block)
         ids.extend(c['question_id'] for c in candidates
                    if isinstance(c.get('question_id'), int) and not isinstance(c.get('question_id'), bool))
     return ids
@@ -483,33 +536,33 @@ def sync_questions(paper, document: Dict[str, Any], user) -> Dict[str, Any]:
         block_type = block['type']
         if block_type in LAYOUT_BLOCKS:
             continue
-        if block_type in WHOLE_BLOCK_QUESTIONS:
+        if is_parts(block) and _per_item_design(block):
+            item_marks = (None if owner.is_worksheet and block.get('marks') is None
+                          else _decimal(per_item_marks(block) or 0))
+            holder = parts_mod.first_list(block)
+            for item in _parts_items(block):
+                if parts_mod.item_to_fill(holder, item):
+                    keep_unfinished(item, block['id'], item_marks)
+                    continue
+                question = _save_question(owner, user, first_use(item.get('question_id')),
+                                          _parts_item_fields(block, item), item_marks or Decimal('0'), reusable, others)
+                item['question_id'] = question.id
+                used.add(question.id)
+                reusable.setdefault(question.id, question)
+                attach(question, block['id'], item_marks)
+            continue
+        if is_parts(block):
             marks = _block_marks_or_none(owner, block.get('marks'))
             if block_to_fill(block):
                 keep_unfinished(block, block['id'], marks)
                 continue
-            question = _save_question(owner, user, first_use(block.get('question_id')), _block_question_fields(block),
+            question = _save_question(owner, user, first_use(block.get('question_id')), _parts_block_fields(block),
                                       marks or Decimal('0'), reusable, others)
             block['question_id'] = question.id
             used.add(question.id)
             reusable.setdefault(question.id, question)
             attach(question, block['id'], marks)
             continue
-        item_marks = (None if owner.is_worksheet and block.get('marks') is None
-                      else _decimal(per_item_marks(block) or 0))
-        for item in (block.get('data') or {}).get('items') or []:
-            if not isinstance(item, dict):
-                continue
-            if item_to_fill(block_type, item):
-                keep_unfinished(item, block['id'], item_marks)
-                continue
-            question = _save_question(owner, user, first_use(item.get('question_id')),
-                                      _text_question_fields(block_type, item), item_marks or Decimal('0'),
-                                      reusable, others)
-            item['question_id'] = question.id
-            used.add(question.id)
-            reusable.setdefault(question.id, question)
-            attach(question, block['id'], item_marks)
 
     owner.links().exclude(id__in=kept).delete()
     return document
@@ -695,8 +748,10 @@ def _kept_header(owner) -> Dict[str, Any]:
 def document_for_editor(paper) -> Tuple[Dict[str, Any], bool]:
     """(document, converted). ``converted`` is True when it was made from an old-style paper."""
     if paper.document and paper.document.get('blocks') is not None:
-        return paper.document, False
+        # Saved before Phase 4: its old-type questions open as parts (and are saved as parts next time).
+        return {**paper.document, 'blocks': _parts_blocks(paper.document.get('blocks'))}, False
     if not paper.structure and not _Owner(paper).links().exists():
         # A new, empty paper: nothing to convert.
         return {'version': DOCUMENT_VERSION, 'direction': 'ltr', 'header': _kept_header(paper), 'blocks': []}, False
-    return convert_old_paper(paper), True
+    converted = convert_old_paper(paper)
+    return {**converted, 'blocks': _parts_blocks(converted['blocks'])}, True

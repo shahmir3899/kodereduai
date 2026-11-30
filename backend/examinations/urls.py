@@ -8,10 +8,12 @@ from .views import (
     StudentTermAssessmentAIRemarkView, AcademicRiskView,
     WorksheetViewSet,
 )
-from .paper_pictures import PaperBlockTypesView, PaperPictureViewSet, library_picture
+from .question_designs import QuestionDesignViewSet
+from .paper_pictures import PaperBlockTypesView, PaperPartKindsView, PaperPictureViewSet, library_picture
 
 router = DefaultRouter()
 router.register(r'exam-types', ExamTypeViewSet, basename='exam-type')
+router.register(r'question-designs', QuestionDesignViewSet, basename='question-design')
 router.register(r'exam-groups', ExamGroupViewSet, basename='exam-group')
 router.register(r'exams', ExamViewSet, basename='exam')
 router.register(r'exam-subjects', ExamSubjectViewSet, basename='exam-subject')
@@ -42,5 +44,6 @@ urlpatterns = [
     path('student-term-assessment/ai-remark/', StudentTermAssessmentAIRemarkView.as_view(), name='student-term-assessment-ai-remark'),
     path('academic-risk/', AcademicRiskView.as_view(), name='academic-risk'),
     path('paper-blocks/', PaperBlockTypesView.as_view(), name='paper-blocks'),
+    path('paper-parts/', PaperPartKindsView.as_view(), name='paper-parts'),
     re_path(r'^paper-picture-library/(?P<name>[a-z0-9_]{1,60})/$', library_picture, name='paper-picture-library'),
 ]

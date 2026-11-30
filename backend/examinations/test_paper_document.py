@@ -9,6 +9,7 @@ from django.test import override_settings
 from examinations.models import ExamPaper, PaperQuestion, Question, QuestionType
 from examinations.paper_blocks.registry import BLOCK_TYPES
 from examinations.paper_document import convert_old_paper
+from examinations.parts_view_for_tests import items, view
 
 PAPERS = '/api/examinations/exam-papers/'
 
@@ -99,7 +100,7 @@ class TestSavingBlocks:
             QuestionType.ACTIVITY, 'MCQ', 'MCQ', 'FILL_BLANK', 'MATCHING', 'SHORT', 'SHORT', 'SHORT']
         assert [r.marks_override for r in rows] == [Decimal(m) for m in ('5', '2', '2', '2', '3', '3', '3', '3')]
         activity, mcq_b = rows[0].question, rows[2].question
-        assert activity.type_data['block']['data']['rows'][0] == {'picture': 'star', 'count': 3}
+        assert view(activity.type_data['block'])['rows'][0] == {'picture': 'star', 'count': 3}
         assert (mcq_b.option_b, mcq_b.correct_answer) == ('two', 'B')
         assert rows[3].question.type_data['accepted_answers'] == ['star']
         # The question bank's shape (two lists linked by index), so the bank form opens it.
@@ -109,14 +110,17 @@ class TestSavingBlocks:
         assert all(r.question_snapshot for r in rows)
         # Every block and part now carries its bank question.
         assert blocks[1]['question_id'] == activity.id
-        assert blocks[2]['data']['items'][1]['question_id'] == mcq_b.id
+        assert items(blocks[2])[1]['question_id'] == mcq_b.id
+        # Saved as questions made of parts (Question Parts Phase 4), each from its type's design.
+        assert [b['type'] for b in blocks[1:]] == ['custom'] * 5
+        assert [b['design'] for b in blocks[1:]] == ['count_write', 'mcq', 'fill_blank', 'matching', 'short_answer']
 
     def test_saving_again_updates_the_same_questions(self, api, seed_data, paper):
         saved = _autosave(api, seed_data, paper, _document()).json()['document']
         questions_before = Question.objects.count()
-        saved['blocks'][2]['data']['items'][0]['text'] = '<p>Which is a vegetable?</p>'
-        del saved['blocks'][5]['data']['items'][2]          # drop one short-answer part
-        saved['blocks'][5]['data']['attempt'] = 2
+        items(saved['blocks'][2])[0]['q']['text'] = '<p>Which is a vegetable?</p>'
+        del items(saved['blocks'][5])[2]                     # drop one short-answer part
+        saved['blocks'][5]['data']['parts'][0]['attempt'] = 2
         assert _autosave(api, seed_data, paper, saved).status_code == 200
         assert Question.objects.count() == questions_before   # nothing new, nothing deleted from the bank
         first = paper.paper_questions.get(section_key='choose', question_order=2).question
@@ -125,14 +129,14 @@ class TestSavingBlocks:
 
     def test_a_question_shared_with_another_paper_is_copied_not_changed(self, api, seed_data, paper):
         saved = _autosave(api, seed_data, paper, _document()).json()['document']
-        shared_id = saved['blocks'][2]['data']['items'][0]['question_id']
+        shared_id = items(saved['blocks'][2])[0]['question_id']
         other = ExamPaper.objects.create(
             school_id=seed_data['SID_A'], class_obj=paper.class_obj, subject=paper.subject, paper_title='Other')
         PaperQuestion.objects.create(exam_paper=other, question_id=shared_id, question_order=1)
 
-        saved['blocks'][2]['data']['items'][0]['text'] = '<p>Changed here only</p>'
+        items(saved['blocks'][2])[0]['q']['text'] = '<p>Changed here only</p>'
         new_doc = _autosave(api, seed_data, paper, saved).json()['document']
-        new_id = new_doc['blocks'][2]['data']['items'][0]['question_id']
+        new_id = items(new_doc['blocks'][2])[0]['question_id']
         assert new_id != shared_id
         assert Question.objects.get(id=shared_id).question_text == '<p>Which is a fruit?</p>'
         assert Question.objects.get(id=new_id).question_text == '<p>Changed here only</p>'
@@ -211,15 +215,17 @@ class TestOldPapers:
         assert body['converted'] is True
         assert body['header']['class_name'] and body['header']['subject'] == paper.subject.name
         blocks = body['document']['blocks']
-        assert [b['type'] for b in blocks] == ['mcq', 'true_false', 'section_heading', 'short_answer', 'matching']
+        # Opened as questions made of parts (Question Parts Phase 4), each from its type's design.
+        assert [b['type'] for b in blocks] == ['custom', 'custom', 'section_heading', 'custom', 'custom']
+        assert [b.get('design') for b in blocks] == ['mcq', 'true_false', None, 'short_answer', 'matching']
         mcq = blocks[0]
         assert mcq['title'] == 'Choose the correct option.'           # the type's default instruction
-        assert [i['answer'] for i in mcq['data']['items']] == ['B', 'B']
-        assert [o['text'] for o in mcq['data']['items'][1]['options']] == ['Lahore', 'Islamabad']
-        assert blocks[1]['data']['items'][0]['answer'] == 'FALSE'
+        assert [i['answer'] for i in view(mcq)['items']] == ['B', 'B']
+        assert [o['text'] for o in view(mcq)['items'][1]['options']] == ['Lahore', 'Islamabad']
+        assert view(blocks[1])['items'][0]['answer'] == 'FALSE'
         assert blocks[3]['title'] == 'Answer briefly.' and blocks[3]['marks'] == 4.0
-        assert blocks[3]['data']['items'][0]['answer'] == 'Water falling'
-        assert blocks[4]['data']['items'] == [{'left': 'A', 'right': 'a'}, {'left': 'B', 'right': 'b'}]
+        assert view(blocks[3])['items'][0]['answer'] == 'Water falling'
+        assert view(blocks[4])['items'] == [{'left': 'A', 'right': 'a'}, {'left': 'B', 'right': 'b'}]
         paper.refresh_from_db()
         assert paper.document == {}                                   # nothing saved by opening it
 
@@ -317,6 +323,7 @@ class TestBankQuestions:
             question_text='<p>Define energy.</p>', answer_text='Ability to do work', marks=2, **extra)
 
     def _doc(self, question, text=None):
+        # Sent the old way (an old phone app, or the bank picker before Phase 4): saved as parts.
         return {'blocks': [{'id': 'b1', 'type': 'short_answer', 'title': 'Answer.', 'marks': 5, 'data': {'items': [
             {'question_id': question.id, 'text': text or question.question_text, 'answer': question.answer_text}]}}]}
 
@@ -325,7 +332,7 @@ class TestBankQuestions:
         before = Question.objects.count()
         saved = _autosave(api, seed_data, paper, self._doc(question)).json()['document']
         assert Question.objects.count() == before
-        assert saved['blocks'][0]['data']['items'][0]['question_id'] == question.id
+        assert items(saved['blocks'][0])[0]['question_id'] == question.id
         row = paper.paper_questions.get()
         assert row.question_id == question.id and row.marks_override == Decimal('5.00')
         question.refresh_from_db()
@@ -334,7 +341,7 @@ class TestBankQuestions:
     def test_an_edited_bank_question_is_copied(self, api, seed_data, paper):
         question = self._bank_question(seed_data)
         saved = _autosave(api, seed_data, paper, self._doc(question, '<p>Define power.</p>')).json()['document']
-        new_id = saved['blocks'][0]['data']['items'][0]['question_id']
+        new_id = items(saved['blocks'][0])[0]['question_id']
         assert new_id != question.id
         question.refresh_from_db()
         assert question.question_text == '<p>Define energy.</p>'
@@ -342,8 +349,11 @@ class TestBankQuestions:
     def _activity_from_bank(self, question, marks):
         # What the editors make from a picked bank activity (blockDocument.bankQuestionsToBlocks).
         saved = question.type_data['block']
-        return {'id': 'again', 'type': saved['type'], 'title': saved['title'], 'marks': marks,
-                'question_id': question.id, 'data': saved['data']}
+        block = {'id': 'again', 'type': saved['type'], 'title': saved['title'], 'marks': marks,
+                 'question_id': question.id, 'data': saved['data']}
+        if saved.get('design'):
+            block['design'] = saved['design']   # the pickers keep it (Question Parts Phase 2)
+        return block
 
     def test_an_activity_goes_paper_to_bank_to_new_paper_with_the_same_drawing(self, api, seed_data, paper):
         first = _autosave(api, seed_data, paper, _document()).json()['document']
@@ -357,7 +367,7 @@ class TestBankQuestions:
         block = response.json()['document']['blocks'][0]
         assert Question.objects.count() == before
         assert block['question_id'] == activity.id
-        assert block['data']['rows'] == [{'picture': 'star', 'count': 3}, {'picture': 'apple', 'count': 2}]
+        assert view(block)['rows'] == [{'picture': 'star', 'count': 3}, {'picture': 'apple', 'count': 2}]
         assert other.paper_questions.get().marks_override == Decimal('8.00')
         activity.refresh_from_db()
         assert activity.type_data['block']['marks'] == 5             # the first paper's block is untouched
@@ -368,7 +378,7 @@ class TestBankQuestions:
         document['blocks'].append({**document['blocks'][0], 'id': 'b2'})
         response = _autosave(api, seed_data, paper, document)
         assert response.status_code == 200, response.content
-        ids = [b['data']['items'][0]['question_id'] for b in response.json()['document']['blocks']]
+        ids = [items(b)[0]['question_id'] for b in response.json()['document']['blocks']]
         assert ids[0] == question.id and ids[1] != question.id
         assert paper.paper_questions.count() == 2
         assert Question.objects.get(id=ids[1]).question_text == question.question_text
@@ -377,7 +387,7 @@ class TestBankQuestions:
         foreign = Question.objects.create(
             school_id=seed_data['SID_B'], subject=seed_data['subjects'][0], question_type='SHORT', question_text='x')
         saved = _autosave(api, seed_data, paper, self._doc(foreign)).json()['document']
-        assert saved['blocks'][0]['data']['items'][0]['question_id'] != foreign.id
+        assert items(saved['blocks'][0])[0]['question_id'] != foreign.id
         assert paper.paper_questions.get().question.school_id == seed_data['SID_A']
 
 
@@ -480,7 +490,7 @@ class TestOldPapersAfterPhase7:
         body = api.get(f'{PAPERS}{paper.id}/document/', token, sid).json()
         assert body['converted'] is True
         [block] = body['document']['blocks']
-        assert block['data']['items'][0]['picture'] == {'url': self.DIAGRAM}
+        assert view(block)['items'][0]['picture'] == {'url': self.DIAGRAM}
         response = api.post(f'{PAPERS}{paper.id}/autosave/', {'document': body['document']}, token, sid)
         assert response.status_code == 200, response.content
         paper.refresh_from_db()
@@ -501,7 +511,7 @@ class TestOldPapersAfterPhase7:
         PaperQuestion.objects.create(exam_paper=paper, question=question, question_order=1).sync_question_snapshot()
         token, sid = seed_data['tokens']['admin'], seed_data['SID_A']
         body = api.get(f'{PAPERS}{paper.id}/document/', token, sid).json()
-        assert body['document']['blocks'][0]['data']['items'][0]['picture'] == {'url': self.DIAGRAM}
+        assert view(body['document']['blocks'][0])['items'][0]['picture'] == {'url': self.DIAGRAM}
         html = api.get(f'{PAPERS}{paper.id}/print-html/', token, sid).content.decode()
         assert self.DIAGRAM in html
         assert api.post(f'{PAPERS}{paper.id}/autosave/', {'document': body['document']}, token, sid).status_code == 200

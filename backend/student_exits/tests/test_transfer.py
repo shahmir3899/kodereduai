@@ -255,6 +255,25 @@ class TestCarryingTheFees:
         assert fees['state'] == 'CARRIED' and body['open_item_count'] == 0
         assert finalize(api, ctx, exit_id).status_code == 200
 
+    def test_a_kuickpay_branch_issues_the_bill_for_the_carried_month(
+            self, api, ctx, dest, category, django_capture_on_commit_callbacks):
+        from finance.models import Account, KuickpayBill, KuickpayBiller, KuickpaySchoolMapping
+        b = ctx['school_b']
+        b.contact_email, b.contact_phone = 'office@beta.pk', '03001234567'
+        b.save(update_fields=['contact_email', 'contact_phone'])
+        biller = KuickpayBiller.objects.create(name='Live', prefix='33690', mode='PROD', consumer_number_length=12, is_enabled=True)
+        KuickpaySchoolMapping.objects.create(
+            school=b, biller=biller, is_enabled=True,
+            settlement_account=Account.objects.create(school=b, name='HBL B', account_type='BANK'),
+        )
+        worked_example(ctx, category)
+        exit_id = start_transfer(api, ctx, dest).json()['id']
+        carry(api, ctx, exit_id)
+        with django_capture_on_commit_callbacks(execute=True):
+            finalize(api, ctx, exit_id)
+        bill = KuickpayBill.objects.get(student_ref=new_student(exit_id).id)
+        assert (bill.school_id, bill.year, bill.month) == (b.id, 2026, 2)
+
     def test_finalizing_creates_the_charges_at_the_new_branch(self, api, ctx, dest, category):
         worked_example(ctx, category)
         exit_id = start_transfer(api, ctx, dest).json()['id']

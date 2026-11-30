@@ -337,6 +337,12 @@ To allow the same-cycle replacement, `uniq_kuickpay_bill_student_cycle` excludes
 ### 5.3b Go-live from the platform admin — added 2026-11-29
 Billers and school mappings can be switched on/off from Platform Administration → Kuickpay (super admin only, `set-enabled` actions, audited), not only Django admin. Switching on runs `finance/kuickpay/go_live.py`: a biller needs a length that can issue numbers; a PROD biller also needs `EDU_KUICKPAY_ENABLED`, username/password, amount unit and HTTPS required on the server; a mapping runs `KuickpaySchoolMapping.clean()` (school's own Bank account, school contact email/phone) and records `enabled_at`. Switching off is never blocked.
 
+### 5.3c Where bills are created — added 2026-11-30
+Production runs **no background worker** (no Celery, nothing consuming the DB job queue), so the periodic `kuickpay_sweep_task` does not run there and cannot be relied on. Every path that creates a monthly fee row issues the bill itself:
+- **Bulk generation (web):** the page runs `generate_monthly` in batches (`batch_offset`), then `issue_kuickpay_bills` in batches, showing a progress bar for each (`useBatchedMonthlyGeneration`, `GenerationProgress`). The task's own `activate_kuickpay`/`notify` are off in batch mode; the view notifies once on the last batch.
+- **Single fee record, admissions conversion, transfer:** `bills.issue_after_fee_change` runs after commit and never fails the fee row. Pressing Generate Single Fee Record again for a student without a bill creates it.
+- **Manual repair:** `python manage.py kuickpay_activate_bills` (the sweep, run by hand).
+
 ### 5.4 Worked example (AD-1/AD-3, Rs. 5,000 monthly, one category)
 Jan row due 5,000 (bill Jan 5,000) → Feb row `previous_balance`5,000 + 5,000 = 10,000 (Jan bill SUPERSEDED, Feb bill 10,000) → Mar 15,000 (Feb SUPERSEDED). Ledger shows each month's row; student outstanding = latest row only (15,000) — liability neither lost nor duplicated.
 

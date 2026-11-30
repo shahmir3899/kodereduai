@@ -1356,7 +1356,11 @@
               "text": "The latest saved month appears automatically on the student's Comprehensive Report."
             }
           ],
-          "roles": ["SCHOOL_ADMIN", "PRINCIPAL", "TEACHER"],
+          "roles": [
+            "SCHOOL_ADMIN",
+            "PRINCIPAL",
+            "TEACHER"
+          ],
           "video": "ch6-step-7-monthly-skill-behaviour-assessments"
         },
         {
@@ -1414,22 +1418,32 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Choose the class and subject, then finish the title; it starts from the exam, class and subject."
+              "text": "Paper Setup: choose the class and subject and give the paper a title. Next goes to 'Structure'."
             },
             {
               "type": "step",
               "number": 2,
-              "text": "Under 'Paper Structure', sections are optional. If section marks do not add up to the total, a 'Marks mismatch' message asks you to click 'Continue' to confirm."
+              "text": "Structure (optional): list the questions you plan (type, parts, marks) or start from a template or an earlier paper, then 'Apply'. 'Skip' goes straight to writing questions."
             },
             {
               "type": "step",
               "number": 3,
-              "text": "Add questions with 'Type manually', 'From question bank / lesson plans' or 'Capture from image' (a handwritten paper; check the extracted questions)."
+              "text": "Fill questions: '+ Add question' and pick a type (Multiple choice, Match the columns, Count and write…), 'Blank question' to build your own, one of the 'More designs' (word bank, read and answer, join the letters, put in order, sort into groups, label the picture, trace, column sums, long division, fact sheet…), or a design under 'School designs'. You can also add from the question bank or from a photo of a paper."
             },
             {
               "type": "step",
               "number": 4,
-              "text": "Open the draft to save it. All your papers are listed under 'Question Papers' as Draft, Ready or Published."
+              "text": "Each question is made of parts (text, options, a table, pictures, answer lines…). Tap a part in its list to change it, use 'Add part' to add one, and ↑ ↓ to move it. The paper preview updates as you type. For 'Label the picture', click (on a phone, tap) the picture to add a pointer and type each label; column sums and divisions are worked out for the answer key."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "'Save this design for the school' keeps a question's layout (not its words) so every teacher in the school can start from it."
+            },
+            {
+              "type": "step",
+              "number": 6,
+              "text": "Print, download Word or the answer key once nothing is left to fill. All papers are listed under 'Question Papers' as Draft, Ready or Published."
             }
           ],
           "video": "ch6-question-paper-builder-and-question-papers"
@@ -1605,7 +1619,7 @@
             {
               "type": "step",
               "number": 5,
-              "text": "Check the preview, then click 'Generate' and confirm. Students with no fee set, or who already have a record, are skipped."
+              "text": "Check the preview, then click 'Generate' and confirm. A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped."
             },
             {
               "type": "sub_section",
@@ -3644,6 +3658,11 @@
               "type": "step",
               "number": 1,
               "text": "Open 'Fees' to see your balance, payment history and due dates."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "If your school uses Kuickpay, a card at the top shows your Kuickpay consumer number and the amount to pay. Copy the number and pay it from any bank app, wallet or the Kuickpay app."
             }
           ]
         },

@@ -2,7 +2,7 @@
 //   - the question-text editor  (frontend/src/components/richEditorCore.js + richEditorEntry.js) -> mobile/assets/richEditorHtml.ts
 //   - the figure drawing pad    (frontend/src/components/diagramDraw.js + diagramEntry.js)       -> mobile/assets/diagramPadHtml.ts
 //
-//   - the Paper Builder's pure helpers (frontend/src/pages/examinations/blocks/{blockDocument,pictureRefs}.js)
+//   - the Paper Builder's pure helpers (frontend/src/pages/examinations/blocks/{blockDocument,pictureRefs,partsDocument}.js)
 //                                                                                     -> mobile/services/shared/
 //
 //   node scripts/build-rich-editor.mjs          writes every file
@@ -79,6 +79,8 @@ for (const page of pages) {
 const shared = [
   { from: 'src/pages/examinations/blocks/blockDocument.js', file: 'blockDocument.js' },
   { from: 'src/pages/examinations/blocks/pictureRefs.js', file: 'pictureRefs.js' },
+  // Questions made of parts (docs/QUESTION_PARTS_PHASE3.md).
+  { from: 'src/pages/examinations/blocks/partsDocument.js', file: 'partsDocument.js' },
 ]
 for (const item of shared) {
   const source = fs.readFileSync(path.join(frontend, item.from), 'utf8').replace(/\r\n/g, '\n')

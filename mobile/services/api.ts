@@ -947,6 +947,12 @@ export const examinationsApi = {
   autosavePaperDraft: (id: number, data: object) => api.post(`/api/examinations/exam-papers/${id}/autosave/`, data),
   // Block papers (Paper Builder v2, docs/PAPER_BUILDER_V2_PLAN.md): the same calls the web block editor makes.
   getPaperBlockTypes: () => api.get('/api/examinations/paper-blocks/'),
+  // Questions made of parts (docs/QUESTION_PARTS_PHASE3.md): part kinds and built-in designs, and school designs.
+  getPartKinds: () => api.get('/api/examinations/paper-parts/'),
+  listQuestionDesigns: () => api.get('/api/examinations/question-designs/'),
+  saveQuestionDesign: (data: { name: string; parts: unknown[]; based_on?: string }) => api.post('/api/examinations/question-designs/', data),
+  renameQuestionDesign: (id: number, name: string) => api.patch(`/api/examinations/question-designs/${id}/`, { name }),
+  deleteQuestionDesign: (id: number) => api.delete(`/api/examinations/question-designs/${id}/`),
   getPaperDocument: (id: number) => api.get(`/api/examinations/exam-papers/${id}/document/`),
   savePaperDocument: (id: number, document: object) => api.post(`/api/examinations/exam-papers/${id}/autosave/`, { document }),
   // embed=1: library pictures inside the page, as for printing. The browser preview's frame is sandboxed and
@@ -1136,6 +1142,8 @@ export const studentPortalApi = {
     api.get('/api/students/portal/attendance/', { params }),
   getFees: (params?: Record<string, unknown>) =>
     api.get('/api/students/portal/fees/', { params }),
+  getKuickpayBill: () =>
+    api.get('/api/students/portal/kuickpay-bill/'),
   getTimetable: () =>
     api.get('/api/students/portal/timetable/'),
   getExamSchedule: () =>
