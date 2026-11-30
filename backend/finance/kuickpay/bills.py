@@ -89,6 +89,12 @@ def _activate(school_id, student_id, year, month, *, now=None):
     student = Student.objects.filter(pk=student_id, school_id=school_id).first()
     if student is None:
         return ActivationResult(SKIPPED_NO_STUDENT, None)
+    # Only the latest month is ever payable (fee rows carry earlier balances forward), so a request
+    # for an older month issues the latest month's bill. A November voucher print once created 16
+    # November bills for students who already had December records (30 Nov 2026).
+    latest = _latest_cycle(school_id, student_id)
+    if latest is not None and latest > (year, month):
+        year, month = latest
 
     with transaction.atomic():
         existing = list(
@@ -150,12 +156,25 @@ def issue_after_fee_change(school_id, student_id, year, month):
     transaction.on_commit(_run)
 
 
+def _latest_cycle(school_id, student_id):
+    """(year, month) of the student's latest monthly fee row at this school, or None."""
+    period = FeePayment.objects.filter(
+        school_id=school_id, student_id=student_id, fee_type='MONTHLY',
+    ).aggregate(p=Max(F('year') * 12 + F('month')))['p']
+    return None if period is None else ((period - 1) // 12, (period - 1) % 12 + 1)
+
+
 def students_missing_bill(school_id, year, month, student_ids):
-    """Of these students, those with a monthly row for (year, month) but no open bill for that cycle
-    (or a later one, which already covers it). Sorted, so batches over it are stable."""
-    with_rows = set(FeePayment.objects.filter(
-        school_id=school_id, fee_type='MONTHLY', year=year, month=month, student_id__in=list(student_ids),
-    ).values_list('student_id', flat=True))
+    """Of these students, those for whom (year, month) is their latest month with a monthly row and
+    who have no open bill for it. An older month never counts: its balance is carried into the
+    latest month, whose bill is the only payable one. Sorted, so batches over it are stable."""
+    period = year * 12 + month
+    latest = dict(
+        FeePayment.objects.filter(school_id=school_id, fee_type='MONTHLY', student_id__in=list(student_ids))
+        .annotate(p=F('year') * 12 + F('month'))
+        .order_by().values('student_id').annotate(m=Max('p')).values_list('student_id', 'm')
+    )
+    with_rows = {sid for sid, m in latest.items() if m == period}
     covered = {
         sid for sid, y, m in KuickpayBill.objects.filter(
             school_id=school_id, status__in=OPEN, student_ref__in=with_rows,

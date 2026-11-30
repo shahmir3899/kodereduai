@@ -34,7 +34,7 @@ export const landingContent = {
   // Titles over ~60 characters and descriptions over ~160 are cut off in Google results.
   title: 'School Management Software & AI Agent | Education AI',
   description:
-    'Cloud school management software and AI agent for Pakistan: attendance, fees, exams, timetable, HR and parent portal in one place. Book a free demo.',
+    'Cloud school management software and AI agent for Pakistan: attendance, online fee payment via Kuickpay, exams, timetable, HR and parent portal.',
 
   /* ── Hero ─────────────────────────────────────────── */
   hero: {
@@ -149,11 +149,12 @@ export const landingContent = {
         label: 'Finance',
         title: 'Fee Ledger & Collection',
         description:
-          'Per-student fee ledgers, monthly billing cycles, partial payments, discounts, and outstanding reports.',
+          'Per-student fee ledgers, monthly billing cycles, partial payments, discounts, and outstanding reports. Parents can pay online through Kuickpay.',
         bullets: [
           'Fee type setup with annual/monthly toggle',
           'Automated due-date alerts via SMS / app',
           'Class-wise collection summary dashboard',
+          'Kuickpay number on every voucher, payments posted automatically',
         ],
         image: '/screens/fees-desktop.webp',
         imageMobile: '/screens/fees-mobile.webp',
@@ -298,7 +299,7 @@ export const landingContent = {
           'Parent Portal & Admissions CRM',
           'LMS, Transport, Hostel, Library & Inventory',
           'AI Paper Builder & AI Finance Assistant',
-          'Fee collection via Kuickpay',
+          'Online fee payment through Kuickpay',
           'Mobile App (Android)',
         ],
         cta: 'Book a Free Demo',
@@ -341,7 +342,7 @@ export const landingContent = {
     heading: 'Ready to run a fully connected school?',
     subheading:
       'Book a personalized demo — see admissions, academics, attendance, and finance workflows in one production-ready platform.',
-    chips: ['Cloud-based', 'Role-based access', 'AI-assisted workflows', '18 live modules', 'PKR pricing', 'Kuickpay fee collection', 'Urdu video guides'],
+    chips: ['Cloud-based', 'Role-based access', 'AI-assisted workflows', '18 live modules', 'PKR pricing', 'Online fees via Kuickpay', 'Urdu video guides'],
     primaryCta: { label: 'Book a Demo', href: '#contact' },
     secondaryCta: { label: 'Try Live Demo', href: 'https://demo.educationai.pk' },
     formTitle: 'Send us a message',
@@ -355,6 +356,7 @@ export const landingContent = {
       // Rooted with "/" so the anchors also work from /about, /guide and the other inner pages.
       { label: 'Platform Overview', href: '/#overview' },
       { label: 'Feature Walkthrough', href: '/#walkthrough' },
+      { label: 'Online Fee Payment', href: '/#fee-payment' },
       { label: 'Pricing', href: '/#pricing' },
       { label: 'User Guide & Videos', href: '/guide' },
       { label: 'Live Demo', href: 'https://demo.educationai.pk', external: true },
@@ -394,6 +396,11 @@ export const faqContent = [
     question: 'What modules are included in Education AI?',
     answer:
       'Education AI includes 18 modules: Admissions, Attendance, Academics, Examinations, Finance & Fees, HR & Payroll, Transport & GPS, Library, Hostel & Gate Passes, Inventory, LMS & Assignments, Parent Portal, Notifications, Reports, and more.',
+  },
+  {
+    question: 'Can parents pay school fees online?',
+    answer:
+      "Yes. Each fee voucher has a Kuickpay number. Parents pay with it from a bank app, an ATM or a Kuickpay agent, and the payment is posted to the student's fee record automatically. Our team sets up Kuickpay for your school as part of the plan.",
   },
   {
     question: 'Is Education AI available on mobile?',

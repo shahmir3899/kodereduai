@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import Footer from '../../components/sections/Footer.astro';
+import FeePayments from '../../components/sections/FeePayments.astro';
 import DemoDialog from '../../components/islands/DemoDialog.tsx';
 import { siteConfig } from '../../content/landing';
 
@@ -8,7 +9,7 @@ const siteUrl = Astro.site?.toString().replace(/\/$/, '') ?? siteConfig.siteUrl.
 
 const title = 'اسکول مینجمنٹ سافٹ ویئر اور AI ایجنٹ | Education AI';
 const description =
-  'پاکستان کے اسکولوں کے لیے کلاؤڈ سافٹ ویئر: حاضری، فیس، امتحانات، ٹائم ٹیبل، عملہ اور والدین کا پورٹل ایک جگہ۔ مفت ڈیمو بک کریں۔';
+  'پاکستان کے اسکولوں کے لیے کلاؤڈ سافٹ ویئر: حاضری، کوئیک پے سے آن لائن فیس، امتحانات، ٹائم ٹیبل، عملہ اور والدین کا پورٹل ایک جگہ۔ مفت ڈیمو بک کریں۔';
 
 const pillars = [
   { title: 'انتظامی کام خودکار', desc: 'فیس، بلنگ اور رپورٹس خود بخود تیار ہوں اور روزانہ گھنٹوں کی بچت ہو۔' },
@@ -24,7 +25,7 @@ const modules = [
 
 const pakistanPoints = [
   'قیمت پاکستانی روپے میں',
-  'کوئیک پے کے ذریعے فیس کی وصولی',
+  'کوئیک پے سے آن لائن فیس کی ادائیگی',
   'اردو اور انگریزی میں ویڈیو گائیڈز',
   'اینڈرائیڈ موبائل ایپ',
 ];
@@ -40,7 +41,7 @@ const faqs = [
   },
   {
     q: 'کیا والدین فیس کوئیک پے سے ادا کر سکتے ہیں؟',
-    a: 'جی ہاں، والدین کوئیک پے کے ذریعے اسکول فیس ادا کر سکتے ہیں۔',
+    a: 'جی ہاں۔ ہر فیس واؤچر پر کوئیک پے نمبر ہوتا ہے۔ والدین بینک ایپ، اے ٹی ایم یا کوئیک پے ایجنٹ کے ذریعے فیس ادا کرتے ہیں اور ادائیگی خود بخود بچے کے فیس ریکارڈ میں درج ہو جاتی ہے۔',
   },
   {
     q: 'کیا ایپ اردو میں ہے؟',
@@ -169,6 +170,8 @@ const openDemo = "document.dispatchEvent(new CustomEvent('open-demo-dialog'))";
           </div>
         </div>
       </section>
+
+      <FeePayments lang="ur" />
 
       <!-- FAQ -->
       <section class="py-20 bg-brand-light">

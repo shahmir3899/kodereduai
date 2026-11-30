@@ -46,6 +46,20 @@ describe('VoucherModal', () => {
     }))
   })
 
+  it('can print another month than the page shows (e.g. next month after generating it)', async () => {
+    financeApi.downloadFeeVouchers.mockResolvedValue({ data: new Blob(['%PDF']), headers: { 'x-voucher-count': '2' } })
+    const onClose = vi.fn()
+    renderWithProviders(
+      <VoucherModal open onClose={onClose} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
+    )
+    await waitFor(() => expect(financeApi.getVoucherSettings).toHaveBeenCalled())
+    fireEvent.change(screen.getByLabelText('Voucher month'), { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(financeApi.previewFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026 }))
+    expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026 }))
+  })
+
   it('issues missing Kuickpay numbers before downloading, so no slip goes out without one', async () => {
     financeApi.previewFeeVouchers.mockResolvedValueOnce(previewData(30))
     financeApi.issueVoucherNumbers

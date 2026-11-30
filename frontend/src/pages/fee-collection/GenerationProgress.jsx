@@ -78,7 +78,7 @@ function Chip({ label, value, tone = 'gray' }) {
   )
 }
 
-export default function GenerationProgress({ progress, onRetry, onClose }) {
+export default function GenerationProgress({ progress, onRetry, onClose, onPrintVouchers, printLabel }) {
   if (!progress || progress.phase === 'idle') return null
   const { phase, fees, bills, result, billCounts, error } = progress
   const failedAt = phase === 'error' ? progress.failedStep : null
@@ -138,11 +138,18 @@ export default function GenerationProgress({ progress, onRetry, onClose }) {
               <Chip label="failed" value={billCounts.error} tone="red" />
             </div>
           )}
-          {onClose && (
-            <button type="button" onClick={onClose} className="mt-3 rounded-lg bg-green-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-green-700">
-              Close
-            </button>
-          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {onPrintVouchers && (
+              <button type="button" onClick={onPrintVouchers} className="rounded-lg border border-green-600 bg-white px-4 py-1.5 text-sm font-semibold text-green-700 hover:bg-green-50">
+                Print vouchers for {printLabel}
+              </button>
+            )}
+            {onClose && (
+              <button type="button" onClick={onClose} className="rounded-lg bg-green-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-green-700">
+                Close
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -46,7 +46,7 @@ export const pricingDetails: Record<PricingTierKey, TierDetail> = {
       'Manual attendance entry and class-level analytics',
       'Subjects, timetable, academic sessions, bulk promotions',
       'Exam scheduling, marks entry, grade scales, report cards',
-      'Fee collection, expenses, discounts, financial reports',
+      'Fee collection, online payment through Kuickpay, expenses, discounts, financial reports',
       'Staff profiles, payroll, leave management, appraisals',
       'Parent portal, messaging, leave requests',
       'Admission enquiries, pipeline CRM, batch conversion, analytics',
@@ -70,6 +70,7 @@ export const pricingDetails: Record<PricingTierKey, TierDetail> = {
     highlights: [
       'AI-powered curriculum question paper builder',
       'AI finance assistant and AI notification drafting',
+      'Online fee payment through Kuickpay, posted to fee records automatically',
       'Multi-branch / multi-school support',
       'Role-based access (Admin, Principal, Manager, Teacher, Staff, Parent, Student)',
       'Secure cloud storage for documents and images',

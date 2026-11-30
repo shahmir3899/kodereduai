@@ -402,6 +402,8 @@ export default function FeeCollectPage() {
         annualCategories={data.annualCategories}
         monthlyCategories={data.monthlyCategories}
         isTeacher={isTeacher}
+        onMonthlyDone={({ month: m, year: y }) => { setMonth(m); setYear(y) }}
+        onPrintVouchers={() => setShowVoucherModal(true)}
       />
 
       <CreateSingleFeeModal

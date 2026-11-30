@@ -84,8 +84,12 @@ const PAUSED_REASONS = {
   allocation_invariant_violation: 'payment records need checking',
 }
 
-export default function VoucherModal({ open, onClose, month, year, studentIds, scopeParams, scopeLabel, canEditSettings }) {
+export default function VoucherModal({ open, onClose, month: startMonth, year: startYear, studentIds, scopeParams, scopeLabel, canEditSettings }) {
   const queryClient = useQueryClient()
+  // Starts on the page's month but can be changed here: after generating next month's fees the page
+  // filter still shows this month, and schools print next month's vouchers before it begins.
+  const [month, setMonth] = useState(startMonth)
+  const [year, setYear] = useState(startYear)
   const [onlyUnpaid, setOnlyUnpaid] = useState(true)
   const [error, setError] = useState('')
   const [dueDate, setDueDate] = useState('')
@@ -234,7 +238,22 @@ export default function VoucherModal({ open, onClose, month, year, studentIds, s
     >
       <div className="space-y-4 text-sm">
         <div className="rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
-          <p><span className="text-gray-500">Month:</span> <strong>{MONTHS[month - 1]} {year}</strong></p>
+          <div className="mb-2 flex flex-wrap items-end gap-2">
+            <label className="block">
+              <span className="label">Month</span>
+              <select className="input" aria-label="Voucher month" value={month}
+                onChange={(e) => { setMonth(Number(e.target.value)); setPreview(null); setError('') }}>
+                {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="label">Year</span>
+              <select className="input" aria-label="Voucher year" value={year}
+                onChange={(e) => { setYear(Number(e.target.value)); setPreview(null); setError('') }}>
+                {[startYear - 1, startYear, startYear + 1].map((y) => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </label>
+          </div>
           <p><span className="text-gray-500">Students:</span> <strong>{count !== null ? `${count} selected` : scopeLabel}</strong></p>
           <p className="mt-1 text-xs text-gray-500">
             A4 paper, 3 students per page. Each student gets a School copy and a Student copy.

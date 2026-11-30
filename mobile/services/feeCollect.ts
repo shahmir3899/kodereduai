@@ -224,7 +224,13 @@ export function statusTone(s: FeeStatus): 'success' | 'warning' | 'error' | 'inf
   return s === 'PAID' ? 'success' : s === 'PARTIAL' ? 'warning' : s === 'ADVANCE' ? 'info' : 'error';
 }
 
-// One year-month step, never past the current month (fees for the future don't exist yet).
+// The latest month Fee Collection opens: next month, so schools can print its vouchers before it starts.
+export function feeCollectLatestMonth(current: { year: number; month: number }): { year: number; month: number } {
+  return current.month === 12 ? { year: current.year + 1, month: 1 } : { year: current.year, month: current.month + 1 };
+}
+
+// One year-month step, never past `current` (the latest month a screen allows: usually this month,
+// next month on Fee Collection so next month's vouchers can be printed).
 export function stepFeeMonth(
   year: number, month: number, delta: number, current: { year: number; month: number },
 ): { year: number; month: number } {

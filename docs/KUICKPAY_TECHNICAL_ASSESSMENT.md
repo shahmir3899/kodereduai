@@ -343,6 +343,7 @@ Production runs **no background worker** (no Celery, nothing consuming the DB jo
 - **Single fee record, admissions conversion, transfer:** `bills.issue_after_fee_change` runs after commit and never fails the fee row. Pressing Generate Single Fee Record again for a student without a bill creates it.
 - **Issue missing numbers (Generate Fee Records):** when existing records have no number (`preview_generation.missing_kuickpay_numbers`), the page offers a step-2-only run that leaves the records untouched.
 - **Vouchers (safety net):** web Print Vouchers and the mobile app's voucher sheet call `voucher_numbers` until nothing is missing before making the PDF; the PDF request itself issues up to 25 missing numbers inline and otherwise prints "Kuickpay number not available yet, ask the school office" (never a blank). Paused (SUSPENDED) bills are reported, not reissued: a new number cannot fix them.
+- **Latest month only (30 Nov 2026):** whatever month a request names, `activate_bill_for_cycle` issues the bill for the student's latest month with a monthly row (older open bills are superseded as usual), and `students_missing_bill` counts a student only for their latest month. Fee rows carry earlier balances forward, so the latest bill is the only payable one; a November voucher print had created November bills for students who already had December records.
 - **Manual repair:** `python manage.py kuickpay_activate_bills` (the sweep, run by hand).
 
 ### 5.4 Worked example (AD-1/AD-3, Rs. 5,000 monthly, one category)

@@ -1619,7 +1619,7 @@
             {
               "type": "step",
               "number": 5,
-              "text": "Check the preview, then click 'Generate' and confirm. A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped. If some students have records but no Kuickpay number, click 'Issue missing numbers'. Printing vouchers also gives any missing numbers first."
+              "text": "Check the preview, then click 'Generate' and confirm. A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped. If some students have records but no Kuickpay number, click 'Issue missing numbers'. Printing vouchers also gives any missing numbers first. When it is done, click 'Print vouchers for <month>' to print that month's vouchers; the page also switches to that month. In the Print Vouchers window you can change the month and year too."
             },
             {
               "type": "sub_section",

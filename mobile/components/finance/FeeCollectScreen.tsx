@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 
 import { todayString, type ClassOption } from '../../services/attendanceEntry';
 import {
   MONTH_NAMES, PAYMENT_METHODS, STATUS_TABS, balanceOf, bulkDeleteFeesResultText, bulkDeleteFeesText, bulkPayPayload, bulkPayResultText, bulkPayText, bulkPayTotal, deletableIds, payableIds, skippedNote, validateBulkPay, buildPaymentPatch, canDeleteFee, canRecordPayment, categoryOptions, emptyPaymentForm,
-  feeDescription, feeLabel, filterPayments, formatMoney, sortPayments, statusTone, stepFeeMonth, summarize, validatePayment,
+  feeDescription, feeLabel, filterPayments, formatMoney, sortPayments, statusTone, stepFeeMonth, feeCollectLatestMonth, summarize, validatePayment,
   type FeePayment, type FeeTypeTab, type PaymentForm, type StatusTab, groupByStudent, groupStatus, shouldGroupByStudent } from '../../services/feeCollect';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useAccounts, useBulkDeleteFees, useBulkPayFull, useDeleteFeePayment, useFeePayments, useRecordPayment } from '../../hooks/useFees';
@@ -54,6 +54,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
 
   const now = new Date();
   const current = { year: now.getFullYear(), month: now.getMonth() + 1 };
+  const latest = feeCollectLatestMonth(current);
   const [ym, setYm] = useState(current);
   const [feeType, setFeeType] = useState<FeeTypeTab>('MONTHLY');
   const [status, setStatus] = useState<StatusTab>('ALL');
@@ -207,13 +208,13 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
   const header = (
     <View>
       <View style={styles.stepper}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={10} disabled={feeType === 'ANNUAL'} onPress={() => setYm(stepFeeMonth(ym.year, ym.month, -1, current))}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous month" hitSlop={10} disabled={feeType === 'ANNUAL'} onPress={() => setYm(stepFeeMonth(ym.year, ym.month, -1, latest))}>
           <Text style={[styles.step, feeType === 'ANNUAL' && styles.stepOff]}>‹</Text>
         </TouchableOpacity>
         <Text style={styles.month}>{feeType === 'ANNUAL' ? `Annual ${ym.year}` : `${MONTH_NAMES[ym.month - 1]} ${ym.year}`}</Text>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Next month" hitSlop={10} disabled={feeType === 'ANNUAL' || (ym.year === current.year && ym.month === current.month)}
-          onPress={() => setYm(stepFeeMonth(ym.year, ym.month, 1, current))}>
-          <Text style={[styles.step, (feeType === 'ANNUAL' || (ym.year === current.year && ym.month === current.month)) && styles.stepOff]}>›</Text>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Next month" hitSlop={10} disabled={feeType === 'ANNUAL' || (ym.year === latest.year && ym.month === latest.month)}
+          onPress={() => setYm(stepFeeMonth(ym.year, ym.month, 1, latest))}>
+          <Text style={[styles.step, (feeType === 'ANNUAL' || (ym.year === latest.year && ym.month === latest.month)) && styles.stepOff]}>›</Text>
         </TouchableOpacity>
       </View>
       <SegmentedTabs<FeeTypeTab> value={feeType} onChange={setFeeType}

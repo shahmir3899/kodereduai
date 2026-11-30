@@ -33,7 +33,7 @@ describe('Generate Fee Records: missing Kuickpay numbers', () => {
   it('offers to issue numbers for existing records that have none', async () => {
     financeApi.previewGeneration.mockResolvedValue(preview(16))
     renderSurface(mutation)
-    expect(await screen.findByText(/16 students have records but no Kuickpay number/)).toBeInTheDocument()
+    expect(await screen.findByText(/16 students have December 2026 records but no Kuickpay number/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Issue missing numbers' }))
     expect(mutation.issueOnly).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026 }))
     expect(mutation.trigger).not.toHaveBeenCalled()
@@ -44,5 +44,22 @@ describe('Generate Fee Records: missing Kuickpay numbers', () => {
     renderSurface(mutation)
     expect(await screen.findByText(/16 already exist/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Issue missing numbers' })).toBeNull()
+  })
+
+  it('after a run, moves the page to the generated month and offers its vouchers', async () => {
+    financeApi.previewGeneration.mockResolvedValue(preview(0))
+    const onMonthlyDone = vi.fn()
+    const onPrintVouchers = vi.fn()
+    mutation.progress = { phase: 'done', fees: { done: 16, total: 16 }, bills: { done: 0, total: 0, enabled: false }, result: { created: 16 }, billCounts: {} }
+    renderWithProviders(
+      <FeeGenerationSurface
+        mode="inline" month={12} year={2026} classList={[]}
+        monthlyMutation={mutation} annualMutation={{}} monthlyCategories={[]}
+        onMonthlyDone={onMonthlyDone} onPrintVouchers={onPrintVouchers}
+      />,
+    )
+    expect(onMonthlyDone).toHaveBeenCalledWith({ month: 12, year: 2026 })
+    fireEvent.click(screen.getByRole('button', { name: 'Print vouchers for December 2026' }))
+    expect(onPrintVouchers).toHaveBeenCalledWith({ month: 12, year: 2026 })
   })
 })

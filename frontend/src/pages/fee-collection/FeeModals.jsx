@@ -114,6 +114,8 @@ export function GenerateModal({
   academicYearId,
   annualCategories = [],
   monthlyCategories = [],
+  onMonthlyDone,
+  onPrintVouchers,
 }) {
   return (
     <FeeGenerationSurface
@@ -128,6 +130,8 @@ export function GenerateModal({
       academicYearId={academicYearId}
       annualCategories={annualCategories}
       monthlyCategories={monthlyCategories}
+      onMonthlyDone={onMonthlyDone}
+      onPrintVouchers={onPrintVouchers}
     />
   )
 }

@@ -151,9 +151,13 @@ class TestSupersession(KuickpayBase):
             month=1, year=2026, base_monthly_fee=Decimal('1000'), amount_due=Decimal('1000'),
         )
         result = bills.activate_bill_for_cycle(self.school.id, self.student.id, 2026, 1)
-        self.assertEqual(result.action, bills.SKIPPED_NEWER_EXISTS)
+        # An older-month request is redirected to the latest month (March), whose bill is already open.
+        self.assertEqual(result.action, bills.UNCHANGED)
+        self.assertEqual(result.bill.id, mar.id)
         mar.refresh_from_db()
-        self.assertEqual(mar.status, KuickpayBill.Status.ACTIVE)
+        # Still the open bill, never superseded (a January row added under March makes the chain
+        # stale, so the resync may pause it until the fee records are refreshed).
+        self.assertIn(mar.status, bills.OPEN)
 
     def test_only_generated_students_are_superseded(self):
         _gen(self.school, 1, 2026, [self.tuition])

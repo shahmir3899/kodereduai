@@ -1,0 +1,159 @@
+---
+/**
+ * "Pay fees online" (Kuickpay) section, shared by the English home page and /ur/.
+ * Copy only states what is live in the product (see docs/KUICKPAY_TECHNICAL_ASSESSMENT.md 5.3a-5.3c):
+ * no bank lists, settlement times or charges, since we cannot back them.
+ */
+interface Props {
+  lang?: 'en' | 'ur';
+}
+const { lang = 'en' } = Astro.props;
+
+const copy = {
+  en: {
+    label: 'Online fee payment',
+    heading: 'Parents pay fees online through Kuickpay',
+    intro:
+      'Every fee voucher carries a Kuickpay number. Parents pay with it from their bank app, an ATM or a Kuickpay agent. No trip to the school.',
+    parentsTitle: 'For parents',
+    steps: [
+      { title: 'Find the number', desc: "It is printed on the student's fee voucher." },
+      { title: 'Pay from anywhere', desc: 'Use a bank app, an ATM or a Kuickpay agent.' },
+      {
+        title: 'Pay the right amount',
+        desc: 'The amount is always what is due now, including any unpaid balance from earlier months.',
+      },
+    ],
+    schoolTitle: 'For the school',
+    schoolPoints: [
+      "Each payment is posted to the student's fee record automatically: marked paid, with the receipt and settlement account. No manual entry.",
+      'Numbers are issued automatically when you generate fee records, and for new admissions and transfers.',
+      'Each student gets one number per month. When the new month\'s number is issued, the old one stops working.',
+      'Our team sets up Kuickpay for your school. It is included in the plan.',
+    ],
+    voucherCaption: 'Sample voucher with demo data, as shown in the app',
+  },
+  ur: {
+    label: 'آن لائن فیس کی ادائیگی',
+    heading: 'والدین کوئیک پے کے ذریعے آن لائن فیس ادا کریں',
+    intro:
+      'ہر فیس واؤچر پر کوئیک پے نمبر درج ہوتا ہے۔ والدین یہ نمبر اپنی بینک ایپ، اے ٹی ایم یا کوئیک پے ایجنٹ کے پاس استعمال کر کے فیس جمع کرا سکتے ہیں، اسکول آنے کی ضرورت نہیں۔',
+    parentsTitle: 'والدین کے لیے',
+    steps: [
+      { title: 'نمبر دیکھیں', desc: 'یہ بچے کے فیس واؤچر پر چھپا ہوتا ہے۔' },
+      { title: 'کہیں سے بھی ادا کریں', desc: 'بینک ایپ، اے ٹی ایم یا کوئیک پے ایجنٹ کے ذریعے۔' },
+      { title: 'رقم ہمیشہ درست', desc: 'اس وقت جتنی فیس واجب ہے وہی آتی ہے، پچھلے مہینوں کا بقایا بھی شامل۔' },
+    ],
+    schoolTitle: 'اسکول کے لیے',
+    schoolPoints: [
+      'ادائیگی خود بخود بچے کے فیس ریکارڈ میں درج ہو جاتی ہے: فیس ادا شدہ، رسید اور اکاؤنٹ سمیت۔ ہاتھ سے اندراج نہیں کرنا پڑتا۔',
+      'فیس ریکارڈ بناتے وقت نمبر خود جاری ہو جاتے ہیں، نئے داخلے اور ٹرانسفر پر بھی۔',
+      'ہر بچے کا ہر مہینے ایک نمبر۔ نئے مہینے کا نمبر آتے ہی پرانا نمبر بند ہو جاتا ہے۔',
+      'کوئیک پے کا سیٹ اپ ہماری ٹیم کرتی ہے، اور یہ پلان میں شامل ہے۔',
+    ],
+    voucherCaption: 'نمونہ واؤچر (فرضی ڈیٹا)، جیسا ایپ میں نظر آتا ہے',
+  },
+}[lang];
+
+const isUr = lang === 'ur';
+
+// Mirrors the in-app voucher preview (frontend/src/pages/fee-collection/VoucherModal.jsx, VoucherCard).
+// Demo data only; the Kuickpay number is masked so it cannot be mistaken for a real bill.
+const voucher = {
+  school: 'Demo School',
+  month: 'December 2026',
+  number: 'DS-2612-0148',
+  due: '10 Dec 2026',
+  student: 'Ayesha Khan',
+  klass: 'Class 5 - A',
+  lines: [
+    { label: 'Tuition Fee', amount: '4,500' },
+    { label: 'Transport Fee', amount: '1,500' },
+  ],
+  current: '6,000',
+  previous: '2,000',
+  total: '8,000',
+  kuickpay: '33690xxxxxxx',
+};
+---
+
+<section id="fee-payment" class="py-24 bg-white" dir={isUr ? 'rtl' : undefined}>
+  <div class="max-w-6xl mx-auto px-6 grid lg:grid-cols-2 gap-12 items-center">
+
+    <div>
+      <!-- Letter spacing breaks the joins between Urdu letters, so the Urdu label drops it. -->
+      <span class="section-label mb-3 block" style={isUr ? 'letter-spacing: 0; font-size: 0.875rem;' : undefined}>{copy.label}</span>
+      <h2 class={`${isUr ? '' : 'font-display '}text-3xl sm:text-4xl font-bold text-brand-dark mb-4`}>
+        {copy.heading}
+      </h2>
+      <p class="text-brand-gray text-lg mb-8">{copy.intro}</p>
+
+      <h3 class={`${isUr ? '' : 'font-display '}font-semibold text-brand-dark mb-4`}>{copy.parentsTitle}</h3>
+      <ol class="space-y-4 mb-8">
+        {copy.steps.map((s, i) => (
+          <li class="flex gap-4 items-start">
+            <span class="w-8 h-8 rounded-full bg-violet-50 text-violet-600 font-bold text-sm flex items-center justify-center flex-shrink-0">
+              {isUr ? ['۱', '۲', '۳'][i] : i + 1}
+            </span>
+            <div>
+              <div class="font-semibold text-brand-dark">{s.title}</div>
+              <div class="text-sm text-brand-gray leading-relaxed">{s.desc}</div>
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <h3 class={`${isUr ? '' : 'font-display '}font-semibold text-brand-dark mb-4`}>{copy.schoolTitle}</h3>
+      <ul class="space-y-3">
+        {copy.schoolPoints.map((pt) => (
+          <li class="flex items-start gap-3 text-sm text-brand-gray leading-relaxed">
+            <svg class="w-4 h-4 mt-1 text-emerald-500 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 13l4 4L19 7" />
+            </svg>
+            <span>{pt}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+
+    <figure class="m-0">
+      <!-- Voucher replica stays in English, like the printed voucher in the product. -->
+      <div dir="ltr" lang="en" class="mx-auto max-w-md rounded-2xl border border-gray-100 bg-brand-light p-4 sm:p-6 shadow-card font-sans" style="line-height: 1.5;">
+        <div class="rounded border border-gray-300 bg-white p-4 text-sm text-gray-800">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <p class="text-base font-bold">{voucher.school}</p>
+              <p class="text-gray-500 text-xs">Fee Voucher - {voucher.month}</p>
+            </div>
+            <span class="rounded border border-gray-700 px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap">PARENT COPY</span>
+          </div>
+          <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 border-t pt-2 text-xs">
+            <p>Voucher #: <b>{voucher.number}</b></p><p>Due date: <b>{voucher.due}</b></p>
+            <p>Student: <b>{voucher.student}</b></p><p>Class: <b>{voucher.klass}</b></p>
+          </div>
+          <table class="mt-3 w-full text-xs">
+            <tbody>
+              {voucher.lines.map((l) => (
+                <tr><td class="py-0.5">{l.label}</td><td class="text-right">{l.amount}</td></tr>
+              ))}
+              <tr class="border-t"><td class="py-0.5">Current charges</td><td class="text-right">{voucher.current}</td></tr>
+              <tr><td class="py-0.5">Previous unpaid</td><td class="text-right">{voucher.previous}</td></tr>
+              <tr class="text-sm font-bold border-t"><td class="py-1">Total payable</td><td class="text-right">Rs {voucher.total}</td></tr>
+            </tbody>
+          </table>
+          <div class="mt-3 rounded-lg border-2 border-violet-300 bg-violet-50 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <p class="font-semibold text-xs">Pay via Kuickpay</p>
+              <!-- Kuickpay logo goes here once the file is supplied: public/brand/kuickpay.svg
+              <img src="/brand/kuickpay.svg" alt="Kuickpay" class="h-5 w-auto" width="80" height="20" /> -->
+              <span class="text-[11px] font-bold tracking-wide text-violet-700">Kuickpay</span>
+            </div>
+            <p class="mt-1 text-lg font-bold tracking-wider font-mono">{voucher.kuickpay}</p>
+          </div>
+        </div>
+      </div>
+      <figcaption class="mt-3 text-center text-xs text-brand-gray">{copy.voucherCaption}</figcaption>
+    </figure>
+
+  </div>
+</section>

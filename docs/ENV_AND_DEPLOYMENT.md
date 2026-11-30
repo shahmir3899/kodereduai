@@ -12,7 +12,7 @@
 | DATABASE_URL | Prod only | - | PostgreSQL connection URL (uses SQLite if not set) |
 | CORS_ALLOWED_ORIGINS | Yes | http://localhost:3000 | Comma-separated frontend URLs |
 | CELERY_BROKER_URL | Optional | redis://localhost:6379/0 | Redis URL for Celery broker |
-| CELERY_RESULT_BACKEND | Optional | redis://localhost:6379/0 | Redis URL for Celery results |
+| CELERY_RESULT_BACKEND | Ignored | — | No longer read: the results store is always off (`app.backend_cls = 'disabled'` in `config/celery.py`, which outranks this env var). Nothing reads task results, and a `rediss://` value crashed inline task runs after their work was saved. Safe to delete from Render. |
 | ENABLE_CELERY | Prod | false (settings) / true (start.sh) | Whether `start.sh` spawns a Celery **worker** in the web container. Required for retries (`process_notification_queue`), scheduled in-app dispatch, deferred sends, and stale-OCR cleanup. **Must be `true` in `render.yaml` for notifications to function.** |
 | ENABLE_CELERY_BEAT | Prod | false (settings) / true (start.sh) | Whether `start.sh` spawns Celery **Beat** (the cron-style scheduler) in the web container. Required for all timed tasks listed in `CELERY_BEAT_SCHEDULE` (absence digests, fee reminders, etc.). |
 | LMS_TOC_OCR_FORCE_SYNC | No | false | If true, `POST /api/lms/books/{id}/ocr_toc/?async=1` runs OCR inline instead of returning `202 + poll_url`. Debug-only escape hatch. The async path always uses an in-process daemon thread (independent of `ENABLE_CELERY`). |

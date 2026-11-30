@@ -1,6 +1,6 @@
 import {
   balanceOf, buildPaymentPatch, canRecordPayment, emptyPaymentForm, feeLabel, filterPayments, formatMoney,
-  sortPayments, stepFeeMonth, summarize, validatePayment, type FeePayment, type PaymentForm,
+  sortPayments, stepFeeMonth, feeCollectLatestMonth, summarize, validatePayment, type FeePayment, type PaymentForm,
 } from '../services/feeCollect';
 
 const pay = (id: number, extra: Partial<FeePayment> = {}): FeePayment => ({
@@ -118,5 +118,13 @@ describe('stepFeeMonth', () => {
     expect(stepFeeMonth(2026, 1, -1, current)).toEqual({ year: 2025, month: 12 });
     expect(stepFeeMonth(2025, 12, 1, current)).toEqual({ year: 2026, month: 1 });
     expect(stepFeeMonth(2026, 10, 1, current)).toEqual({ year: 2026, month: 10 });
+  });
+
+  it('Fee Collection opens one month ahead, across the year end', () => {
+    expect(feeCollectLatestMonth({ year: 2026, month: 11 })).toEqual({ year: 2026, month: 12 });
+    const latest = feeCollectLatestMonth({ year: 2026, month: 12 });
+    expect(latest).toEqual({ year: 2027, month: 1 });
+    expect(stepFeeMonth(2026, 12, 1, latest)).toEqual({ year: 2027, month: 1 });
+    expect(stepFeeMonth(2027, 1, 1, latest)).toEqual({ year: 2027, month: 1 });
   });
 });

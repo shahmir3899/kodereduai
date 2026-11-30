@@ -242,3 +242,47 @@ class TestMissingNumbers:
         assert built and all(v['kuickpay_on'] and v['kuickpay_number'] == '' for v in built)
         # The PDF draws "Kuickpay number not available yet. Ask the school office." for these.
         assert vouchers.render_vouchers_pdf(ctx['school'], built)[:4] == b'%PDF'
+
+
+class TestLatestMonthOnly:
+    """Only the latest month is payable: a request for an older month issues the latest month's bill."""
+
+    def _generate(self, api, ctx, month):
+        _run_batches(api, ctx, GENERATE, {'month': month, 'year': 2026, 'monthly_category_ids': [ctx['tuition'].id]}, size=50)
+
+    def test_asking_for_an_older_month_issues_the_latest_and_expires_the_old(self, api, ctx):
+        self._generate(api, ctx, 11)
+        _run_batches(api, ctx, ISSUE, {'month': 11, 'year': 2026})
+        student = ctx['students'][0]
+        november = _bill(student, month=11)
+        assert november is not None
+
+        self._generate(api, ctx, 12)
+        _run_batches(api, ctx, ISSUE, {'month': 11, 'year': 2026})   # an older-month request
+        november.refresh_from_db()
+        assert november.status == 'SUPERSEDED'
+        assert _bill(student, month=12) is not None
+        assert not KuickpayBill.objects.filter(month=11, status__in=bills.OPEN).exists()
+
+    def test_missing_counts_only_the_latest_month(self, api, ctx):
+        self._generate(api, ctx, 11)
+        self._generate(api, ctx, 12)
+        preview = lambda m: api.get(
+            f"{PREVIEW}?fee_type=MONTHLY&month={m}&year=2026&monthly_categories={ctx['tuition'].id}",
+            ctx['tokens']['admin'], ctx['school'].id).json()['missing_kuickpay_numbers']
+        assert preview(11) == 0
+        assert preview(12) == len(ctx['students'])
+
+    def test_voucher_numbers_for_an_older_month_issue_nothing(self, api, ctx):
+        self._generate(api, ctx, 11)
+        self._generate(api, ctx, 12)
+        body = api.post(f'{VOUCHER_NUMBERS}?month=11&year=2026', {}, ctx['tokens']['admin'], ctx['school'].id).json()
+        assert (body['issued'], body['remaining']) == (0, 0)
+        assert not KuickpayBill.objects.exists()
+
+    def test_single_record_for_an_older_month_gives_the_latest_bill(self, api, ctx, django_capture_on_commit_callbacks):
+        student = ctx['students'][0]
+        _single(api, ctx, student, month=12)
+        with django_capture_on_commit_callbacks(execute=True):
+            _single(api, ctx, student, month=11)
+        assert _bill(student, month=12) is not None and _bill(student, month=11) is None

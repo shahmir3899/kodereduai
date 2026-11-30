@@ -167,6 +167,8 @@ export default function FeeGenerationSurface({
 	academicYearId,
 	annualCategories = [],
 	monthlyCategories = [],
+	onMonthlyDone,
+	onPrintVouchers,
 }) {
 	const isModal = mode === 'modal'
 	const { activeSchool } = useAuth()
@@ -252,6 +254,13 @@ export default function FeeGenerationSurface({
 
 		return () => clearTimeout(timer)
 	}, [annualMutation?.isSuccess, isModal, monthlyMutation?.submittedTaskId, onClose, show])
+
+	// The page filter stays on its own month; tell it which month was just generated so the new
+	// records (and Print Vouchers) show that month instead of leaving the user on the old one.
+	const monthlyPhase = monthlyProgress?.phase
+	useEffect(() => {
+		if (monthlyPhase === 'done') onMonthlyDone?.({ month: selectedMonth, year: selectedYear })
+	}, [monthlyPhase]) // eslint-disable-line react-hooks/exhaustive-deps
 
 	const submitMonthly = () => {
 		if (selectedMonthlyCategories.length === 0) {
@@ -533,7 +542,7 @@ export default function FeeGenerationSurface({
 					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 						<div>
 							<p className="text-sm font-semibold text-amber-900">
-								{preview.missing_kuickpay_numbers} student{preview.missing_kuickpay_numbers === 1 ? ' has a record' : 's have records'} but no Kuickpay number.
+								{preview.missing_kuickpay_numbers} student{preview.missing_kuickpay_numbers === 1 ? ' has' : 's have'} {MONTHS[selectedMonth - 1]} {selectedYear} record{preview.missing_kuickpay_numbers === 1 ? '' : 's'} but no Kuickpay number.
 							</p>
 							<p className="mt-0.5 text-xs text-amber-800">
 								Issue them now without touching the fee records. Generate Monthly Fees also fills them in after creating records.
@@ -627,6 +636,12 @@ export default function FeeGenerationSurface({
 				<GenerationProgress
 					progress={monthlyProgress}
 					onRetry={monthlyMutation.retry}
+					printLabel={`${MONTHS[selectedMonth - 1]} ${selectedYear}`}
+					onPrintVouchers={onPrintVouchers ? () => {
+						resetState()
+						onClose?.()
+						onPrintVouchers({ month: selectedMonth, year: selectedYear })
+					} : undefined}
 					onClose={isModal ? () => { resetState(); onClose?.() } : () => monthlyMutation.reset()}
 				/>
 			)}
