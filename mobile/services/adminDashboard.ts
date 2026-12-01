@@ -214,3 +214,31 @@ export function goingColdCount(data: { enquiries?: Array<{ likelihood?: string }
 export function visiblePredictors(rows: PredictorRow[]): PredictorRow[] {
   return rows.filter((r) => r.count > 0);
 }
+
+// ─── Home quick actions (admin and principal) ────────────────────────────────────────────────
+// One list for both roles (the phone has no role split on Home). Lesson plans, Exams and Classes match
+// the web principal's quick actions; Reports opens Financial Reports, as the web's "Finance Reports"
+// opens its finance dashboard (docs/DASHBOARD_PARITY_PLAN.md item 3). `route` resolves a web path to the
+// admin screen (routeFor); an action whose screen is missing is dropped rather than shown dead.
+export interface HomeAction { label: string; icon: string; route: string }
+
+export function homeQuickActions(isModuleEnabled: (m: ModuleKey) => boolean, route: (webPath: string) => string | undefined): HomeAction[] {
+  const list: Array<{ label: string; icon: string; route: string | undefined; show: boolean }> = [
+    { label: 'Attendance', icon: 'checkmark-done-outline', route: route('/attendance/manual-entry'), show: isModuleEnabled('attendance') },
+    { label: 'Collect Fee', icon: 'cash-outline', route: route('/finance/fees/collect'), show: isModuleEnabled('finance') },
+    { label: 'Students', icon: 'people-outline', route: route('/students'), show: isModuleEnabled('students') },
+    { label: 'Enquiries', icon: 'person-add-outline', route: route('/admissions'), show: isModuleEnabled('admissions') },
+    { label: 'Staff', icon: 'briefcase-outline', route: route('/hr/staff'), show: isModuleEnabled('hr') },
+    { label: 'Send Alert', icon: 'megaphone-outline', route: '/(admin)/notifications/send', show: isModuleEnabled('notifications') },
+    { label: 'Lesson Plans', icon: 'book-outline', route: route('/academics/lesson-plans'), show: isModuleEnabled('academics') },
+    { label: 'Exams', icon: 'document-text-outline', route: route('/academics/exams'), show: isModuleEnabled('examinations') },
+    { label: 'Classes', icon: 'school-outline', route: route('/classes'), show: true },
+    { label: 'Timetable', icon: 'calendar-outline', route: route('/academics/timetable'), show: isModuleEnabled('academics') },
+    { label: 'Results', icon: 'bar-chart-outline', route: route('/academics/results'), show: isModuleEnabled('examinations') },
+    { label: 'Reports', icon: 'stats-chart-outline', route: '/(admin)/finance/reports', show: isModuleEnabled('finance') },
+    { label: 'School Setup', icon: 'settings-outline', route: route('/school-setup'), show: true },
+    { label: 'AI Chat', icon: 'chatbubbles-outline', route: '/(admin)/ai-assistant', show: true },
+  ];
+  return list.filter((a): a is { label: string; icon: string; route: string; show: boolean } => a.show && !!a.route)
+    .map(({ label, icon, route: r }) => ({ label, icon, route: r }));
+}

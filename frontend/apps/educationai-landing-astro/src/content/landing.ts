@@ -357,6 +357,7 @@ export const landingContent = {
       { label: 'Platform Overview', href: '/#overview' },
       { label: 'Feature Walkthrough', href: '/#walkthrough' },
       { label: 'Online Fee Payment', href: '/#fee-payment' },
+      { label: 'How to Pay Fees', href: '/pay' },
       { label: 'Pricing', href: '/#pricing' },
       { label: 'User Guide & Videos', href: '/guide' },
       { label: 'Live Demo', href: 'https://demo.educationai.pk', external: true },

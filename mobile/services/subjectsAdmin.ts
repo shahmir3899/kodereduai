@@ -84,6 +84,13 @@ export function validateClassTeacher(teacher: number | null, scope: Scope, exist
   return null;
 }
 
+// Changing who a section's class teacher is (the web's Edit): a different teacher, and not one who
+// already holds this section. The row being changed is left out of the duplicate check.
+export function validateTeacherChange(teacher: number | null, row: ClassTeacherRow, scope: Scope, existing: ClassTeacherRow[]): string | null {
+  if (teacher != null && teacher === row.teacher) return 'Choose a different teacher.';
+  return validateClassTeacher(teacher, scope, existing.filter((c) => c.id !== row.id));
+}
+
 export const buildClassTeacherPayload = (teacher: number, scope: Scope) => ({
   session_class: scope.sessionClass, teacher, ...(scope.academicYear != null ? { academic_year: scope.academicYear } : {}),
 });

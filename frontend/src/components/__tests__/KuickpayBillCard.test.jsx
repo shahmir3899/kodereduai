@@ -39,6 +39,16 @@ describe('KuickpayBillCard', () => {
     expect(await screen.findByText('Copied')).toBeTruthy()
   })
 
+  it('opens the bank-by-bank guide with this bill\'s number and amount', () => {
+    render(<KuickpayBillCard summary={summary(active())} />)
+    expect(screen.queryByTestId('kuickpay-pay-guide')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'How to pay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'HBL' }))
+    const guide = screen.getByTestId('kuickpay-pay-guide').textContent
+    expect(guide).toContain('015203268489')
+    expect(guide).toContain('PKR 2,150')
+  })
+
   it('shows only the neutral message, never a number, when the bill is suspended', () => {
     render(<KuickpayBillCard summary={summary(active({ status: 'SUSPENDED', payable: false, message: 'Online payment is temporarily unavailable for this child. Please contact the school office.' }))} />)
     const text = screen.getByTestId('kuickpay-bill-card').textContent

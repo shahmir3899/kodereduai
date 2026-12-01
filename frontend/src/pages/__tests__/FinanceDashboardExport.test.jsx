@@ -20,6 +20,12 @@ describe('Finance dashboard PDF export', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /PDF/ })).toBeInTheDocument())
   })
 
+  it('is shown to a principal (the server allows every admin role)', async () => {
+    auth = { ...base, user: { id: 3, role: 'PRINCIPAL', schools: [{ id: 1 }] }, isPrincipal: true, isSchoolAdmin: false }
+    renderWithProviders(<FinanceDashboardPage />)
+    await waitFor(() => expect(screen.getByRole('button', { name: /PDF/ })).toBeInTheDocument())
+  })
+
   it('is hidden from a finance manager', async () => {
     auth = { ...base, user: { id: 2, role: 'MANAGER', schools: [{ id: 1 }] }, isPrincipal: false, isSchoolAdmin: false, canManageFinance: true }
     renderWithProviders(<FinanceDashboardPage />)

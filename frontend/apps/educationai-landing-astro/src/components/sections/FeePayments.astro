@@ -4,6 +4,8 @@
  * Copy only states what is live in the product (see docs/KUICKPAY_TECHNICAL_ASSESSMENT.md 5.3a-5.3c):
  * no bank lists, settlement times or charges, since we cannot back them.
  */
+import KuickpayPayGuide from '../../../../../src/components/kuickpay/KuickpayPayGuide.jsx';
+
 interface Props {
   lang?: 'en' | 'ur';
 }
@@ -32,6 +34,9 @@ const copy = {
       'Our team sets up Kuickpay for your school. It is included in the plan.',
     ],
     voucherCaption: 'Sample voucher with demo data, as shown in the app',
+    guideLink: 'See the steps for your bank',
+    guideHeading: 'How to pay online',
+    guideIntro: 'Pick your bank, wallet or a cash counter to see exactly where Kuickpay is and what to tap.',
   },
   ur: {
     label: 'آن لائن فیس کی ادائیگی',
@@ -52,6 +57,9 @@ const copy = {
       'کوئیک پے کا سیٹ اپ ہماری ٹیم کرتی ہے، اور یہ پلان میں شامل ہے۔',
     ],
     voucherCaption: 'نمونہ واؤچر (فرضی ڈیٹا)، جیسا ایپ میں نظر آتا ہے',
+    guideLink: 'اپنے بینک کا طریقہ دیکھیں',
+    guideHeading: 'آن لائن ادائیگی کیسے کریں',
+    guideIntro: 'اپنا بینک، والٹ یا نقد کاؤنٹر چُنیں اور دیکھیں کہ کوئیک پے کہاں ہے اور کیا دبانا ہے۔',
   },
 }[lang];
 
@@ -102,6 +110,9 @@ const voucher = {
           </li>
         ))}
       </ol>
+      <a href="#how-to-pay" class="inline-flex items-center gap-1 -mt-4 mb-8 text-sm font-semibold text-violet-600 hover:text-violet-700">
+        {copy.guideLink} <span aria-hidden="true">{isUr ? '←' : '→'}</span>
+      </a>
 
       <h3 class={`${isUr ? '' : 'font-display '}font-semibold text-brand-dark mb-4`}>{copy.schoolTitle}</h3>
       <ul class="space-y-3">
@@ -155,5 +166,11 @@ const voucher = {
       <figcaption class="mt-3 text-center text-xs text-brand-gray">{copy.voucherCaption}</figcaption>
     </figure>
 
+  </div>
+
+  <div id="how-to-pay" class="max-w-6xl mx-auto px-6 mt-20 scroll-mt-24">
+    <h3 class={`${isUr ? '' : 'font-display '}text-2xl sm:text-3xl font-bold text-brand-dark mb-2`}>{copy.guideHeading}</h3>
+    <p class="text-brand-gray mb-6 max-w-2xl">{copy.guideIntro}</p>
+    <KuickpayPayGuide client:visible lang={lang} className="shadow-card" />
   </div>
 </section>

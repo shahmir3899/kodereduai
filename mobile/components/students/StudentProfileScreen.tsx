@@ -22,6 +22,9 @@ import StudentAdminActions from './StudentAdminActions';
 import StudentHistoryTab from './StudentHistoryTab';
 import StudentDocumentsTab from './StudentDocumentsTab';
 import { EarlierAssessments, RiskProfile } from './StudentInsights';
+import StudentAssessmentTab from './StudentAssessmentTab';
+import { canAssessStudents } from '../../services/studentAssessment';
+import { useAuth } from '../../contexts/AuthContext';
 import { earlierBranchNote } from '../../services/studentInsights';
 import Button from '../ui/Button';
 import { useToast } from '../ui/Toast';
@@ -59,6 +62,9 @@ export default function StudentProfileScreen({ canEdit }: Props) {
   const qc = useQueryClient();
 
   const student = useStudent(studentId);
+  // Admin, principal and teacher rate a student's month here (the class screen does a whole class).
+  const { effectiveRole, isSuperAdmin } = useAuth();
+  const canAssess = canAssessStudents(effectiveRole, isSuperAdmin);
   const summary = useProfileSummary(studentId);
   const attendance = useStudentAttendance(studentId, tab === 'attendance');
   const results = useStudentResults(studentId, tab === 'results');
@@ -157,10 +163,12 @@ export default function StudentProfileScreen({ canEdit }: Props) {
       {earlierNote ? <Text style={styles.earlierNote} accessibilityRole="text">{earlierNote}</Text> : null}
 
       <SegmentedTabs<Tab> value={tab} onChange={setTab}
-        tabs={[{ value: 'info', label: 'Info' }, { value: 'attendance', label: 'Attendance' }, { value: 'results', label: 'Results' }, { value: 'fees', label: 'Fees' }, { value: 'history', label: 'History' }, { value: 'documents', label: 'Documents' }, ...(summary.data?.has_earlier_branch_data ? [{ value: 'assessment' as const, label: 'Earlier' }] : [])]} scrollable />
+        tabs={[{ value: 'info', label: 'Info' }, { value: 'attendance', label: 'Attendance' }, { value: 'results', label: 'Results' }, { value: 'fees', label: 'Fees' }, { value: 'history', label: 'History' }, { value: 'documents', label: 'Documents' }, ...(canAssess || summary.data?.has_earlier_branch_data ? [{ value: 'assessment' as const, label: 'Assessment' }] : [])]} scrollable />
 
       {tab === 'info' && studentId ? <RiskProfile studentId={studentId} /> : null}
-      {tab === 'assessment' && studentId ? <EarlierAssessments studentId={studentId} /> : null}
+      {tab === 'assessment' && studentId && canAssess ? <StudentAssessmentTab studentId={studentId} /> : null}
+      {/* Assessments from the student's earlier branch sit under this month's, as on the web. */}
+      {tab === 'assessment' && studentId && summary.data?.has_earlier_branch_data ? <EarlierAssessments studentId={studentId} /> : null}
 
       {tab === 'info' ? (
         sections.length === 0 ? <EmptyState title="No details" /> : (

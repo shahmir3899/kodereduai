@@ -202,7 +202,7 @@ export default function FinanceDashboardPage() {
             Custom
           </button>
           {/* The server's instant reports are admin and principal only; a finance manager got a 403. */}
-          {isSchoolAdmin && <button
+          {(isSchoolAdmin || isPrincipal) && <button
             onClick={handleExportPDF}
             className="px-3 py-1 bg-primary-600 text-white rounded-lg text-xs hover:bg-primary-700 transition-colors flex items-center gap-1"
           >

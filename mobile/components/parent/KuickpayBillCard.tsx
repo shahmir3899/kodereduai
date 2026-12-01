@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Card from '../ui/Card';
 import CopyableNumber from '../ui/CopyableNumber';
+import Button from '../ui/Button';
+import KuickpayPayGuideSheet from '../finance/KuickpayPayGuideSheet';
 import { useChildKuickpayBill } from '../../hooks/useParent';
 import { kuickpayBillCard, type KuickpayBillSummary } from '../../services/kuickpayBill';
 import { Colors, FontSize, Spacing } from '../../constants/colors';
@@ -15,6 +17,7 @@ export default function KuickpayBillCard({ studentId }: { studentId: number }) {
 
 // The card itself, fed by either the parent's child endpoint or the student's own one.
 export function KuickpayBillSummaryCard({ summary }: { summary: KuickpayBillSummary | null | undefined }) {
+  const [showGuide, setShowGuide] = useState(false);
   const card = kuickpayBillCard(summary);
   if (!card) return null;
 
@@ -31,6 +34,10 @@ export function KuickpayBillSummaryCard({ summary }: { summary: KuickpayBillSumm
           <Text style={styles.amount}>Amount to pay: <Text style={styles.amountValue}>{card.amount}</Text></Text>
           {card.processing ? <Text style={styles.note}>{card.processing} is still being processed.</Text> : null}
           <Text style={styles.note}>{card.note}</Text>
+          <View style={styles.howTo}>
+            <Button title="How to pay" size="sm" onPress={() => setShowGuide(true)} />
+          </View>
+          <KuickpayPayGuideSheet visible={showGuide} onClose={() => setShowGuide(false)} consumerNumber={card.number} amount={card.amount} />
         </>
       ) : card.kind === 'suspended' ? (
         <Text style={styles.body}>{card.message}</Text>
@@ -51,5 +58,6 @@ const styles = StyleSheet.create({
   amount: { fontSize: FontSize.sm, color: Colors.text, marginTop: Spacing.sm },
   amountValue: { fontWeight: '700' },
   note: { fontSize: FontSize.xs, color: Colors.textSecondary },
+  howTo: { marginTop: Spacing.sm, alignSelf: 'flex-start' },
   body: { fontSize: FontSize.sm, color: Colors.text, marginTop: Spacing.xs },
 });

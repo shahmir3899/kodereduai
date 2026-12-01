@@ -82,3 +82,20 @@ export const sessionSubtitle = (c: SessionClassRow) => {
 // A class with students cannot be removed without losing history; say so before asking the server.
 export const deleteWarning = (name: string, students: number) =>
   students > 0 ? `${name} has ${students} student${students === 1 ? '' : 's'}. The server may refuse; move them first.` : name;
+
+// ─── Students of a class with no section (item 4 of docs/MOBILE_WEB_GAPS_2_PLAN.md) ─────────
+// The server gives every section of a class the same count (students of the master class this year
+// with no section), and moves them all into the section asked for; the web offers it on every
+// linked section so the admin picks which.
+export const canAssignUnassigned = (c: Pick<SessionClassRow, 'class_obj' | 'unassigned_count'>) =>
+  c.class_obj != null && (c.unassigned_count ?? 0) > 0;
+
+export const assignUnassignedTitle = (n: number) => `Put ${n} student${n === 1 ? '' : 's'} here`;
+
+export function assignUnassignedText(c: SessionClassRow): string {
+  const n = c.unassigned_count ?? 0;
+  return `Move the ${n} student${n === 1 ? '' : 's'} of ${c.display_name} who have no section into ${classLabel(c)}?`;
+}
+
+export const assignUnassignedResult = (updated: number, label: string) =>
+  updated > 0 ? `Moved ${updated} student${updated === 1 ? '' : 's'} to ${label}.` : 'No students without a section were found.';

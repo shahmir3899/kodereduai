@@ -53,3 +53,46 @@ describe('issueMissingVoucherNumbers', () => {
     expect(batch).not.toHaveBeenCalled();
   });
 });
+
+describe('student copies only', () => {
+  const v = jest.requireActual('../services/feeVouchers');
+  it('asks the server for student copies only when chosen', () => {
+    const params = { month: 12, year: 2026, only_unpaid: 1, class_id: 5 };
+    expect(v.voucherDownloadParams(params, true)).toEqual({ ...params, copies: 'student' });
+    expect(v.voucherDownloadParams(params, false)).toEqual(params);
+    expect(params).not.toHaveProperty('copies');
+  });
+  it('names the student-copies file like the web', () => {
+    expect(v.voucherFileName(3, 2027, true)).toBe('fee-vouchers-2027-03-student-copies.pdf');
+    expect(v.voucherFileName(3, 2027)).toBe('fee-vouchers-2027-03.pdf');
+  });
+});
+
+describe('voucher settings', () => {
+  const v = jest.requireActual('../services/feeVouchers');
+  const saved = { due_day: 10, voucher_bank_account_id: 4, voucher_note: 'Late fee Rs 200', bank_accounts: [{ id: 4, name: 'Meezan', account_number: '0123' }, { id: 5, name: 'HBL' }] };
+  it('fills the form from the server and spots a change', () => {
+    const f = v.settingsForm(saved);
+    expect(f).toEqual({ dueDay: 10, bankId: 4, note: 'Late fee Rs 200' });
+    expect(v.settingsChanged(f, saved)).toBe(false);
+    expect(v.settingsChanged({ ...f, note: 'Late fee Rs 200  ' }, saved)).toBe(false);
+    expect(v.settingsChanged({ ...f, dueDay: 12 }, saved)).toBe(true);
+    expect(v.settingsChanged({ ...f, bankId: null }, saved)).toBe(true);
+    expect(v.settingsForm({ due_day: 7 })).toEqual({ dueDay: 7, bankId: null, note: '' });
+  });
+  it('checks the same limits as the server', () => {
+    expect(v.validateSettings({ dueDay: 28, bankId: null, note: '' })).toBeNull();
+    expect(v.validateSettings({ dueDay: 29, bankId: null, note: '' })).toMatch(/between 1 and 28/);
+    expect(v.validateSettings({ dueDay: 0, bankId: null, note: '' })).toMatch(/between 1 and 28/);
+    expect(v.validateSettings({ dueDay: 10, bankId: null, note: 'x'.repeat(151) })).toMatch(/150/);
+  });
+  it('sends what the server expects, None as null', () => {
+    expect(v.settingsPayload({ dueDay: 5, bankId: null, note: ' Pay on time ' })).toEqual({ due_day: 5, voucher_bank_account_id: null, voucher_note: 'Pay on time' });
+    expect(v.bankLabel(saved.bank_accounts[0])).toBe('Meezan (0123)');
+    expect(v.bankLabel(saved.bank_accounts[1])).toBe('HBL');
+  });
+  it('only-unpaid switch sets 1 or 0', () => {
+    expect(v.withOnlyUnpaid({ month: 12, year: 2026, only_unpaid: 1 }, false)).toEqual({ month: 12, year: 2026, only_unpaid: 0 });
+    expect(v.withOnlyUnpaid({ month: 12, year: 2026 }, true)).toEqual({ month: 12, year: 2026, only_unpaid: 1 });
+  });
+});

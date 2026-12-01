@@ -68,3 +68,21 @@ describe('sections', () => {
     expect(deleteWarning('Class 2 - A', 1)).toMatch(/1 student\./);
   });
 });
+
+describe('students without a section', () => {
+  const c = jest.requireActual('../services/classesAdmin');
+  const sec = { id: 30, academic_year: 7, class_obj: 5, display_name: 'Class 5', section: 'A', grade_level: 7, label: 'Class 5 - A', enrollment_count: 20, unassigned_count: 12, is_active: true };
+  it('offers the move on a linked section that has some', () => {
+    expect(c.canAssignUnassigned(sec)).toBe(true);
+    expect(c.canAssignUnassigned({ ...sec, unassigned_count: 0 })).toBe(false);
+    expect(c.canAssignUnassigned({ ...sec, unassigned_count: undefined })).toBe(false);
+    expect(c.canAssignUnassigned({ ...sec, class_obj: null })).toBe(false);
+  });
+  it('says what will happen and what happened', () => {
+    expect(c.assignUnassignedTitle(12)).toBe('Put 12 students here');
+    expect(c.assignUnassignedTitle(1)).toBe('Put 1 student here');
+    expect(c.assignUnassignedText(sec)).toBe('Move the 12 students of Class 5 who have no section into Class 5 - A?');
+    expect(c.assignUnassignedResult(12, 'Class 5 - A')).toBe('Moved 12 students to Class 5 - A.');
+    expect(c.assignUnassignedResult(0, 'Class 5 - A')).toBe('No students without a section were found.');
+  });
+});

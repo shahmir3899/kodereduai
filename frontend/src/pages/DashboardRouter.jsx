@@ -27,10 +27,10 @@ export default function DashboardRouter() {
       return <StaffDashboard />
     case 'DRIVER':
       return <DriverDashboard />
+    // One home for both leaders, as on the phone; the principal keeps their own quick actions.
     case 'SCHOOL_ADMIN':
-      return <AdminDashboard />
     case 'PRINCIPAL':
-      return <DashboardPage variant="principal" />
+      return <AdminDashboard />
     default:
       return <DashboardPage />
   }

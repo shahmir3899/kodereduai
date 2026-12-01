@@ -6,7 +6,7 @@ import { useClassActions, useMasterClassList, useYearSections } from '../../hook
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import {
   buildMasterPayload, buildSessionPayload, classLabel, deleteWarning, emptyClassForm, GRADE_PRESETS, masterToForm, missingSections, SECTION_LABELS,
-  sessionSubtitle, sessionToForm, sortSessionClasses, validateClassForm, withGrade, type ClassForm, type MasterClass, type SessionClassRow,
+  assignUnassignedResult, assignUnassignedText, assignUnassignedTitle, canAssignUnassigned, sessionSubtitle, sessionToForm, sortSessionClasses, validateClassForm, withGrade, type ClassForm, type MasterClass, type SessionClassRow,
 } from '../../services/classesAdmin';
 import { inventoryErrorMessage } from '../../services/inventory';
 import Input from '../ui/Input';
@@ -104,6 +104,16 @@ function SectionsTab() {
     } catch (e) { setError(inventoryErrorMessage(e)); }
   };
 
+  const assignHere = async (c: SessionClassRow) => {
+    if (!(await confirm({ title: 'Move students without a section?', message: assignUnassignedText(c), confirmLabel: 'Move' }))) return;
+    try {
+      const r = await actions.assignUnassigned.mutateAsync(c.id);
+      toast.success(assignUnassignedResult(Number((r.data as { updated_count?: number })?.updated_count ?? 0), classLabel(c)));
+    } catch (e) {
+      toast.error(inventoryErrorMessage(e, 'Could not move the students.'));
+    }
+  };
+
   return (
     <>
       <ScrollView contentContainerStyle={styles.content} refreshControl={refreshControl} keyboardShouldPersistTaps="handled">
@@ -118,6 +128,10 @@ function SectionsTab() {
               <View style={styles.who}>
                 <Text style={styles.name} numberOfLines={1}>{classLabel(c)}</Text>
                 <Text style={styles.sub} numberOfLines={2}>{sessionSubtitle(c)}</Text>
+                {canAssignUnassigned(c) ? (
+                  <Button title={assignUnassignedTitle(c.unassigned_count ?? 0)} size="sm" variant="outline" style={styles.assign}
+                    onPress={() => assignHere(c)} disabled={actions.assignUnassigned.isPending} />
+                ) : null}
               </View>
             </TouchableOpacity>
           ))}
@@ -224,6 +238,7 @@ const styles = StyleSheet.create({
   half: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, gap: Spacing.md, minHeight: 56 },
   who: { flex: 1 },
+  assign: { alignSelf: 'flex-start', marginTop: Spacing.xs },
   name: { fontSize: FontSize.md, fontWeight: '600', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 2 },
   label: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textSecondary },

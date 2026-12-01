@@ -229,6 +229,24 @@ export function feeCollectLatestMonth(current: { year: number; month: number }):
   return current.month === 12 ? { year: current.year + 1, month: 1 } : { year: current.year, month: current.month + 1 };
 }
 
+// Where Fee Collection opens when another screen sends it there (e.g. "Open Fee Collection" after
+// generating): ?month=&year=&class=. Read once; anything missing, malformed or past `latest` is ignored.
+export function collectStartFromParams(
+  params: { month?: string | string[]; year?: string | string[]; class?: string | string[] },
+  current: { year: number; month: number },
+  latest: { year: number; month: number },
+): { ym: { year: number; month: number }; classId: number | null } {
+  const num = (v?: string | string[]) => {
+    const n = Number(Array.isArray(v) ? v[0] : v);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  const month = num(params.month);
+  const year = num(params.year);
+  const valid = month != null && year != null && month <= 12 && year >= 2000
+    && (year < latest.year || (year === latest.year && month <= latest.month));
+  return { ym: valid ? { year, month } : current, classId: num(params.class) };
+}
+
 // One year-month step, never past `current` (the latest month a screen allows: usually this month,
 // next month on Fee Collection so next month's vouchers can be printed).
 export function stepFeeMonth(

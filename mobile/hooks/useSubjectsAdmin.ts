@@ -39,6 +39,7 @@ export function useSubjectActions() {
     updateClassSubject: useMutation({ mutationFn: ({ id, data }: { id: number; data: object }) => academicsApi.updateClassSubject(id, data), onSuccess: done }),
     deleteClassSubject: useMutation({ mutationFn: (id: number) => academicsApi.deleteClassSubject(id), onSuccess: done }),
     createClassTeacher: useMutation({ mutationFn: (d: object) => academicsApi.createClassTeacher(d), onSuccess: done }),
+    updateClassTeacher: useMutation({ mutationFn: ({ id, data }: { id: number; data: object }) => academicsApi.updateClassTeacher(id, data), onSuccess: done }),
     deleteClassTeacher: useMutation({ mutationFn: (id: number) => academicsApi.deleteClassTeacher(id), onSuccess: done }),
   };
 }

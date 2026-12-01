@@ -349,6 +349,9 @@ Production runs **no background worker** (no Celery, nothing consuming the DB jo
 ### 5.4 Worked example (AD-1/AD-3, Rs. 5,000 monthly, one category)
 Jan row due 5,000 (bill Jan 5,000) → Feb row `previous_balance`5,000 + 5,000 = 10,000 (Jan bill SUPERSEDED, Feb bill 10,000) → Mar 15,000 (Feb SUPERSEDED). Ledger shows each month's row; student outstanding = latest row only (15,000) — liability neither lost nor duplicated.
 
+### 5.4a Parent "how to pay" guide — added 2026-12-01
+Per-bank payment steps for parents live in `frontend/src/data/kuickpayPayGuide.json` (from Kuickpay's own guide, with the date it was checked) and are shown by `KuickpayPayGuide.jsx` on the landing site and from the bill card in web and mobile. When Kuickpay changes a bank's menu, update that file, its mobile copy and the `checked` date. See `docs/KUICKPAY_PAY_GUIDE_PLAN.md`.
+
 ### 5.5 Consumer number **[P][K]**
 Digit string `[prefix][random reference][check digit if required]`, ≤ configured length, **globally unique**, never reused, stored as text. Random (not sequential) so bank-side inquiry cannot enumerate children. Prefix/length/check digit/sequential rules are **[K-1…K-7]**; the 18-vs-19 discrepancy is recorded, not resolved; generator takes them as configuration. Generating numbers for the pilot is blocked until K-1…K-4 are answered (Track B gate for production values; Track A can build/test the generator with test configuration).
 

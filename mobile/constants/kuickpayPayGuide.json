@@ -1,0 +1,625 @@
+{
+  "checked": "2026-12-01",
+  "source": "https://app.kuickpay.com/PaymentsBillPayment",
+  "partners": [
+    {
+      "id": "hbl", "name": "HBL", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the HBL Mobile app and sign in.", "ur": "HBL Mobile ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'More', then 'KuickPay' under Payments.", "ur": "'More' پر ٹیپ کریں، پھر Payments میں 'KuickPay' چُنیں۔" },
+          { "en": "Tap (+) and choose 'KuickPay' as the company.", "ur": "(+) پر ٹیپ کریں اور کمپنی میں 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then tap 'Next'.", "ur": "نام اور رقم چیک کریں، پھر 'Next' دبائیں۔" },
+          { "en": "Enter the OTP sent to your phone and tap 'Next' to pay.", "ur": "فون پر آنے والا OTP لکھیں اور ادائیگی کے لیے 'Next' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to HBL internet banking.", "ur": "HBL انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Pay', then 'Add New'.", "ur": "'Pay' کھولیں، پھر 'Add New' چُنیں۔" },
+          { "en": "Choose 'KuickPay', then 'KuickPay' again.", "ur": "'KuickPay' چُنیں، پھر دوبارہ 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and click 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then click 'Next'.", "ur": "نام اور رقم چیک کریں، پھر 'Next' دبائیں۔" },
+          { "en": "Enter the OTP and your transaction password, then click 'Pay'.", "ur": "OTP اور ٹرانزیکشن پاس ورڈ لکھیں، پھر 'Pay' دبائیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "meezan", "name": "Meezan Bank", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the Meezan Bank app and sign in.", "ur": "Meezan Bank ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bills & Top up', then 'Add Bills & Mobile Number'.", "ur": "'Bills & Top up' پر ٹیپ کریں، پھر 'Add Bills & Mobile Number' چُنیں۔" },
+          { "en": "Choose 'KUICKPAY'.", "ur": "'KUICKPAY' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Give the bill a nickname (for example your child's name) and tap 'Add'.", "ur": "بل کا کوئی نام رکھیں (مثلاً بچے کا نام) اور 'Add' دبائیں۔" },
+          { "en": "Tap 'Pay Now', choose the saved bill, check the amount and tap 'Confirm'.", "ur": "'Pay Now' دبائیں، محفوظ بل چُنیں، رقم چیک کریں اور 'Confirm' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to Meezan internet banking.", "ur": "Meezan انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payments', then 'Add Bills & Mobile No'.", "ur": "'Bill Payments' کھولیں، پھر 'Add Bills & Mobile No' چُنیں۔" },
+          { "en": "Choose 'KUICKPAY'.", "ur": "'KUICKPAY' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and a nickname, then click 'Next'.", "ur": "کنزیومر نمبر {number} اور کوئی نام لکھیں، پھر 'Next' دبائیں۔", "number": true },
+          { "en": "Enter your passcode and click 'Next'.", "ur": "اپنا پاس کوڈ لکھیں اور 'Next' دبائیں۔" },
+          { "en": "Click 'Pay Now', check the amount, click 'Next', then 'Pay'.", "ur": "'Pay Now' دبائیں، رقم چیک کریں، 'Next' اور پھر 'Pay' دبائیں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your Meezan Bank card into a Meezan ATM.", "ur": "Meezan کے اے ٹی ایم میں اپنا Meezan کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment'.", "ur": "'Bill Payment' چُنیں۔" },
+          { "en": "Choose 'Others' or 'Education', then 'Kuickpay'.", "ur": "'Others' یا 'Education' چُنیں، پھر 'Kuickpay'۔" },
+          { "en": "Choose 'NO' for a new bill, or 'YES' if you paid this bill before.", "ur": "نئے بل کے لیے 'NO'، اور پہلے ادا کیے گئے بل کے لیے 'YES' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and press 'OK'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'OK' دبائیں۔", "number": true },
+          { "en": "Check the amount and press 'Continue' to pay.", "ur": "رقم چیک کریں اور ادائیگی کے لیے 'Continue' دبائیں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "Meezan Bank branch", "ur": "میزان بینک برانچ" }, "steps": [
+          { "en": "Go to any Meezan Bank branch.", "ur": "میزان بینک کی کسی بھی برانچ میں جائیں۔" },
+          { "en": "Tell the staff you want to pay through Kuickpay.", "ur": "عملے کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}. Fill in a deposit slip if asked.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔ کہا جائے تو جمع کرانے کی پرچی بھریں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "ubl", "name": "UBL", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the UBL Digital app and sign in.", "ur": "UBL Digital ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments', then 'Government & Online Payments'.", "ur": "'Payments' پر ٹیپ کریں، پھر 'Government & Online Payments' چُنیں۔" },
+          { "en": "Tap 'Online Payments', then 'Kuickpay'.", "ur": "'Online Payments' پر ٹیپ کریں، پھر 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Review'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Review' دبائیں۔", "number": true },
+          { "en": "Check the name and amount. Enter the OTP if asked.", "ur": "نام اور رقم چیک کریں۔ OTP مانگا جائے تو لکھیں۔" },
+          { "en": "Tap 'Pay'.", "ur": "'Pay' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to UBL Net Banking.", "ur": "UBL نیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'My Payments', then 'Business Payments'.", "ur": "'My Payments' کھولیں، پھر 'Business Payments' چُنیں۔" },
+          { "en": "Find 'KuickPay' under Other Payments and click 'Pay'.", "ur": "Other Payments میں 'KuickPay' تلاش کریں اور 'Pay' دبائیں۔" },
+          { "en": "Enter the consumer number {number} and click 'Display Detail'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Display Detail' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then click 'Pay'.", "ur": "نام اور رقم چیک کریں، پھر 'Pay' دبائیں۔" },
+          { "en": "Enter the OTP and click 'Confirm'.", "ur": "OTP لکھیں اور 'Confirm' دبائیں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your UBL card into a UBL ATM.", "ur": "UBL کے اے ٹی ایم میں اپنا UBL کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payments', then 'Others'.", "ur": "'Bill Payments' چُنیں، پھر 'Others'۔" },
+          { "en": "Choose 'KUICKPAY', then 'New Bill'.", "ur": "'KUICKPAY' چُنیں، پھر 'New Bill'۔" },
+          { "en": "Enter the consumer number {number} and press 'Yes' to continue.", "ur": "کنزیومر نمبر {number} لکھیں اور آگے بڑھنے کے لیے 'Yes' دبائیں۔", "number": true },
+          { "en": "Check the amount and press 'Pay'.", "ur": "رقم چیک کریں اور 'Pay' دبائیں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "UBL Omni agent", "ur": "یو بی ایل اومنی ایجنٹ" }, "steps": [
+          { "en": "Go to the nearest UBL Omni agent shop.", "ur": "قریبی یو بی ایل اومنی ایجنٹ کی دکان پر جائیں۔" },
+          { "en": "Tell the agent you want to pay through Kuickpay.", "ur": "ایجنٹ کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "mcb", "name": "MCB Bank", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the MCB Live app and sign in.", "ur": "MCB Live ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments', then 'Utility Bill Payment', then 'Add Beneficiary'.", "ur": "'Payments' پر ٹیپ کریں، پھر 'Utility Bill Payment' اور پھر 'Add Beneficiary'۔" },
+          { "en": "Choose 'Utility Bill Payment', then 'KuickPay' from the list.", "ur": "'Utility Bill Payment' چُنیں، پھر فہرست سے 'KuickPay'۔" },
+          { "en": "Enter the consumer number {number} and a name for the bill, then tap 'Submit'.", "ur": "کنزیومر نمبر {number} اور بل کا کوئی نام لکھیں، پھر 'Submit' دبائیں۔", "number": true },
+          { "en": "Check the details, tap 'Submit', and enter the OTP.", "ur": "تفصیل چیک کریں، 'Submit' دبائیں اور OTP لکھیں۔" },
+          { "en": "Go back to 'Payments', choose the saved Kuickpay bill and tap 'Next'.", "ur": "واپس 'Payments' میں جائیں، محفوظ کوئیک پے بل چُنیں اور 'Next' دبائیں۔" },
+          { "en": "Check the amount and tap 'Submit' to pay.", "ur": "رقم چیک کریں اور ادائیگی کے لیے 'Submit' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to MCB internet banking.", "ur": "MCB انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payment', then 'Register Biller', then 'Add New Biller'.", "ur": "'Bill Payment' کھولیں، پھر 'Register Biller' اور پھر 'Add New Biller'۔" },
+          { "en": "Choose 'Customer', then 'Innovarge (Kuick Pay)' as the biller.", "ur": "'Customer' چُنیں، پھر بلر میں 'Innovarge (Kuick Pay)'۔" },
+          { "en": "Enter the consumer number {number} and a nickname, then click 'Submit' and 'Confirm'.", "ur": "کنزیومر نمبر {number} اور کوئی نام لکھیں، پھر 'Submit' اور 'Confirm' دبائیں۔", "number": true },
+          { "en": "Enter your transaction PIN and click 'Submit'.", "ur": "ٹرانزیکشن PIN لکھیں اور 'Submit' دبائیں۔" },
+          { "en": "Open 'Pay Bill', choose 'Customer' and the saved Kuickpay bill, pick your account and click 'Submit'.", "ur": "'Pay Bill' کھولیں، 'Customer' اور محفوظ کوئیک پے بل چُنیں، اکاؤنٹ چُن کر 'Submit' دبائیں۔" },
+          { "en": "Check the amount and click 'Confirm'.", "ur": "رقم چیک کریں اور 'Confirm' دبائیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "allied", "name": "Allied Bank", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the myABL app and sign in.", "ur": "myABL ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Pay Bills'.", "ur": "'Pay Bills' پر ٹیپ کریں۔" },
+          { "en": "Choose 'KuickPay' as the category, then your school. If the school is not listed, choose 'Others'.", "ur": "کیٹیگری میں 'KuickPay' چُنیں، پھر اپنا اسکول۔ اسکول فہرست میں نہ ہو تو 'Others' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Validate'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Validate' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to myABL internet banking.", "ur": "myABL انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Pay Bills'.", "ur": "'Pay Bills' کھولیں۔" },
+          { "en": "Choose 'KuickPay' as the category, then your school. If the school is not listed, choose 'Others'.", "ur": "کیٹیگری میں 'KuickPay' چُنیں، پھر اپنا اسکول۔ اسکول فہرست میں نہ ہو تو 'Others' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and click 'Validate'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Validate' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "alfalah", "name": "Bank Alfalah", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Alfa app and sign in.", "ur": "Alfa ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Open the menu (down arrow) and tap 'Payments'.", "ur": "مینیو (نیچے والا تیر) کھولیں اور 'Payments' پر ٹیپ کریں۔" },
+          { "en": "Choose 'Other', enter the consumer number {number} and tap 'Fetch Title'.", "ur": "'Other' چُنیں، کنزیومر نمبر {number} لکھیں اور 'Fetch Title' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then tap 'Pay Now'.", "ur": "نام اور رقم چیک کریں، پھر 'Pay Now' دبائیں۔" },
+          { "en": "Choose your account, card or wallet and tap 'Pay Now'.", "ur": "اکاؤنٹ، کارڈ یا والٹ چُنیں اور 'Pay Now' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to Alfalah internet banking.", "ur": "Alfalah انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Services', then 'Payments'.", "ur": "'Services' کھولیں، پھر 'Payments'۔" },
+          { "en": "Choose 'Others', then 'Kuickpay' as the company.", "ur": "'Others' چُنیں، پھر کمپنی میں 'Kuickpay'۔" },
+          { "en": "Choose 'Other' as beneficiary, enter the consumer number {number} and click 'Fetch Details'.", "ur": "بینیفیشری میں 'Other' چُنیں، کنزیومر نمبر {number} لکھیں اور 'Fetch Details' دبائیں۔", "number": true },
+          { "en": "Check the amount, choose your account or card, and click 'Pay Now'.", "ur": "رقم چیک کریں، اکاؤنٹ یا کارڈ چُنیں اور 'Pay Now' دبائیں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your Bank Alfalah card into an Alfalah ATM.", "ur": "Alfalah کے اے ٹی ایم میں اپنا Bank Alfalah کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment'.", "ur": "'Bill Payment' چُنیں۔" },
+          { "en": "Choose 'Kuickpay' under 'Others' or 'Education'.", "ur": "'Others' یا 'Education' میں 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and press 'Submit'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Submit' دبائیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "nbp", "name": "National Bank (NBP)", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the NBP app and sign in.", "ur": "NBP ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments'.", "ur": "'Payments' پر ٹیپ کریں۔" },
+          { "en": "Search for 'kuickpay' and choose it. If asked, add the bill first.", "ur": "'kuickpay' تلاش کر کے چُنیں۔ کہا جائے تو پہلے بل شامل کریں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked.", "ur": "مانگا جائے تو PIN یا OTP لکھیں۔" },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "bahl", "name": "Bank AL Habib", "kind": "bank", "popular": true,
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the Bank AL Habib app and sign in.", "ur": "Bank AL Habib ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bill Payment', then 'Register Biller', then 'Add New Biller'.", "ur": "'Bill Payment' پر ٹیپ کریں، پھر 'Register Biller' اور پھر 'Add New Biller'۔" },
+          { "en": "Choose 'Kuickpay' as the biller group and 'Kuickpay' as the biller.", "ur": "بلر گروپ میں 'Kuickpay' اور بلر میں بھی 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Submit'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Submit' دبائیں۔", "number": true },
+          { "en": "Enter your financial PIN to save the bill.", "ur": "بل محفوظ کرنے کے لیے فنانشل PIN لکھیں۔" },
+          { "en": "Tap 'Pay Bill', choose the saved Kuickpay bill, check the amount and pay.", "ur": "'Pay Bill' دبائیں، محفوظ کوئیک پے بل چُنیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to Bank AL Habib internet banking.", "ur": "Bank AL Habib انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payment', then 'Register Biller', then 'Add New Biller'.", "ur": "'Bill Payment' کھولیں، پھر 'Register Biller' اور پھر 'Add New Biller'۔" },
+          { "en": "Choose 'Kuickpay' as the biller group and 'Kuickpay' as the biller.", "ur": "بلر گروپ میں 'Kuickpay' اور بلر میں بھی 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and click 'Submit'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Submit' دبائیں۔", "number": true },
+          { "en": "Enter your financial PIN to save the bill.", "ur": "بل محفوظ کرنے کے لیے فنانشل PIN لکھیں۔" },
+          { "en": "Open 'Pay Bill', choose the saved Kuickpay bill, check the amount and pay.", "ur": "'Pay Bill' کھولیں، محفوظ کوئیک پے بل چُنیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your Bank AL Habib card into a Bank AL Habib ATM.", "ur": "Bank AL Habib کے اے ٹی ایم میں اپنا کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment', then 'Kuickpay'.", "ur": "'Bill Payment' چُنیں، پھر 'Kuickpay'۔" },
+          { "en": "Enter the consumer number {number} and press 'Submit'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Submit' دبائیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "easypaisa", "name": "Easypaisa", "kind": "wallet", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Easypaisa app and sign in.", "ur": "Easypaisa ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'More'.", "ur": "'More' پر ٹیپ کریں۔" },
+          { "en": "Under Bill Payment, tap 'Others', then 'KuickPay'.", "ur": "Bill Payment میں 'Others' پر ٹیپ کریں، پھر 'KuickPay'۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "Easypaisa agent", "ur": "ایزی پیسہ ایجنٹ" }, "steps": [
+          { "en": "Go to the nearest Easypaisa agent shop.", "ur": "قریبی ایزی پیسہ ایجنٹ کی دکان پر جائیں۔" },
+          { "en": "Tell the agent you want to pay through Kuickpay.", "ur": "ایجنٹ کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "jazzcash", "name": "JazzCash", "kind": "wallet", "popular": true,
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the JazzCash app and sign in.", "ur": "JazzCash ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Corporate Payments'.", "ur": "'Corporate Payments' پر ٹیپ کریں۔" },
+          { "en": "Choose 'Kuickpay'.", "ur": "'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Check the amount, enter your MPIN and pay.", "ur": "رقم چیک کریں، اپنا MPIN لکھیں اور ادائیگی کریں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "JazzCash agent", "ur": "جاز کیش ایجنٹ" }, "steps": [
+          { "en": "Go to the nearest JazzCash agent shop.", "ur": "قریبی جاز کیش ایجنٹ کی دکان پر جائیں۔" },
+          { "en": "Tell the agent you want to pay through Kuickpay.", "ur": "ایجنٹ کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "albaraka", "name": "Al Baraka Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Al Baraka app and sign in.", "ur": "Al Baraka ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments' or 'Bill Payments'.", "ur": "'Payments' یا 'Bill Payments' پر ٹیپ کریں۔" },
+          { "en": "Choose 'Kuickpay'.", "ur": "'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Check the name and amount, then tap 'Pay Now'.", "ur": "نام اور رقم چیک کریں، پھر 'Pay Now' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to Al Baraka internet banking.", "ur": "Al Baraka انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments' or 'Bill Payments'.", "ur": "'Payments' یا 'Bill Payments' کھولیں۔" },
+          { "en": "Choose 'Kuickpay'.", "ur": "'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Check the name and amount, then click 'Pay Now'.", "ur": "نام اور رقم چیک کریں، پھر 'Pay Now' دبائیں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "Al Baraka Bank branch", "ur": "البرکہ بینک برانچ" }, "steps": [
+          { "en": "Go to any Al Baraka Bank branch.", "ur": "البرکہ بینک کی کسی بھی برانچ میں جائیں۔" },
+          { "en": "Tell the staff you want to pay through Kuickpay.", "ur": "عملے کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}. Fill in a deposit slip if asked.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔ کہا جائے تو جمع کرانے کی پرچی بھریں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "askari", "name": "Askari Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Askari app and sign in.", "ur": "Askari ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bill Payments' and choose your account under 'PAY FROM'.", "ur": "'Bill Payments' پر ٹیپ کریں اور 'PAY FROM' میں اپنا اکاؤنٹ چُنیں۔" },
+          { "en": "Choose 'E-Commerce' as the company type, then 'Kuick Pay'.", "ur": "کمپنی کی قسم میں 'E-Commerce' چُنیں، پھر 'Kuick Pay'۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Check the details and tap 'Next'.", "ur": "تفصیل چیک کریں اور 'Next' دبائیں۔" },
+          { "en": "Generate and enter your financial PIN, then tap 'Submit'.", "ur": "فنانشل PIN بنا کر لکھیں، پھر 'Submit' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to Askari internet banking.", "ur": "Askari انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments', then 'Other Payments'.", "ur": "'Payments' کھولیں، پھر 'Other Payments'۔" },
+          { "en": "Choose 'E-Commerce' as the billing type, then 'Kuick Pay'.", "ur": "بلنگ کی قسم میں 'E-Commerce' چُنیں، پھر 'Kuick Pay'۔" },
+          { "en": "Enter the consumer number {number} in 'Order No' and click 'Proceed'.", "ur": "'Order No' میں کنزیومر نمبر {number} لکھیں اور 'Proceed' دبائیں۔", "number": true },
+          { "en": "Check the details and choose your account or credit card.", "ur": "تفصیل چیک کریں اور اکاؤنٹ یا کریڈٹ کارڈ چُنیں۔" },
+          { "en": "Generate and enter your financial PIN, then click 'Proceed'.", "ur": "فنانشل PIN بنا کر لکھیں، پھر 'Proceed' دبائیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "bankislami", "name": "BankIslami", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the BankIslami app and sign in.", "ur": "BankIslami ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments', then 'Bills', then (+) to add a bill.", "ur": "'Payments' پر ٹیپ کریں، پھر 'Bills'، پھر بل شامل کرنے کے لیے (+)۔" },
+          { "en": "Choose 'Others' as the bill type and 'Kuickpay' as the company.", "ur": "بل کی قسم میں 'Others' اور کمپنی میں 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Confirm'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Confirm' دبائیں۔", "number": true },
+          { "en": "Give the bill a name, enter the OTP and tap 'Confirm'.", "ur": "بل کا کوئی نام رکھیں، OTP لکھیں اور 'Confirm' دبائیں۔" },
+          { "en": "Choose the saved Kuickpay bill from the list, check the amount and pay.", "ur": "فہرست سے محفوظ کوئیک پے بل چُنیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to BankIslami internet banking.", "ur": "BankIslami انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payments', then 'Bills / Payments Management', then 'Add Bill / Payments'.", "ur": "'Bill Payments' کھولیں، پھر 'Bills / Payments Management' اور پھر 'Add Bill / Payments'۔" },
+          { "en": "Choose 'Others' as the category and 'Kuickpay' as the company.", "ur": "کیٹیگری میں 'Others' اور کمپنی میں 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and a name, then click 'Next'.", "ur": "کنزیومر نمبر {number} اور کوئی نام لکھیں، پھر 'Next' دبائیں۔", "number": true },
+          { "en": "Enter the OTP and click 'Confirm'.", "ur": "OTP لکھیں اور 'Confirm' دبائیں۔" },
+          { "en": "Open 'Pay Bills / Make Payments', choose 'Others', 'Kuickpay' and your saved bill, then click 'Next' to pay.", "ur": "'Pay Bills / Make Payments' کھولیں، 'Others'، 'Kuickpay' اور اپنا محفوظ بل چُنیں، پھر ادائیگی کے لیے 'Next' دبائیں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your BankIslami card into a BankIslami ATM.", "ur": "BankIslami کے اے ٹی ایم میں اپنا کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment', then 'Others', then 'Kuickpay'.", "ur": "'Bill Payment' چُنیں، پھر 'Others' اور پھر 'Kuickpay'۔" },
+          { "en": "Choose 'Unregistered' for a new bill, or 'Registered' if you paid it before.", "ur": "نئے بل کے لیے 'Unregistered'، اور پہلے ادا کیے گئے بل کے لیے 'Registered' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and press 'Continue'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Continue' دبائیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "bok", "name": "Bank of Khyber", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the BOK Mobile Banking app and sign in.", "ur": "BOK Mobile Banking ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bill Payments', then 'Add+'.", "ur": "'Bill Payments' پر ٹیپ کریں، پھر 'Add+'۔" },
+          { "en": "Choose 'Others', then 'KUICKPAY'.", "ur": "'Others' چُنیں، پھر 'KUICKPAY'۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Check the details and enter the OTP. The bill is now saved.", "ur": "تفصیل چیک کریں اور OTP لکھیں۔ بل محفوظ ہو گیا۔" },
+          { "en": "Choose the saved bill under Bill Payments, check the amount and pay.", "ur": "Bill Payments میں محفوظ بل چُنیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "bop", "name": "Bank of Punjab", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the BOP app and sign in.", "ur": "BOP ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bill Payments', then 'Add Bill Payee'.", "ur": "'Bill Payments' پر ٹیپ کریں، پھر 'Add Bill Payee'۔" },
+          { "en": "Choose 'Others' as payment type, 'Others' as category, and 'kuickpay' as the company.", "ur": "ادائیگی کی قسم میں 'Others'، کیٹیگری میں 'Others' اور کمپنی میں 'kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Tap 'Confirm', then 'OK' to save the bill.", "ur": "بل محفوظ کرنے کے لیے 'Confirm' اور پھر 'OK' دبائیں۔" },
+          { "en": "Tap 'Bill Payment', choose the saved bill and your account, then tap 'Next'.", "ur": "'Bill Payment' دبائیں، محفوظ بل اور اپنا اکاؤنٹ چُنیں، پھر 'Next' دبائیں۔" },
+          { "en": "Check the amount and tap 'Confirm' to pay.", "ur": "رقم چیک کریں اور ادائیگی کے لیے 'Confirm' دبائیں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your BOP card into a BOP ATM.", "ur": "BOP کے اے ٹی ایم میں اپنا کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment', then 'Others', then 'Kuickpay'.", "ur": "'Bill Payment' چُنیں، پھر 'Others' اور پھر 'Kuickpay'۔" },
+          { "en": "Enter the consumer number {number}.", "ur": "کنزیومر نمبر {number} لکھیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "dib", "name": "Dubai Islamic Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the DIB app and sign in.", "ur": "DIB ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bill Payment'.", "ur": "'Bill Payment' پر ٹیپ کریں۔" },
+          { "en": "Choose 'Utility' as the service type and 'KPay' as the service.", "ur": "سروس کی قسم میں 'Utility' اور سروس میں 'KPay' چُنیں۔" },
+          { "en": "Choose 'One Time Payment' for a new bill, or pick the bill if you saved it before.", "ur": "نئے بل کے لیے 'One Time Payment' چُنیں، یا پہلے سے محفوظ بل چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Get Bill'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Get Bill' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to DIB internet banking.", "ur": "DIB انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payment'.", "ur": "'Bill Payment' کھولیں۔" },
+          { "en": "Choose 'Utility' as the service type and 'KPay' as the service.", "ur": "سروس کی قسم میں 'Utility' اور سروس میں 'KPay' چُنیں۔" },
+          { "en": "Choose 'One Time Payment' for a new bill, or pick the bill if you saved it before.", "ur": "نئے بل کے لیے 'One Time Payment' چُنیں، یا پہلے سے محفوظ بل چُنیں۔" },
+          { "en": "Enter the consumer number {number} and click 'Get Bill'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Get Bill' دبائیں۔", "number": true },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "faysal", "name": "Faysal Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Faysal Bank app and sign in.", "ur": "Faysal Bank ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments', then 'Bill Payments'.", "ur": "'Payments' پر ٹیپ کریں، پھر 'Bill Payments'۔" },
+          { "en": "Choose 'Kuickpay'.", "ur": "'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Check the name and amount, then tap 'Pay Now'.", "ur": "نام اور رقم چیک کریں، پھر 'Pay Now' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to Faysal internet banking.", "ur": "Faysal انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments', then 'Bill Payments'.", "ur": "'Payments' کھولیں، پھر 'Bill Payments'۔" },
+          { "en": "Choose 'Kuickpay'.", "ur": "'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Check the name and amount, then click 'Pay Now'.", "ur": "نام اور رقم چیک کریں، پھر 'Pay Now' دبائیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "fwbl", "name": "First Women Bank", "kind": "bank",
+      "channels": {
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to First Women Bank internet banking.", "ur": "First Women Bank انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payments'.", "ur": "'Bill Payments' کھولیں۔" },
+          { "en": "Choose 'Kuickpay'.", "ur": "'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Check the name and amount, then pay.", "ur": "نام اور رقم چیک کریں، پھر ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "habibmetro", "name": "HabibMetro Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the HabibMetro app and sign in.", "ur": "HabibMetro ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments & Transfers', then 'Payment', then 'Payment to Non-Beneficiary'.", "ur": "'Payments & Transfers' پر ٹیپ کریں، پھر 'Payment' اور پھر 'Payment to Non-Beneficiary'۔" },
+          { "en": "Choose 'Educational Fee', then 'Kuick Pay'.", "ur": "'Educational Fee' چُنیں، پھر 'Kuick Pay'۔" },
+          { "en": "Enter the consumer number {number} and tap 'Confirm'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Confirm' دبائیں۔", "number": true },
+          { "en": "Check the details. Enter the code or OTP if asked.", "ur": "تفصیل چیک کریں۔ کوڈ یا OTP مانگا جائے تو لکھیں۔" },
+          { "en": "Tap 'Confirm' to pay.", "ur": "ادائیگی کے لیے 'Confirm' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to HabibMetro internet banking.", "ur": "HabibMetro انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Online Payments / Bill Payments', then 'Utility/Others'.", "ur": "'Online Payments / Bill Payments' کھولیں، پھر 'Utility/Others'۔" },
+          { "en": "Choose 'Educational Fee', then 'Kuick Pay'.", "ur": "'Educational Fee' چُنیں، پھر 'Kuick Pay'۔" },
+          { "en": "Enter the consumer number {number} and click 'Proceed'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Proceed' دبائیں۔", "number": true },
+          { "en": "Check the details, then get and enter the verification code.", "ur": "تفصیل چیک کریں، پھر تصدیقی کوڈ منگوا کر لکھیں۔" },
+          { "en": "Click 'Proceed' to pay.", "ur": "ادائیگی کے لیے 'Proceed' دبائیں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your HabibMetro card into a HabibMetro ATM.", "ur": "HabibMetro کے اے ٹی ایم میں اپنا کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment', then 'Educational Fee' or 'Others', then 'Kuickpay'.", "ur": "'Bill Payment' چُنیں، پھر 'Educational Fee' یا 'Others'، پھر 'Kuickpay'۔" },
+          { "en": "Enter the consumer number {number}.", "ur": "کنزیومر نمبر {number} لکھیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "HabibMetro Bank branch", "ur": "حبیب میٹرو بینک برانچ" }, "steps": [
+          { "en": "Go to any HabibMetro Bank branch.", "ur": "حبیب میٹرو بینک کی کسی بھی برانچ میں جائیں۔" },
+          { "en": "Tell the staff you want to pay through Kuickpay (under Education).", "ur": "عملے کو بتائیں کہ آپ کوئیک پے (Education) کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}. Fill in a deposit slip if asked.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔ کہا جائے تو جمع کرانے کی پرچی بھریں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "jsbank", "name": "JS Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the JS Bank app and sign in.", "ur": "JS Bank ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Pay', then 'Corporate Payments', then 'Add Payee'.", "ur": "'Pay' پر ٹیپ کریں، پھر 'Corporate Payments' اور پھر 'Add Payee'۔" },
+          { "en": "Choose 'KUICKPAY' as the company.", "ur": "کمپنی میں 'KUICKPAY' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and a nickname.", "ur": "کنزیومر نمبر {number} اور کوئی نام لکھیں۔", "number": true },
+          { "en": "Enter the codes sent to your email and phone, then tap 'Register'.", "ur": "ای میل اور فون پر آنے والے کوڈ لکھیں، پھر 'Register' دبائیں۔" },
+          { "en": "Choose the saved bill, check the amount, enter your PIN if asked and pay.", "ur": "محفوظ بل چُنیں، رقم چیک کریں، PIN مانگا جائے تو لکھیں اور ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to JS Bank internet banking.", "ur": "JS Bank انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payment', then 'Bill Registration'.", "ur": "'Bill Payment' کھولیں، پھر 'Bill Registration'۔" },
+          { "en": "Choose 'DIGITALPAYMETS' as the service type and 'KUICKPAY' as the service.", "ur": "سروس کی قسم میں 'DIGITALPAYMETS' اور سروس میں 'KUICKPAY' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and a nickname.", "ur": "کنزیومر نمبر {number} اور کوئی نام لکھیں۔", "number": true },
+          { "en": "Enter the codes sent to your email and phone, then click 'Register'.", "ur": "ای میل اور فون پر آنے والے کوڈ لکھیں، پھر 'Register' دبائیں۔" },
+          { "en": "Find the bill in 'Registered Services', click 'Pay Now', enter your financial PIN and click 'Confirm'.", "ur": "'Registered Services' میں بل تلاش کریں، 'Pay Now' دبائیں، فنانشل PIN لکھیں اور 'Confirm' دبائیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "mcbislamic", "name": "MCB Islamic Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the MCB Islamic app and sign in.", "ur": "MCB Islamic ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments', then 'Add Payee'.", "ur": "'Payments' پر ٹیپ کریں، پھر 'Add Payee'۔" },
+          { "en": "Choose 'Utility' as the payee type and 'KuickPay' as the payee name.", "ur": "پے کی قسم میں 'Utility' اور نام میں 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and finish adding the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل شامل کرنا مکمل کریں۔", "number": true },
+          { "en": "Tap 'Pay Bill', choose the saved Kuickpay bill and tap 'Pay Now'.", "ur": "'Pay Bill' دبائیں، محفوظ کوئیک پے بل چُنیں اور 'Pay Now' دبائیں۔" },
+          { "en": "Check the amount and tap 'Confirm'.", "ur": "رقم چیک کریں اور 'Confirm' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to MCB Islamic internet banking.", "ur": "MCB Islamic انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments', then 'Add Payee'.", "ur": "'Payments' کھولیں، پھر 'Add Payee'۔" },
+          { "en": "Choose 'Utility' as the payee type and 'KuickPay' as the payee name.", "ur": "پے کی قسم میں 'Utility' اور نام میں 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and finish adding the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل شامل کرنا مکمل کریں۔", "number": true },
+          { "en": "Open 'Pay Bill', choose the saved Kuickpay bill and click 'Pay Now'.", "ur": "'Pay Bill' کھولیں، محفوظ کوئیک پے بل چُنیں اور 'Pay Now' دبائیں۔" },
+          { "en": "Check the amount and click 'Confirm'.", "ur": "رقم چیک کریں اور 'Confirm' دبائیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "nrsp", "name": "NRSP Bank", "kind": "bank",
+      "channels": {
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to NRSP internet banking.", "ur": "NRSP انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments' or 'Bill Payments'.", "ur": "'Payments' یا 'Bill Payments' کھولیں۔" },
+          { "en": "Search for 'kuickpay' and choose it. If asked, add the bill first.", "ur": "'kuickpay' تلاش کر کے چُنیں۔ کہا جائے تو پہلے بل شامل کریں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "counter": { "setupFirst": false, "label": { "en": "NRSP Bank branch", "ur": "این آر ایس پی بینک برانچ" }, "steps": [
+          { "en": "Go to any NRSP Bank branch.", "ur": "این آر ایس پی بینک کی کسی بھی برانچ میں جائیں۔" },
+          { "en": "Tell the staff you want to pay through Kuickpay.", "ur": "عملے کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}. Fill in a deposit slip if asked.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔ کہا جائے تو جمع کرانے کی پرچی بھریں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "samba", "name": "SAMBA Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the SAMBA app and sign in.", "ur": "SAMBA ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments' or 'Bill Payments'.", "ur": "'Payments' یا 'Bill Payments' پر ٹیپ کریں۔" },
+          { "en": "Search for 'kuickpay' and choose it. If asked, add the bill first.", "ur": "'kuickpay' تلاش کر کے چُنیں۔ کہا جائے تو پہلے بل شامل کریں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to SAMBA internet banking.", "ur": "SAMBA انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments' or 'Bill Payments'.", "ur": "'Payments' یا 'Bill Payments' کھولیں۔" },
+          { "en": "Search for 'kuickpay' and choose it. If asked, add the bill first.", "ur": "'kuickpay' تلاش کر کے چُنیں۔ کہا جائے تو پہلے بل شامل کریں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "silkbank", "name": "Silkbank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Silkbank app and sign in.", "ur": "Silkbank ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Bill Payments', then 'Bill Payment'.", "ur": "'Bill Payments' پر ٹیپ کریں، پھر 'Bill Payment'۔" },
+          { "en": "Choose 'kuickpay' as the bill type, then 'New Consumer Number'.", "ur": "بل کی قسم میں 'kuickpay' چُنیں، پھر 'New Consumer Number'۔" },
+          { "en": "Enter the consumer number {number} and a name, then tap 'Next'.", "ur": "کنزیومر نمبر {number} اور کوئی نام لکھیں، پھر 'Next' دبائیں۔", "number": true },
+          { "en": "Check the details and choose your account or credit card.", "ur": "تفصیل چیک کریں اور اکاؤنٹ یا کریڈٹ کارڈ چُنیں۔" },
+          { "en": "Generate and enter your PIN, then pay.", "ur": "PIN بنا کر لکھیں، پھر ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to Silkbank internet banking.", "ur": "Silkbank انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payment'.", "ur": "'Bill Payment' کھولیں۔" },
+          { "en": "Search for 'kuickpay' and choose it as the billing type.", "ur": "'kuickpay' تلاش کر کے بلنگ کی قسم میں چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "soneri", "name": "Soneri Bank", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the Soneri app and sign in.", "ur": "Soneri ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments' or 'Bill Payments', then 'Add Bill/Payee'.", "ur": "'Payments' یا 'Bill Payments' پر ٹیپ کریں، پھر 'Add Bill/Payee'۔" },
+          { "en": "Choose 'Utility' as the payee type and 'KuickPay' as the payee name.", "ur": "پے کی قسم میں 'Utility' اور نام میں 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Next'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Next' دبائیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "web": { "setupFirst": true, "steps": [
+          { "en": "Sign in to Soneri internet banking.", "ur": "Soneri انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Payments' or 'Bill Payments', then 'Add Bill/Payee'.", "ur": "'Payments' یا 'Bill Payments' کھولیں، پھر 'Add Bill/Payee'۔" },
+          { "en": "Choose 'Utility' as the payee type and 'KuickPay' as the payee name.", "ur": "پے کی قسم میں 'Utility' اور نام میں 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and fetch the bill.", "ur": "کنزیومر نمبر {number} لکھیں اور بل نکالیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "bml", "name": "Bank Makramah (BML)", "kind": "bank",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Bank Makramah app and sign in.", "ur": "Bank Makramah ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payments & Transfers', then 'Payment', then 'Payment to Non-Beneficiary'.", "ur": "'Payments & Transfers' پر ٹیپ کریں، پھر 'Payment' اور پھر 'Payment to Non-Beneficiary'۔" },
+          { "en": "Choose 'KUICKPAY', then 'KUICKPAY' as the company.", "ur": "'KUICKPAY' چُنیں، پھر کمپنی میں بھی 'KUICKPAY'۔" },
+          { "en": "Enter the consumer number {number} and tap 'Confirm'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Confirm' دبائیں۔", "number": true },
+          { "en": "Check the details. Enter the code or OTP if asked.", "ur": "تفصیل چیک کریں۔ کوڈ یا OTP مانگا جائے تو لکھیں۔" },
+          { "en": "Tap 'Confirm' to pay.", "ur": "ادائیگی کے لیے 'Confirm' دبائیں۔" }
+        ]},
+        "web": { "setupFirst": false, "steps": [
+          { "en": "Sign in to Bank Makramah internet banking.", "ur": "Bank Makramah انٹرنیٹ بینکنگ میں لاگ اِن کریں۔" },
+          { "en": "Open 'Bill Payments'.", "ur": "'Bill Payments' کھولیں۔" },
+          { "en": "Choose 'KUICKPAY' as the utility type and 'KUICKPAY' as the company. If asked, add the bill first.", "ur": "یوٹیلیٹی کی قسم اور کمپنی دونوں میں 'KUICKPAY' چُنیں۔ کہا جائے تو پہلے بل شامل کریں۔" },
+          { "en": "Enter the consumer number {number} and click 'Get Bill'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Get Bill' دبائیں۔", "number": true },
+          { "en": "Enter your PIN or OTP if asked, check the amount and pay.", "ur": "مانگا جائے تو PIN یا OTP لکھیں، رقم چیک کریں اور ادائیگی کریں۔" }
+        ]},
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your Bank Makramah card into a Bank Makramah ATM.", "ur": "Bank Makramah کے اے ٹی ایم میں اپنا کارڈ ڈالیں۔" },
+          { "en": "Choose 'Bill Payment', then 'KUICKPAY'.", "ur": "'Bill Payment' چُنیں، پھر 'KUICKPAY'۔" },
+          { "en": "Choose your school from the list, or 'KUICKPAY' if it is not listed.", "ur": "فہرست سے اپنا اسکول چُنیں، یا اگر نہ ہو تو 'KUICKPAY'۔" },
+          { "en": "Enter the consumer number {number}.", "ur": "کنزیومر نمبر {number} لکھیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "scb", "name": "Standard Chartered", "kind": "bank",
+      "channels": {
+        "atm": { "setupFirst": false, "steps": [
+          { "en": "Put your Standard Chartered card into a Standard Chartered ATM.", "ur": "Standard Chartered کے اے ٹی ایم میں اپنا کارڈ ڈالیں۔" },
+          { "en": "Choose 'Utility Bill Payment', then 'Kuickpay'.", "ur": "'Utility Bill Payment' چُنیں، پھر 'Kuickpay'۔" },
+          { "en": "Enter the consumer number {number} and press 'Submit'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Submit' دبائیں۔", "number": true },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "keenu", "name": "Keenu", "kind": "wallet",
+      "channels": {
+        "app": { "setupFirst": true, "steps": [
+          { "en": "Open the Keenu app and sign in.", "ur": "Keenu ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Mobile & Bill Payment', then (+) and 'Add a Bill'.", "ur": "'Mobile & Bill Payment' پر ٹیپ کریں، پھر (+) اور 'Add a Bill'۔" },
+          { "en": "Choose 'Digital Vouchers' as the bill type and 'KuickPay' as the company.", "ur": "بل کی قسم میں 'Digital Vouchers' اور کمپنی میں 'KuickPay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and a short name.", "ur": "کنزیومر نمبر {number} اور کوئی مختصر نام لکھیں۔", "number": true },
+          { "en": "Tap 'Next' and enter the OTP.", "ur": "'Next' دبائیں اور OTP لکھیں۔" },
+          { "en": "Check the amount and pay.", "ur": "رقم چیک کریں اور ادائیگی کریں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "digitt", "name": "Digitt+", "kind": "wallet",
+      "channels": {
+        "app": { "setupFirst": false, "steps": [
+          { "en": "Open the Digitt+ app and sign in.", "ur": "Digitt+ ایپ کھولیں اور لاگ اِن کریں۔" },
+          { "en": "Tap 'Payment'.", "ur": "'Payment' پر ٹیپ کریں۔" },
+          { "en": "Choose 'Kuickpay' as the category and 'Kuickpay' as the company.", "ur": "کیٹیگری اور کمپنی دونوں میں 'Kuickpay' چُنیں۔" },
+          { "en": "Enter the consumer number {number} and tap 'Submit'.", "ur": "کنزیومر نمبر {number} لکھیں اور 'Submit' دبائیں۔", "number": true },
+          { "en": "Check the amount and tap 'Pay Now'.", "ur": "رقم چیک کریں اور 'Pay Now' دبائیں۔" },
+          { "en": "Enter your 5-digit PIN to pay.", "ur": "ادائیگی کے لیے اپنا 5 ہندسوں کا PIN لکھیں۔" }
+        ]}
+      }
+    },
+    {
+      "id": "tcs", "name": "TCS Express Centre", "kind": "counter",
+      "channels": {
+        "counter": { "setupFirst": false, "label": { "en": "TCS Express Centre", "ur": "ٹی سی ایس ایکسپریس سینٹر" }, "steps": [
+          { "en": "Go to the nearest TCS Express Centre.", "ur": "قریبی ٹی سی ایس ایکسپریس سینٹر جائیں۔" },
+          { "en": "Tell the staff you want to pay through Kuickpay.", "ur": "عملے کو بتائیں کہ آپ کوئیک پے کے ذریعے ادائیگی کرنا چاہتے ہیں۔" },
+          { "en": "Show the fee voucher with the consumer number {number}.", "ur": "کنزیومر نمبر {number} والا فیس واؤچر دکھائیں۔", "number": true },
+          { "en": "Pay the amount in cash and keep the receipt.", "ur": "رقم نقد ادا کریں اور رسید سنبھال کر رکھیں۔" }
+        ]}
+      }
+    }
+  ]
+}

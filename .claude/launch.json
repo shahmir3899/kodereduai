@@ -117,6 +117,17 @@
       ],
       "cwd": "frontend",
       "port": 3300
+    },
+    {
+      "name": "web-scratch-3400",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "--config",
+        "C:/Users/hp/AppData/Local/Temp/claude/091d309e2047838e/543bf4b6-c549-46fe-98a3-d39025aabc95/scratchpad/vite.dash.config.mjs"
+      ],
+      "cwd": "frontend",
+      "port": 3400
     }
   ]
 }

@@ -65,3 +65,19 @@ describe('class teacher', () => {
     expect(buildClassTeacherPayload(7, scope)).toEqual({ session_class: 9, teacher: 7, academic_year: 3 });
   });
 });
+
+describe('changing a class teacher', () => {
+  const sa = jest.requireActual('../services/subjectsAdmin');
+  const scope = { sessionClass: 30, classObj: 5, academicYear: 7 };
+  const row = { id: 1, session_class: 30, class_obj: 5, teacher: 11, is_active: true };
+  const other = { id: 2, session_class: 30, class_obj: 5, teacher: 12, is_active: true };
+  it('needs a different teacher who is not already on this section', () => {
+    expect(sa.validateTeacherChange(11, row, scope, [row, other])).toBe('Choose a different teacher.');
+    expect(sa.validateTeacherChange(12, row, scope, [row, other])).toMatch(/already the class teacher/);
+    expect(sa.validateTeacherChange(13, row, scope, [row, other])).toBeNull();
+    expect(sa.validateTeacherChange(null, row, scope, [row])).toBe('Choose the teacher.');
+  });
+  it('sends the same payload as adding', () => {
+    expect(sa.buildClassTeacherPayload(13, scope)).toEqual({ session_class: 30, teacher: 13, academic_year: 7 });
+  });
+});

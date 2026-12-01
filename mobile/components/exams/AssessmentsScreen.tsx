@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, Modal, ScrollView, KeyboardAvoidingView, Platform, StyleSheet,
+  View, Text, TextInput, Modal, ScrollView, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
 import { useNavigation } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -8,9 +8,9 @@ import { examinationsApi } from '../../services/api';
 import { listOf } from '../../services/academicYear';
 import type { ClassOption } from '../../services/attendanceEntry';
 import {
-  BEHAVIOUR_FIELDS, RATING_LABELS, SKILL_FIELDS, TOTAL_RATINGS, buildBulkPayload, buildRemarkRequest, canEditPrincipalRemark, canSuggestRemark,
-  changedStudents, formFromRow, monthOptions, ratedCount, toggleRating,
-  type AssessmentForm, type RatingField, type RemarkType, type RosterRow,
+  TOTAL_RATINGS, buildBulkPayload, buildRemarkRequest, canEditPrincipalRemark, canSuggestRemark,
+  changedStudents, formFromRow, monthOptions, ratedCount,
+  type AssessmentForm, type RemarkType, type RosterRow,
 } from '../../services/assessments';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
@@ -28,6 +28,7 @@ import { saveFailureMessage } from '../../services/errorKind';
 import { confirm } from '../ui/confirm';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 import AppList from '../ui/AppList';
+import RatingGroups from './RatingGroups';
 
 interface Props {
   // Teachers pass their own sections; admins leave it out and get every class.
@@ -221,28 +222,6 @@ function Editor({ row, form, canPrincipal, onChange, onClose }: {
       loading={drafting === type} disabled={!canSuggestRemark(form) || drafting !== null} />
   );
 
-  const group = (title: string, fields: ReadonlyArray<readonly [RatingField, string]>) => (
-    <View style={styles.group}>
-      <Text style={styles.groupTitle}>{title}</Text>
-      {fields.map(([key, label]) => (
-        <View key={key} style={styles.ratingRow}>
-          <View style={styles.ratingHead}>
-            <Text style={styles.ratingLabel}>{label}</Text>
-            <Text style={styles.ratingText}>{form[key] ? RATING_LABELS[form[key] as number] : 'Not rated'}</Text>
-          </View>
-          <View style={styles.chips}>
-            {[1, 2, 3, 4, 5].map((n) => (
-              <TouchableOpacity accessibilityRole="button" key={n} style={[styles.chip, form[key] === n && styles.chipOn]}
-                accessibilityLabel={`${label} ${n}`} onPress={() => onChange(toggleRating(form, key, n))}>
-                <Text style={[styles.chipText, form[key] === n && styles.chipTextOn]}>{n}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-
   return (
     <View style={styles.editor}>
       <View style={styles.editorHead}>
@@ -253,8 +232,7 @@ function Editor({ row, form, canPrincipal, onChange, onClose }: {
         <Button title="Done" onPress={onClose} size="sm" />
       </View>
       <ScrollView contentContainerStyle={styles.editorBody} keyboardShouldPersistTaps="handled">
-        {group('Skills', SKILL_FIELDS)}
-        {group('Behaviour', BEHAVIOUR_FIELDS)}
+        <RatingGroups form={form} onChange={onChange} />
         {note ? <Text accessibilityLiveRegion="polite" style={[styles.note, note.error && styles.noteError]}>{note.text}</Text> : null}
         <View style={styles.remarkHead}>
           <Text style={styles.groupTitle}>Teacher remark</Text>
@@ -292,15 +270,6 @@ const styles = StyleSheet.create({
   editorBody: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   group: { marginBottom: Spacing.lg },
   groupTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text, marginBottom: Spacing.sm },
-  ratingRow: { backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, marginBottom: Spacing.sm },
-  ratingHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.sm },
-  ratingLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
-  ratingText: { fontSize: FontSize.xs, color: Colors.textSecondary },
-  chips: { flexDirection: 'row', gap: Spacing.sm },
-  chip: { flex: 1, alignItems: 'center', paddingVertical: Spacing.sm, borderRadius: BorderRadius.md, borderWidth: 1, borderColor: Colors.border },
-  chipOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.md, fontWeight: '600', color: Colors.textSecondary },
-  chipTextOn: { color: Colors.textInverse },
   remark: { minHeight: 80, textAlignVertical: 'top', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md, padding: Spacing.md, fontSize: FontSize.sm, color: Colors.text, marginBottom: Spacing.lg },
   remarkHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   note: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.sm },

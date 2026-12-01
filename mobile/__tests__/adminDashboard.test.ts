@@ -88,3 +88,26 @@ describe('buildAttentionItems', () => {
     expect(items).toEqual([]);
   });
 });
+
+describe('home quick actions', () => {
+  const { homeQuickActions } = jest.requireActual('../services/adminDashboard');
+  const { routeFor } = jest.requireActual('../navigation/routes');
+  const route = (p: string) => routeFor('admin', p);
+  it('adds Lesson plans, Exams, Classes and Reports, every one opening a real screen', () => {
+    const all = homeQuickActions(() => true, route);
+    expect(all.map((a: { label: string }) => a.label)).toEqual([
+      'Attendance', 'Collect Fee', 'Students', 'Enquiries', 'Staff', 'Send Alert', 'Lesson Plans', 'Exams', 'Classes',
+      'Timetable', 'Results', 'Reports', 'School Setup', 'AI Chat',
+    ]);
+    const byLabel = Object.fromEntries(all.map((a: { label: string; route: string }) => [a.label, a.route]));
+    expect(byLabel['Lesson Plans']).toBe('/(admin)/lesson-plans');
+    expect(byLabel.Exams).toBe('/(admin)/exams-manage');
+    expect(byLabel.Classes).toBe('/(admin)/classes');
+    expect(byLabel.Reports).toBe('/(admin)/finance/reports');
+  });
+  it('follows the modules the school has on and drops a screen that does not exist', () => {
+    const few = homeQuickActions((m: string) => m === 'students', route).map((a: { label: string }) => a.label);
+    expect(few).toEqual(['Students', 'Classes', 'School Setup', 'AI Chat']);
+    expect(homeQuickActions(() => true, () => undefined).map((a: { label: string }) => a.label)).toEqual(['Send Alert', 'Reports', 'AI Chat']);
+  });
+});

@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ActivityIndicator, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import type { ClassOption } from '../../services/attendanceEntry';
-import { STATUS_SCOPES, statusLabel, statusTone, summaryTiles, type StatusScope } from '../../services/students';
-import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
+import { STATUS_SCOPES, statusLabel, statusTone, studentListParams, summaryTiles, type StatusScope, type StudentRow } from '../../services/students';
+import { useAcademicYear, useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useStudentCounts, useStudentsPaged } from '../../hooks/useStudents';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
@@ -21,7 +21,14 @@ import type { BulkStudent } from '../../services/bulkReportCards';
 import { BulkAccountsSheet, BulkReportsSheet } from './BulkStudentSheets';
 import RenumberSectionSheet from './RenumberSectionSheet';
 import BulkRemoveSheet from './BulkRemoveSheet';
-import { parentsApi } from '../../services/api';
+import { parentsApi, studentsApi } from '../../services/api';
+import { buildStudentsSheetData, EXPORT_PAGE_SIZE, exportFilterLine, fetchAllStudents, renderStudentListHtml, studentsFileName } from '../../services/studentListExport';
+import { studentsSheetBytes } from '../../services/studentListExcel';
+import { htmlToPdf } from '../../services/htmlPdf';
+import { shareReportFile } from '../../services/reportShare';
+import { dayTime } from '../../services/dates';
+import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../ui/Toast';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { PORTAL_FILTERS, filterByPortal, portalStatus, type PortalKey, type PortalStatus } from '../../services/parentLinks';
 import { Colors, FontSize, Spacing, BorderRadius, GlyphSize } from '../../constants/colors';
@@ -80,6 +87,45 @@ export default function StudentsListScreen({ classOptions, canAdd }: Props) {
   useEffect(() => { setSelected([]); }, [listKey]);
   const shownIds = students.map((s) => s.id);
   const loginIds = accountableIds(students, selected);
+  // Export (PDF or Excel) of every student of the current filter, not only the pages loaded. Teachers
+  // too: their list, and so their file, only holds their own sections.
+  const toast = useToast();
+  const { activeSchool } = useAuth();
+  const yearId = useAcademicYear().current?.id ?? null;
+  const [exporting, setExporting] = useState<string | null>(null);
+  const exportList = async (kind: 'pdf' | 'xlsx') => {
+    setExporting('Loading students…');
+    try {
+      const all = await fetchAllStudents(
+        async (page) => (await studentsApi.getStudents(studentListParams({ term, option, academicYearId: yearId, page, pageSize: EXPORT_PAGE_SIZE, statusScope: scope }))).data,
+        (done, count) => setExporting(`Loading ${done} of ${count} students…`),
+      );
+      const list: StudentRow[] = filterByPortal(all, portalQ.data, portal);
+      if (list.length === 0) { toast.error('No students to export.'); return; }
+      setExporting(kind === 'pdf' ? 'Making the PDF…' : 'Making the Excel file…');
+      const schoolName = activeSchool?.name ?? null;
+      if (kind === 'pdf') {
+        const html = renderStudentListHtml({
+          students: list, schoolName, preparedAt: dayTime(new Date().toISOString()),
+          filterLine: exportFilterLine({
+            classLabel: option?.label ?? (classOptions ? 'All my classes' : null),
+            statusScopeLabel: canAdd ? STATUS_SCOPES.find((o) => o.value === scope)?.label : null,
+            portalLabel: portal === 'all' ? null : PORTAL_FILTERS.find((o) => o.value === portal)?.label,
+            search: term,
+          }),
+        });
+        await shareReportFile(() => htmlToPdf(html), studentsFileName(schoolName, 'pdf'), 'pdf');
+      } else {
+        const bytes = studentsSheetBytes(buildStudentsSheetData({ schoolName, classNames: options.map((o) => o.label), students: list }));
+        await shareReportFile(async () => ({ data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer }), studentsFileName(schoolName, 'xlsx'), 'xlsx');
+      }
+    } catch (e) {
+      toast.error((e as Error)?.message || 'Could not export the list.');
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const picked: BulkStudent[] = students.filter((s) => selected.includes(s.id)).map((s) => ({ studentId: s.id, enrollmentId: null, name: s.name, roll: s.roll_number, className: s.class_name }));
 
   const header = (
@@ -124,6 +170,13 @@ export default function StudentsListScreen({ classOptions, canAdd }: Props) {
             : `${students.length} of ${total} student${total === 1 ? '' : 's'}${query.hasNextPage ? ' (loading the rest...)' : ''}`}
         </Text>
       ) : null}
+      {total > 0 ? (
+        <View style={styles.bulkRow}>
+          <Button title="Export PDF" size="sm" variant="outline" onPress={() => exportList('pdf')} disabled={!!exporting} />
+          <Button title="Export Excel" size="sm" variant="outline" onPress={() => exportList('xlsx')} disabled={!!exporting} />
+        </View>
+      ) : null}
+      {exporting ? <Text style={styles.count}>{exporting}</Text> : null}
       {renumberSection ? (
         <View style={styles.bulkRow}>
           <Button title="Re-number section" size="sm" variant="outline" onPress={() => setSheet('renumber')} />

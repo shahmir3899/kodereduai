@@ -1,4 +1,7 @@
+import { useState } from 'react'
 import CopyableNumber from './CopyableNumber'
+import Modal from './ui/Modal'
+import KuickpayPayGuide from './kuickpay/KuickpayPayGuide'
 
 /**
  * The child's current Kuickpay bill, for the parent to pay from. `summary` is the response of
@@ -10,6 +13,7 @@ function monthName({ year, month }) {
 }
 
 export default function KuickpayBillCard({ summary }) {
+  const [showGuide, setShowGuide] = useState(false)
   const bill = summary?.enabled ? summary.active_bill : null
   if (!bill) return null
 
@@ -37,6 +41,18 @@ export default function KuickpayBillCard({ summary }) {
             )}
           </p>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{bill.scope_note}</p>
+          <button
+            type="button"
+            onClick={() => setShowGuide(true)}
+            className="mt-3 min-h-[40px] rounded-lg bg-teal-600 px-4 text-sm font-medium text-white hover:bg-teal-700"
+          >
+            How to pay
+          </button>
+          {showGuide && (
+            <Modal onClose={() => setShowGuide(false)} title={`How to pay through ${bill.biller_name}`} size="4xl">
+              <KuickpayPayGuide consumerNumber={bill.consumer_number} amount={`PKR ${amount.toLocaleString()}`} />
+            </Modal>
+          )}
         </>
       ) : (
         <p className="mt-3 text-sm text-gray-700 dark:text-gray-200">Nothing is due on the {month} bill.</p>

@@ -32,5 +32,7 @@ export function useClassActions() {
     updateSection: useMutation({ mutationFn: ({ id, data }: { id: number; data: object }) => sessionsApi.updateSessionClass(id, data), onSuccess: done }),
     deleteSection: useMutation({ mutationFn: (id: number) => sessionsApi.deleteSessionClass(id), onSuccess: done }),
     initialize: useMutation({ mutationFn: (d: object) => sessionsApi.initializeSessionClasses(d), onSuccess: done }),
+    // Students also change section, so their lists refresh too.
+    assignUnassigned: useMutation({ mutationFn: (id: number) => sessionsApi.assignUnassignedToSessionClass(id), onSuccess: () => { done(); qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'students' }); } }),
   };
 }

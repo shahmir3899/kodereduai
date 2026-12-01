@@ -4,7 +4,13 @@ export default {
     './src/**/*.{astro,html,js,jsx,ts,tsx,svelte}',
     // the public guide reuses the app's guide components, so their classes must be generated too
     '../../src/components/guide/**/*.jsx',
+    // the Kuickpay "how to pay" guide is shared with the app's fee pages
+    '../../src/components/kuickpay/**/*.jsx',
+    '../../src/components/CopyableNumber.jsx',
   ],
+  // The shared app components carry dark: classes for the app's own dark mode. Without this, a visitor
+  // whose phone is in dark mode would get half-dark panels on this light-only site.
+  darkMode: 'class',
   theme: {
     extend: {
       colors: {

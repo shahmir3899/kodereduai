@@ -3472,7 +3472,7 @@
             {
               "type": "info_box",
               "title": "Fees",
-              "text": "Online payment is not available yet. Pay at the school office until your school announces it."
+              "text": "If your school uses Kuickpay, 'Fee Details' shows a card with your child's Kuickpay consumer number and the amount to pay. Tap 'How to pay' to see the steps for your own bank, wallet, ATM or a cash counter. Otherwise pay at the school office."
             },
             {
               "type": "info_box",
@@ -3662,7 +3662,7 @@
             {
               "type": "step",
               "number": 2,
-              "text": "If your school uses Kuickpay, a card at the top shows your Kuickpay consumer number and the amount to pay. Copy the number and pay it from any bank app, wallet or the Kuickpay app."
+              "text": "If your school uses Kuickpay, a card at the top shows your Kuickpay consumer number and the amount to pay. Copy the number and pay it from any bank app, wallet or the Kuickpay app. Tap 'How to pay' on the card to see the steps for your own bank, wallet, ATM or a cash counter."
             }
           ]
         },

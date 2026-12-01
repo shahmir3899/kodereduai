@@ -4,7 +4,7 @@ import { useRouter, type Href } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { bootstrapApi, examinationsApi, sessionsApi, tasksApi } from '../../services/api';
 import {
-  attendanceRate, buildAttentionItems, buildModuleCards, collectionRate, currentTermName, staffPresentPct, stepDate,
+  attendanceRate, buildAttentionItems, buildModuleCards, collectionRate, currentTermName, homeQuickActions, staffPresentPct, stepDate,
   type DashboardData,
 } from '../../services/adminDashboard';
 import { todayString } from '../../services/attendanceEntry';
@@ -32,6 +32,7 @@ import SetupProgressCard from '../../components/dashboard/SetupProgressCard';
 import PredictorsCard from '../../components/dashboard/PredictorsCard';
 import Icon, { type IconName } from '../../components/ui/Icon';
 import RecentNotifications from '../../components/dashboard/RecentNotifications';
+import CalendarCard from '../../components/dashboard/CalendarCard';
 import { dayHero } from '../../services/dashboardView';
 import Card from '../../components/ui/Card';
 import AttentionCard from '../../components/ui/AttentionCard';
@@ -134,18 +135,7 @@ export default function AdminDashboard() {
     },
   });
 
-  const quick: Array<{ label: string; icon: IconName; route?: string; show: boolean }> = [
-    { label: 'Attendance', icon: 'checkmark-done-outline' as IconName, route: routeFor('admin', '/attendance/manual-entry'), show: isModuleEnabled('attendance') },
-    { label: 'Collect Fee', icon: 'cash-outline' as IconName, route: routeFor('admin', '/finance/fees/collect'), show: isModuleEnabled('finance') },
-    { label: 'Students', icon: 'people-outline' as IconName, route: routeFor('admin', '/students'), show: isModuleEnabled('students') },
-    { label: 'Enquiries', icon: 'person-add-outline' as IconName, route: routeFor('admin', '/admissions'), show: isModuleEnabled('admissions') },
-    { label: 'Staff', icon: 'briefcase-outline' as IconName, route: routeFor('admin', '/hr/staff'), show: isModuleEnabled('hr') },
-    { label: 'Send Alert', icon: 'megaphone-outline' as IconName, route: '/(admin)/notifications/send', show: isModuleEnabled('notifications') },
-    { label: 'Timetable', icon: 'calendar-outline' as IconName, route: routeFor('admin', '/academics/timetable'), show: isModuleEnabled('academics') },
-    { label: 'Results', icon: 'bar-chart-outline' as IconName, route: routeFor('admin', '/academics/results'), show: isModuleEnabled('examinations') },
-    { label: 'School Setup', icon: 'settings-outline' as IconName, route: routeFor('admin', '/school-setup'), show: true },
-    { label: 'AI Chat', icon: 'chatbubbles-outline' as IconName, route: '/(admin)/ai-assistant', show: true },
-  ].filter((a) => a.show);
+  const quick = homeQuickActions(isModuleEnabled, (path) => routeFor('admin', path));
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} refreshControl={refreshControl}>
@@ -180,6 +170,12 @@ export default function AdminDashboard() {
             eyebrow={isToday ? 'Today' : date} />
           {!offDay ? <View style={styles.gap}><AttendanceBreakdown report={att} /></View> : null}
         </View>
+      ) : null}
+
+      {/* This month's OFF days, events and exams, as on the web home (read-only; edits on the Calendar screen). */}
+      {isModuleEnabled('academics') ? (
+        <CalendarCard yearId={year.current?.id} examsOn={isModuleEnabled('examinations')}
+          onOpenCalendar={() => go(routeFor('admin', '/academics/calendar'))} />
       ) : null}
 
       {/* Needs attention */}
@@ -238,7 +234,7 @@ export default function AdminDashboard() {
       ) : null}
 
       <Text style={styles.section}>Quick actions</Text>
-      <TileGrid items={quick.map((a) => ({ label: a.label, icon: a.icon, onPress: a.route ? () => go(a.route) : undefined }))} />
+      <TileGrid items={quick.map((a) => ({ label: a.label, icon: a.icon as IconName, onPress: () => go(a.route) }))} />
 
       <SessionHealthCard yearId={year.current?.id} yearName={year.current?.name} />
 

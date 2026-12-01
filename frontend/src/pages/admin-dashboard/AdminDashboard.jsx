@@ -8,9 +8,13 @@ import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import {
   attendanceApi, tasksApi, hrApi,
   admissionsApi, libraryApi, inventoryApi, bootstrapApi,
+  examinationsApi, transportApi, hostelApi,
 } from '../../services/api'
 
 import SessionHealthWidget from '../../components/SessionHealthWidget'
+import AIInsightsWidget from '../../components/AIInsightsWidget'
+import ModuleHealthCard from '../../components/dashboard/ModuleHealthCard'
+import { buildModuleCards, buildQuickActions } from '../../components/dashboard/moduleCards'
 import AcademicCalendarWidget from '../../components/dashboard/AcademicCalendarWidget'
 import StatCard from '../../components/dashboard/StatCard'
 import QuickActionGrid from '../../components/dashboard/QuickActionGrid'
@@ -25,12 +29,13 @@ import GuideProgressPanel from '../../components/dashboard/GuideProgressPanel'
 import LeadershipInsightsPanels from '../../components/dashboard/LeadershipInsightsPanels'
 import { icons, AIInsightsCard } from '../DashboardPage'
 
-// SCHOOL_ADMIN dashboard. PRINCIPAL and the other roles still use DashboardPage.
+// SCHOOL_ADMIN and PRINCIPAL dashboard (one home for both since 2026-12-01, as on the phone; the
+// principal keeps their own quick actions). Other roles use DashboardPage.
 // Query keys below match the ones AuthContext's login-time bootstrap prefetch seeds
 // (dailyReport, hrDashboardStats; fee numbers via useFeeMonthSummary) — changing them would
 // silently turn those cache hits into cold fetches.
 export default function AdminDashboard() {
-  const { activeSchool, isModuleEnabled } = useAuth()
+  const { activeSchool, isModuleEnabled, isPrincipal } = useAuth()
   // The summary tiles wait for one combined request instead of firing one call each.
   const { settled: bootstrapSettled, waiting: bootstrapWaiting, feeReady, feeWaiting } = useDashboardBootstrap()
   const { activeAcademicYear, currentTerm, hasAcademicYear, loading: academicYearLoading } = useAcademicYear()
@@ -91,6 +96,23 @@ export default function AdminDashboard() {
     enabled: schoolReady && isModuleEnabled('inventory') && bootstrapSettled,
   })
 
+  // Module overview figures. Same query keys as DashboardPage, so the caches are shared.
+  const { data: examsData } = useQuery({
+    queryKey: ['upcomingExams', activeAcademicYear?.id],
+    queryFn: () => examinationsApi.getExams({ status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYear?.id || undefined }),
+    enabled: schoolReady && isModuleEnabled('examinations'),
+  })
+  const { data: transportData, isLoading: loadingTransportQuery } = useQuery({
+    queryKey: ['transportDashboard'],
+    queryFn: () => transportApi.getDashboardStats(),
+    enabled: schoolReady && isModuleEnabled('transport') && bootstrapSettled,
+  })
+  const { data: hostelData, isLoading: loadingHostelQuery } = useQuery({
+    queryKey: ['hostelDashboard'],
+    queryFn: () => hostelApi.getDashboard(),
+    enabled: schoolReady && isModuleEnabled('hostel') && bootstrapSettled,
+  })
+
   // Same key as AIInsightsCard so the two share one request.
   const { data: aiData } = useQuery({
     queryKey: ['aiInsights'],
@@ -141,14 +163,19 @@ export default function AdminDashboard() {
     aiAlerts: (aiData?.data?.insights || []).filter((i) => i.type === 'alert').length,
   })
 
-  const quickActions = []
-  if (financeOn) quickActions.push({ label: 'Record Payment', href: '/finance/fee-payments', icon: icons.payment })
-  quickActions.push({ label: 'Add Student', href: '/students', icon: icons.students })
-  if (isModuleEnabled('admissions')) quickActions.push({ label: 'New Enquiry', href: '/admissions/new', icon: icons.admissions })
-  if (hrOn) quickActions.push({ label: 'Staff Directory', href: '/hr/staff', icon: icons.staff })
-  if (isModuleEnabled('notifications')) quickActions.push({ label: 'Send Notification', href: '/notifications', icon: icons.notify })
-  quickActions.push({ label: 'Reports', href: '/reports', icon: icons.reports })
-  quickActions.push({ label: 'School Setup', href: '/school-setup', icon: icons.setup })
+  const quickActions = buildQuickActions({ isModuleEnabled, icons, isPrincipal })
+
+  const moduleCards = buildModuleCards({
+    isModuleEnabled, icons, isOffDay, attendanceRate, collectionRate, staffPresentPct,
+    examsCount: examsData?.data?.count || 0, admissionsCount: admissionsData?.data?.count || 0,
+    transport: transportData?.data, library: libraryData?.data, hostel: hostelData?.data, inventory: inventoryData?.data,
+    canSeeHostel: true,
+    loading: {
+      attendance: attendanceOn && loadingAttendance, finance: financeOn && loadingFinance, hr: hrOn && loadingHR,
+      transport: loadingTransportQuery || bootstrapWaiting, hostel: loadingHostelQuery || bootstrapWaiting,
+      library: bootstrapWaiting, inventory: bootstrapWaiting,
+    },
+  })
 
   const showToday = (attendanceOn && report) || (financeOn && fee) || (hrOn && hr)
 
@@ -228,6 +255,16 @@ export default function AdminDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* Left column */}
         <div className="lg:col-span-3 space-y-6">
+          {moduleCards.length > 0 && (
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900 mb-3">Module Overview</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {moduleCards.map(({ key, ...props }) => (
+                  <ModuleHealthCard key={key} {...props} />
+                ))}
+              </div>
+            </div>
+          )}
           {showToday && (
             <div className="card space-y-5">
               <h2 className="text-sm font-semibold text-gray-900">Today at a glance</h2>
@@ -277,6 +314,8 @@ export default function AdminDashboard() {
           </div>
 
           <SessionHealthWidget />
+          {/* Students and staff the risk scans flag (was on the principal's old home only). */}
+          <AIInsightsWidget />
         </div>
 
         {/* Right column */}

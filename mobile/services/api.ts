@@ -297,6 +297,8 @@ export const sessionsApi = {
   deleteSessionClass: (id: number) => api.delete(`/api/sessions/session-classes/${id}/`),
   // Creates this year's sections from the master classes (existing ones are left alone).
   initializeSessionClasses: (data: object) => api.post('/api/sessions/session-classes/initialize/', data),
+  // Students of this section's master class with no section this year all move into this section.
+  assignUnassignedToSessionClass: (id: number) => api.post(`/api/sessions/session-classes/${id}/assign-unassigned/`),
   getEnrollments: (params?: Record<string, unknown>) =>
     api.get('/api/sessions/enrollments/', { params }),
   getTerms: (params?: Record<string, unknown>) =>
@@ -425,6 +427,8 @@ export const financeApi = {
   issueVoucherNumbers: (params: Record<string, unknown>) =>
     api.post('/api/finance/fee-payments/voucher_numbers/', null, { params, timeout: 60000 }),
   getVoucherSettings: () => api.get('/api/finance/voucher-settings/'),
+  // Admin and principal only (the server refuses everyone else): due day, bank account printed, note.
+  updateVoucherSettings: (data: object) => api.put('/api/finance/voucher-settings/', data),
   createFeeEnrollment: (data: object) => api.post('/api/finance/fee-enrollments/', data),
   // Permanent delete of one fee record. The phone offers it only for a record with nothing paid.
   deleteFeePayment: (id: number) => api.delete(`/api/finance/fee-payments/${id}/`),
@@ -471,6 +475,8 @@ export const financeApi = {
   previewGeneration: (params?: Record<string, unknown>) =>
     api.get('/api/finance/fee-payments/preview_generation/', { params }),
   generateMonthly: (data: object) => api.post('/api/finance/fee-payments/generate_monthly/', data),
+  // Kuickpay numbers for a month's records, in batches (batch_offset), after generate_monthly.
+  issueKuickpayBills: (data: object) => api.post('/api/finance/fee-payments/issue_kuickpay_bills/', data),
   generateAnnualFees: (data: object) => api.post('/api/finance/fee-payments/generate_annual_fees/', data),
   generateSingleFee: (data: object) => api.post('/api/finance/fee-payments/generate_single/', data),
   // What the fee structure gives a student for a fee type and category: { amount, source }.
@@ -812,6 +818,7 @@ export const academicsApi = {
   deleteClassSubject: (id: number) => api.delete(`/api/academics/class-subjects/${id}/`),
   getClassTeachers: (params?: Record<string, unknown>) => api.get('/api/academics/class-teachers/', { params }),
   createClassTeacher: (data: object) => api.post('/api/academics/class-teachers/', data),
+  updateClassTeacher: (id: number, data: object) => api.patch(`/api/academics/class-teachers/${id}/`, data),
   deleteClassTeacher: (id: number) => api.delete(`/api/academics/class-teachers/${id}/`),
   getTimetableSlots: (params?: Record<string, unknown>) => api.get('/api/academics/timetable-slots/', { params }),
   createTimetableSlot: (data: object) => api.post('/api/academics/timetable-slots/', data),
@@ -996,6 +1003,11 @@ export const examinationsApi = {
     api.get(`/api/examinations/worksheets/${id}/print-html/`, { params: { answer_key: 1 }, responseType: 'text', transformResponse: (d) => d, timeout: 60000 }),
   getExamResults: (id: number, params?: Record<string, unknown>) =>
     api.get(`/api/examinations/exams/${id}/results/`, { params }),
+  // One student's assessment for a month (blank shape when none yet), and its save (upsert).
+  getStudentTermAssessment: (params: Record<string, unknown>) =>
+    api.get('/api/examinations/student-term-assessment/', { params }),
+  saveStudentTermAssessment: (data: Record<string, unknown>) =>
+    api.post('/api/examinations/student-term-assessment/', data),
   getStudentTermAssessmentRoster: (params?: Record<string, unknown>) =>
     api.get('/api/examinations/student-term-assessment/roster/', { params }),
   bulkSaveStudentTermAssessment: (data: Record<string, unknown>) =>
@@ -1031,6 +1043,11 @@ export const authApi = {
   // Always answers 200, whether or not the email exists.
   requestPasswordReset: (email: string) =>
     api.post('/api/auth/password-reset/', { email }),
+  // The email link's uid and token: check them, then set the new password (same calls as the web).
+  validateResetToken: (uid: string, token: string) =>
+    api.post('/api/auth/password-reset/validate-token/', { uid, token }),
+  confirmPasswordReset: (data: { uid: string; token: string; new_password: string; confirm_password: string }) =>
+    api.post('/api/auth/password-reset/confirm/', data),
   switchSchool: (schoolId: number) =>
     api.post('/api/auth/switch-school/', { school_id: schoolId }),
   updateProfile: (data: Record<string, unknown>) =>

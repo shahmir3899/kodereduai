@@ -22,10 +22,20 @@ export interface Preview {
   no_fee_structure: number;
   total_amount: string;
   has_more?: boolean;
-  students?: Array<Record<string, unknown>>;
+  // Annual only: the first 50 records that would be made.
+  students?: PreviewStudent[];
   not_enrolled?: number;
+  // Monthly: students with this month's record but no Kuickpay number (a run stopped before step 2).
+  missing_kuickpay_numbers?: number;
   // One entry per fee type picked (server, 2026-11-26).
   categories?: PreviewFee[];
+}
+
+export interface PreviewStudent {
+  student_id: number;
+  student_name: string;
+  category?: string | null;
+  amount: string | number;
 }
 
 export interface PreviewFee {
@@ -99,14 +109,27 @@ export function buildBulkPayload(f: BulkForm, option: ClassOption | undefined, a
   };
 }
 
-export function previewText(p: Preview): string {
+// `withNoFee` false when the screen shows the skipped students as their own warning line.
+export function previewText(p: Preview, withNoFee = true): string {
   const parts = [
     `${p.will_create} new record${p.will_create === 1 ? '' : 's'}`,
     p.already_exist > 0 ? `${p.already_exist} already exist` : '',
-    p.no_fee_structure > 0 ? `${p.no_fee_structure} student${p.no_fee_structure === 1 ? ' has' : 's have'} no fee set` : '',
+    withNoFee && p.no_fee_structure > 0 ? `${p.no_fee_structure} student${p.no_fee_structure === 1 ? ' has' : 's have'} no fee set` : '',
   ].filter(Boolean);
   const total = Number(p.total_amount);
   return `${parts.join(', ')}${total > 0 ? `. Total PKR ${Math.round(total).toLocaleString()}.` : '.'}`;
+}
+
+// Amber line in the preview: these students get nothing from this run.
+export function skippedText(p: Preview): string | null {
+  const n = p.no_fee_structure ?? 0;
+  if (n <= 0) return null;
+  return `${n} student${n === 1 ? ' has' : 's have'} no fee structure and will be skipped.`;
+}
+
+// Annual preview list: "Ali Khan · Admission · PKR 5,000".
+export function previewStudentLine(s: PreviewStudent): string {
+  return `${s.student_name} · ${s.category || '—'} · PKR ${Math.round(Number(s.amount)).toLocaleString()}`;
 }
 
 export function confirmText(f: BulkForm, className: string, p: Preview): string {
@@ -208,4 +231,112 @@ export function singleResultText(data: { created?: boolean; updated?: boolean; s
   if (data?.updated) return data.message ?? 'Existing fee record updated.';
   if (data?.skipped) return data.message ?? 'A record already exists, so nothing was changed.';
   return data?.message ?? 'Done.';
+}
+
+// ─── One student: class first, duplicate check, structure amount ──────────────────────────
+
+// Class lists read best in roll order: "2" before "10", rolls before students with none, then by name.
+export function sortByRoll<T extends { name: string; roll_number?: string | null }>(rows: T[]): T[] {
+  const key = (r: T) => (r.roll_number ?? '').trim();
+  return [...rows].sort((a, b) => {
+    const ra = key(a);
+    const rb = key(b);
+    if (!ra !== !rb) return ra ? -1 : 1;
+    const byRoll = ra.localeCompare(rb, undefined, { numeric: true, sensitivity: 'base' });
+    return byRoll || a.name.localeCompare(b.name);
+  });
+}
+
+// Same query as the web's CreateSingleFeeModal: is there already a record for this student, fee type,
+// period and category? Null until all four are chosen.
+export function duplicateCheckParams(f: Pick<SingleForm, 'student' | 'kind' | 'month' | 'year' | 'category'>): Record<string, unknown> | null {
+  if (!f.student || !f.category || !f.year) return null;
+  return {
+    student_id: f.student, fee_type: f.kind, month: f.kind === 'MONTHLY' ? f.month : 0, year: f.year, page_size: 1,
+    ...(f.kind === 'MONTHLY' ? { monthly_category: f.category } : { annual_category: f.category }),
+  };
+}
+
+// "A monthly fee record already exists for this student for Tuition, December 2026."
+export function duplicateText(f: Pick<SingleForm, 'kind' | 'month' | 'year'>, categoryName?: string | null): string {
+  const when = f.kind === 'MONTHLY' ? `${MONTH_NAMES[f.month - 1]} ${f.year}` : `${f.year}`;
+  return `${f.kind === 'MONTHLY' ? 'A monthly' : 'An annual'} fee record already exists for this student${categoryName ? ` for ${categoryName}` : ''}, ${when}.`;
+}
+
+// Value and label for the read-only "Fee from structure" field.
+export function structureField(amount: number | null | undefined, source: string | null | undefined, loading: boolean): { value: string; source: string | null; missing: boolean } {
+  if (loading) return { value: 'Checking…', source: null, missing: false };
+  if (amount === undefined) return { value: '', source: null, missing: false };
+  if (amount === null) return { value: 'No fee set', source: null, missing: true };
+  return {
+    value: `PKR ${Math.round(amount).toLocaleString()}`,
+    source: source === 'student_override' ? 'Student-specific fee' : 'From class fee structure',
+    missing: false,
+  };
+}
+
+// "Generate another": keep class, kind, period, category and the conflict choice; clear the student
+// and everything about the money received.
+export function nextStudentForm(f: SingleForm, now = new Date()): SingleForm {
+  const blank = emptySingleForm(now);
+  return { ...f, student: null, received: '', account: f.account, method: f.method, paidDate: blank.paidDate, notes: '' };
+}
+
+// Vouchers for the one student just generated (monthly only).
+export function studentVoucherParams(student: number, month: number, year: number, academicYearId?: number | null): Record<string, string | number> {
+  return { month, year, only_unpaid: 1, student_ids: String(student), ...(academicYearId ? { academic_year: academicYearId } : {}) };
+}
+
+// ─── Opening Generate Fee Records from Fee Collection (C1, C2) ─────────────────────────────
+
+export interface GenerateStart {
+  mode: 'bulk' | 'single';
+  month: number | null;
+  year: number | null;
+  classOption: number | null;
+  student: number | null;
+  studentName: string | null;
+}
+
+// fee-generate?mode=single&student=…&name=…&month=…&year=…&class=… (all optional).
+export function generateRouteParams(s: Partial<GenerateStart>): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (s.mode === 'single') out.mode = 'single';
+  if (s.student) out.student = String(s.student);
+  if (s.studentName) out.name = s.studentName;
+  if (s.month) out.month = String(s.month);
+  if (s.year) out.year = String(s.year);
+  if (s.classOption) out.class = String(s.classOption);
+  return out;
+}
+
+// The screen reads these once. Anything malformed is dropped; a student means the One student tab.
+export function parseGenerateParams(p: Record<string, string | string[] | undefined>): GenerateStart {
+  const str = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? '';
+  const num = (v?: string | string[]) => {
+    const n = Number(str(v));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  const month = num(p.month);
+  const year = num(p.year);
+  const student = num(p.student);
+  return {
+    mode: str(p.mode) === 'single' || student ? 'single' : 'bulk',
+    month: month && month <= 12 ? month : null,
+    year: year && year >= 2000 && year <= 2100 ? year : null,
+    classOption: num(p.class),
+    student,
+    studentName: student ? str(p.name).trim() || null : null,
+  };
+}
+
+// The class list option a fee record belongs to: its section when the list has sections, else its class.
+export function classOptionForRecord(
+  r: { session_class_id?: number | null; class_obj_id?: number | null },
+  options: Array<{ id: number; isSession: boolean }>,
+): number | null {
+  const bySection = r.session_class_id != null ? options.find((o) => o.isSession && o.id === r.session_class_id) : undefined;
+  if (bySection) return bySection.id;
+  const byClass = r.class_obj_id != null ? options.find((o) => !o.isSession && o.id === r.class_obj_id) : undefined;
+  return byClass?.id ?? null;
 }

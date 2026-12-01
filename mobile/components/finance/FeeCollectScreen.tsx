@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { todayString, type ClassOption } from '../../services/attendanceEntry';
 import {
   MONTH_NAMES, PAYMENT_METHODS, STATUS_TABS, balanceOf, bulkDeleteFeesResultText, bulkDeleteFeesText, bulkPayPayload, bulkPayResultText, bulkPayText, bulkPayTotal, deletableIds, payableIds, skippedNote, validateBulkPay, buildPaymentPatch, canDeleteFee, canRecordPayment, categoryOptions, emptyPaymentForm,
-  feeDescription, feeLabel, filterPayments, formatMoney, sortPayments, statusTone, stepFeeMonth, feeCollectLatestMonth, summarize, validatePayment,
+  feeDescription, feeLabel, filterPayments, formatMoney, sortPayments, statusTone, stepFeeMonth, feeCollectLatestMonth, collectStartFromParams, summarize, validatePayment,
   type FeePayment, type FeeTypeTab, type PaymentForm, type StatusTab, groupByStudent, groupStatus, shouldGroupByStudent } from '../../services/feeCollect';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useAccounts, useBulkDeleteFees, useBulkPayFull, useDeleteFeePayment, useFeePayments, useRecordPayment } from '../../hooks/useFees';
@@ -12,6 +13,11 @@ import { confirm } from '../ui/confirm';
 import { useAcademicYear } from '../../hooks/useAcademicYear';
 import { reportsApi } from '../../services/api';
 import { voucherParams } from '../../services/feeVouchers';
+import { classOptionForRecord, generateRouteParams } from '../../services/feeGeneration';
+import { feeListFileName, feeListFilters, renderFeeListHtml } from '../../services/feeListHtml';
+import { htmlToPdf } from '../../services/htmlPdf';
+import { dayTime } from '../../services/dates';
+import { useSchoolProfile } from '../../hooks/useSchoolProfile';
 import { shareReportFile } from '../../services/reportShare';
 import { feeReportFileName, feeReportRequest } from '../../services/reports';
 import { staffLeaveErrorMessage } from '../../services/staffLeave';
@@ -55,10 +61,13 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
   const now = new Date();
   const current = { year: now.getFullYear(), month: now.getMonth() + 1 };
   const latest = feeCollectLatestMonth(current);
-  const [ym, setYm] = useState(current);
+  // Opened from Generate Fee Records: start on that month and class (read once).
+  const routeParams = useLocalSearchParams<{ month?: string; year?: string; class?: string }>();
+  const [start] = useState(() => collectStartFromParams(routeParams, current, latest));
+  const [ym, setYm] = useState(start.ym);
   const [feeType, setFeeType] = useState<FeeTypeTab>('MONTHLY');
   const [status, setStatus] = useState<StatusTab>('ALL');
-  const [classId, setClassId] = useState<number | null>(null);
+  const [classId, setClassId] = useState<number | null>(start.classId);
   const [category, setCategory] = useState<string>(ALL_CATEGORIES);
   const [deleting, setDeleting] = useState<FeePayment | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -168,6 +177,24 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
     finally { setReporting(false); }
   };
 
+  // PDF of exactly the rows on screen (every filter applied), drawn on the phone like the web's
+  // export. A teacher's list only ever holds their own sections, so the PDF does too.
+  const school = useSchoolProfile();
+  const [listing, setListing] = useState(false);
+  const shareListPdf = async () => {
+    setListing(true);
+    try {
+      const html = renderFeeListHtml({
+        rows: shown, month: ym.month, year: ym.year, feeType, classLabel: option?.label ?? null, school: school.data ?? null,
+        filters: feeListFilters({ status, statusLabel: STATUS_TABS.find((t) => t.value === status)?.label, category: category === ALL_CATEGORIES ? null : category, search }),
+        preparedAt: dayTime(new Date().toISOString()),
+      });
+      await shareReportFile(() => htmlToPdf(html),
+        feeListFileName({ month: ym.month, year: ym.year, classLabel: option?.label ?? null, feeType, status }), 'pdf');
+    } catch (e) { toast.error((e as Error)?.message || 'Could not make the PDF.'); }
+    finally { setListing(false); }
+  };
+
   // Vouchers for the month: the chosen rows, else what is on screen. The sheet picks the due date,
   // previews and shares the PDF.
   const [voucherParamsOpen, setVoucherParamsOpen] = useState<Record<string, string | number> | null>(null);
@@ -205,6 +232,25 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
 
   if (classesLoading) return <Skeleton />;
 
+  // Admin and principal only (canManage): Generate Fee Records with this month, year and class set,
+  // or with one student chosen. A finance manager never reaches this screen with canManage.
+  const generateFees = () => router.push({
+    pathname: '/(admin)/finance/fee-generate',
+    params: generateRouteParams({ month: feeType === 'ANNUAL' ? null : ym.month, year: ym.year, classOption: effectiveClassId }),
+  } as Href);
+  const generateForStudent = (p: FeePayment) => router.push({
+    pathname: '/(admin)/finance/fee-generate',
+    params: generateRouteParams({
+      mode: 'single', student: p.student, studentName: p.student_name, month: ym.month, year: ym.year,
+      classOption: classOptionForRecord(p, options),
+    }),
+  } as Href);
+  const generateLink = (p: FeePayment) => (canManage && !selecting ? (
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Generate fee for ${p.student_name}`} hitSlop={6} onPress={() => generateForStudent(p)} style={styles.generateLink}>
+      <Text style={styles.generateLinkText}>Generate fee for this student</Text>
+    </TouchableOpacity>
+  ) : null);
+
   const header = (
     <View>
       <View style={styles.stepper}>
@@ -229,6 +275,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
       <SearchBar value={search} onChangeText={setSearch} placeholder="Search by name or roll number..." />
       {canManage ? (
         <View style={styles.bulkRow}>
+          <Button title="Generate fees" size="sm" variant="outline" onPress={generateFees} />
           <Button title={selecting ? 'Done selecting' : 'Select'} size="sm" variant="outline" onPress={() => { setSelecting((v) => !v); setSelected([]); }} />
           {selecting ? <Button title={selectedAll(shownIds, selected) ? 'Clear page' : 'Select page'} size="sm" variant="ghost" onPress={() => setSelected((s) => toggleAll(shownIds, s))} /> : null}
         </View>
@@ -242,6 +289,9 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
       {feeType !== 'ANNUAL' && shown.length > 0 ? (
         <Button title={selecting && selected.length ? `Vouchers for ${selected.length} selected (PDF)` : `${MONTH_NAMES[ym.month - 1]} vouchers (PDF)`}
           size="sm" variant="outline" onPress={openVouchers} style={styles.reportBtn} />
+      ) : null}
+      {shown.length > 0 ? (
+        <Button title={`List PDF (${shown.length} record${shown.length === 1 ? '' : 's'} shown)`} size="sm" variant="outline" onPress={shareListPdf} loading={listing} disabled={listing} style={styles.reportBtn} />
       ) : null}
       {canManage && feeType !== 'ANNUAL' ? (
         <Button title={`${MONTH_NAMES[ym.month - 1]} report (PDF, whole school)`} size="sm" variant="outline" onPress={shareMonthReport} loading={reporting} disabled={reporting} style={styles.reportBtn} />
@@ -318,6 +368,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
                       </View>
                     </View>
                   ) : null}
+                  {generateLink(g.rows[0])}
                 </>}
               />
             );
@@ -331,7 +382,9 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
         keyboardShouldPersistTaps="handled"
         refreshControl={refreshControl}
         ListHeaderComponent={header}
-        ListEmptyComponent={<EmptyState title="No fees" message="No fee records match. Fees can be generated from Generate Fee Records." />}
+        ListEmptyComponent={canManage
+          ? <EmptyState title="No fees" message="No fee records match." actionLabel="Generate fees" onAction={generateFees} />
+          : <EmptyState title="No fees" message="No fee records match." />}
         renderItem={({ item: p }) => {
           const balance = balanceOf(p);
           const toggle = () => setSelected((s) => toggleId(s, p.id));
@@ -369,6 +422,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
                     <Text style={styles.recordText}>Record payment</Text>
                   </TouchableOpacity>
                 ) : null}
+                {generateLink(p)}
               </>}
             />
           );
@@ -377,7 +431,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
       )}
 
       <VoucherSheet visible={voucherParamsOpen !== null} onClose={() => setVoucherParamsOpen(null)}
-        month={ym.month} year={ym.year} params={voucherParamsOpen ?? {}} />
+        month={ym.month} year={ym.year} params={voucherParamsOpen ?? {}} canEditSettings={canManage} />
 
       <FormSheet visible={deleting !== null} title="Delete this fee record?" onClose={() => setDeleting(null)} onSubmit={confirmDelete} submitLabel="Delete" busy={remove.isPending} error={deleteError}>
         {deleting ? <Text style={styles.sheetWho}>{feeDescription(deleting)}</Text> : null}
@@ -439,6 +493,8 @@ function Amount({ label, value, color = Colors.text }: { label: string; value: s
 }
 
 const styles = StyleSheet.create({
+  generateLink: { alignSelf: 'flex-start', marginTop: Spacing.sm, paddingVertical: 4 },
+  generateLinkText: { fontSize: FontSize.sm, color: Colors.primary, fontWeight: '600' },
   container: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg },
   stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.xl, marginBottom: Spacing.md },

@@ -21,6 +21,7 @@ import StatCard from '../components/dashboard/StatCard'
 import AttendanceBreakdown from '../components/dashboard/AttendanceBreakdown'
 import { useFeeMonthSummary } from '../hooks/useFeeMonthSummary'
 import ModuleHealthCard from '../components/dashboard/ModuleHealthCard'
+import { buildModuleCards, buildQuickActions } from '../components/dashboard/moduleCards'
 import QuickActionGrid from '../components/dashboard/QuickActionGrid'
 import NotificationsFeed from '../components/dashboard/NotificationsFeed'
 import GuideProgressPanel from '../components/dashboard/GuideProgressPanel'
@@ -239,114 +240,16 @@ export default function DashboardPage({ variant }) {
 
   // ─── Quick Actions ──────────────────────────────────────────────────────────
 
-  const quickActions = []
-  if (isPrincipal) {
-    if (isModuleEnabled('academics')) quickActions.push({ label: 'Lesson Plans', href: '/academics/lesson-plans', icon: icons.lessonPlan })
-    if (isModuleEnabled('examinations')) quickActions.push({ label: 'Examinations', href: '/academics/exams', icon: icons.exams })
-    quickActions.push({ label: 'Classes', href: '/classes', icon: icons.academics })
-  } else {
-    if (isModuleEnabled('attendance')) quickActions.push({ label: 'Mark Attendance', href: '/attendance/manual-entry', icon: icons.upload })
-    if (isModuleEnabled('finance')) quickActions.push({ label: 'Record Payment', href: '/finance/fee-payments', icon: icons.payment })
-    quickActions.push({ label: 'Add Student', href: '/students', icon: icons.students })
-  }
-  if (isModuleEnabled('hr')) quickActions.push({ label: 'Staff Directory', href: '/hr/staff', icon: icons.staff })
-  if (isModuleEnabled('notifications')) quickActions.push({ label: 'Send Notification', href: '/notifications', icon: icons.notify })
-  quickActions.push({ label: 'School Setup', href: '/school-setup', icon: icons.setup })
-  quickActions.push({ label: 'Reports', href: '/reports', icon: icons.reports })
+  const quickActions = buildQuickActions({ isModuleEnabled, icons, isPrincipal })
 
   // ─── Module Health Cards ────────────────────────────────────────────────────
 
-  const moduleCards = []
-
-  if (isModuleEnabled('attendance')) {
-    moduleCards.push({
-      key: 'attendance', icon: icons.attendance, label: 'Attendance',
-      metric: attendanceIsOffDay ? 'N/A' : attendanceRate != null ? `${attendanceRate}%` : '—',
-      metricLabel: attendanceIsOffDay ? 'off day' : 'today',
-      status: attendanceRate == null ? 'gray' : attendanceRate >= 90 ? 'green' : attendanceRate >= 75 ? 'yellow' : 'red',
-      href: '/attendance/register', loading: loadingAttendance,
-    })
-  }
-
-  if (isModuleEnabled('finance')) {
-    moduleCards.push({
-      key: 'finance', icon: icons.finance, label: 'Finance',
-      metric: collectionRate != null ? `${collectionRate}%` : '—',
-      metricLabel: 'collected',
-      status: collectionRate == null ? 'gray' : collectionRate >= 80 ? 'green' : collectionRate >= 50 ? 'yellow' : 'red',
-      href: '/finance', loading: loadingFinance,
-    })
-  }
-
-  if (isModuleEnabled('hr')) {
-    moduleCards.push({
-      key: 'hr', icon: icons.staff, label: 'HR & Staff',
-      metric: attendanceIsOffDay ? 'N/A' : staffPresentPct != null ? `${staffPresentPct}%` : '—',
-      metricLabel: attendanceIsOffDay ? 'off day' : 'present',
-      status: staffPresentPct == null ? 'gray' : staffPresentPct >= 90 ? 'green' : staffPresentPct >= 75 ? 'yellow' : 'red',
-      href: '/hr/attendance', loading: loadingHR,
-    })
-  }
-
-  if (isModuleEnabled('examinations')) {
-    moduleCards.push({
-      key: 'exams', icon: icons.exams, label: 'Examinations',
-      metric: examsCount, metricLabel: 'upcoming',
-      status: 'gray', href: '/academics/exams',
-    })
-  }
-
-  if (isModuleEnabled('admissions')) {
-    moduleCards.push({
-      key: 'admissions', icon: icons.admissions, label: 'Admissions',
-      metric: admissionsCount, metricLabel: 'new enquiries',
-      status: admissionsCount > 0 ? 'yellow' : 'green', href: '/admissions',
-    })
-  }
-
-  if (isModuleEnabled('transport')) {
-    const td = transportData?.data
-    moduleCards.push({
-      key: 'transport', icon: icons.transport, label: 'Transport',
-      metric: td?.total_routes || '—', metricLabel: 'routes',
-      status: 'gray', href: '/transport', loading: loadingTransport,
-    })
-  }
-
-  if (isModuleEnabled('library')) {
-    const ld = libraryData?.data
-    const overdue = ld?.total_overdue || 0
-    moduleCards.push({
-      key: 'library', icon: icons.library, label: 'Library',
-      metric: overdue > 0 ? overdue : ld?.total_books || '—',
-      metricLabel: overdue > 0 ? 'overdue' : 'books',
-      status: overdue > 0 ? 'yellow' : 'green', href: '/library', loading: loadingLibrary,
-    })
-  }
-
-  // Hostel data is admin/principal only (the API refuses everyone else).
-  if (isModuleEnabled('hostel') && canSeeLeadershipInsights) {
-    const hd = hostelData?.data
-    const occupancy = hd?.total_capacity > 0
-      ? Math.round((hd.current_occupancy / hd.total_capacity) * 100) : null
-    moduleCards.push({
-      key: 'hostel', icon: icons.hostel, label: 'Hostel',
-      metric: occupancy != null ? `${occupancy}%` : '—',
-      metricLabel: 'occupancy',
-      status: 'gray', href: '/hostel', loading: loadingHostel,
-    })
-  }
-
-  if (isModuleEnabled('inventory')) {
-    const id = inventoryData?.data
-    const lowStock = id?.low_stock_count || 0
-    moduleCards.push({
-      key: 'inventory', icon: icons.inventory, label: 'Inventory',
-      metric: lowStock > 0 ? lowStock : id?.total_items || '—',
-      metricLabel: lowStock > 0 ? 'low stock' : 'items',
-      status: lowStock > 0 ? 'red' : 'green', href: '/inventory', loading: loadingInventory,
-    })
-  }
+  const moduleCards = buildModuleCards({
+    isModuleEnabled, icons, isOffDay: attendanceIsOffDay, attendanceRate, collectionRate, staffPresentPct,
+    examsCount, admissionsCount, transport: transportData?.data, library: libraryData?.data, hostel: hostelData?.data,
+    inventory: inventoryData?.data, canSeeHostel: canSeeLeadershipInsights,
+    loading: { attendance: loadingAttendance, finance: loadingFinance, hr: loadingHR, transport: loadingTransport, library: loadingLibrary, hostel: loadingHostel, inventory: loadingInventory },
+  })
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 

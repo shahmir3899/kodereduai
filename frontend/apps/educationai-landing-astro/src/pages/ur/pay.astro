@@ -1,0 +1,45 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Footer from '../../components/sections/Footer.astro';
+import KuickpayPayGuide from '../../../../../src/components/kuickpay/KuickpayPayGuide.jsx';
+import guide from '../../../../../src/data/kuickpayPayGuide.json';
+
+const names = [...new Set(guide.partners.map((p) => p.name))];
+---
+
+<BaseLayout
+  title="کوئیک پے سے اسکول فیس کیسے ادا کریں: ہر بینک کا طریقہ | Education AI"
+  description="HBL، میزان، UBL، MCB، الائیڈ، بینک الفلاح، ایزی پیسہ، جاز کیش اور دیگر سے کوئیک پے فیس واؤچر ادا کرنے کا آسان طریقہ: ایپ، اے ٹی ایم یا نقد۔"
+  canonical="/ur/pay"
+  robots="index,follow"
+  ogImage="/og-home.jpg"
+  lang="ur"
+  alternates={[{ lang: 'en', href: '/pay' }, { lang: 'ur', href: '/ur/pay' }, { lang: 'x-default', href: '/pay' }]}
+>
+  <div style="font-family: 'Noto Naskh Arabic', 'Noto Nastaliq Urdu', serif; line-height: 2;">
+    <header class="bg-brand-light/85 border-b border-gray-200/60">
+      <div class="flex items-center justify-between h-16 px-6 max-w-6xl mx-auto">
+        <a href="/ur/" class="flex items-center gap-2.5">
+          <img src="/logo-mark.png" alt="Education AI logo" class="h-8 w-8 rounded-md object-contain" width="32" height="32" />
+          <span class="font-display font-semibold text-brand-dark tracking-tight" dir="ltr">Education <span class="text-primary">AI</span></span>
+        </a>
+        <a href="/pay" hreflang="en" lang="en" dir="ltr" class="text-sm font-medium text-brand-gray hover:text-brand-dark">English</a>
+      </div>
+    </header>
+    <main id="main-content" class="py-10 bg-brand-light min-h-screen">
+      <div class="max-w-6xl mx-auto px-6">
+        <h1 class="text-3xl sm:text-4xl font-bold text-brand-dark mb-2">اسکول فیس آن لائن کیسے ادا کریں</h1>
+        <p class="text-brand-gray mb-8 max-w-2xl">
+          آپ کے فیس واؤچر پر کوئیک پے کنزیومر نمبر درج ہے۔ نیچے اپنا بینک، والٹ یا نقد کاؤنٹر چُنیں اور دیکھیں کہ کوئیک پے کہاں ہے اور کیا دبانا ہے۔
+        </p>
+        <KuickpayPayGuide client:load lang="ur" className="shadow-card" />
+
+        <section class="mt-12" aria-labelledby="partners-heading">
+          <h2 id="partners-heading" class="text-xl font-bold text-brand-dark mb-3">شامل بینک، والٹ اور کاؤنٹر</h2>
+          <p class="text-sm text-brand-gray" dir="ltr">{names.join(' · ')}</p>
+        </section>
+      </div>
+    </main>
+  </div>
+  <Footer />
+</BaseLayout>

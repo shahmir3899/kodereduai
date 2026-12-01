@@ -6,8 +6,9 @@ import { useSectionClassTeachers, useSectionSubjects, useSubjectActions, useSubj
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import {
   buildClassSubjectPayload, buildClassTeacherPayload, buildSubjectPayload, classSubjectSubtitle, classSubjectToForm, emptyClassSubjectForm, emptySubjectForm,
-  bulkResultText, buildBulkPayload, missingPresets, subjectSubtitle, subjectToForm, totalPeriods, unassignedSubjects, validateClassSubject, validateClassTeacher, validateSubject,
+  bulkResultText, buildBulkPayload, missingPresets, subjectSubtitle, subjectToForm, totalPeriods, unassignedSubjects, validateClassSubject, validateClassTeacher, validateSubject, validateTeacherChange,
   type ClassSubjectForm, type ClassSubjectRow, type Scope, type Subject, type SubjectForm,
+  type ClassTeacherRow,
 } from '../../services/subjectsAdmin';
 import { inventoryErrorMessage } from '../../services/inventory';
 import Input from '../ui/Input';
@@ -162,6 +163,8 @@ function ClassesTab() {
   const [error, setError] = useState<string | null>(null);
   const [addingTeacher, setAddingTeacher] = useState(false);
   const [teacher, setTeacher] = useState<number | null>(null);
+  // The class teacher row being changed (the web's Edit); null when adding.
+  const [changing, setChanging] = useState<ClassTeacherRow | null>(null);
 
   const staffOptions = useMemo(() => (staff.data ?? []).map((s) => ({ value: s.id, label: s.full_name })), [staff.data]);
   const open = (r: ClassSubjectRow | 'new') => { setForm(r === 'new' ? emptyClassSubjectForm() : classSubjectToForm(r)); setError(null); setEditing(r); };
@@ -190,13 +193,17 @@ function ClassesTab() {
 
   const addTeacher = async () => {
     if (!scope) return;
-    const problem = validateClassTeacher(teacher, scope, classTeachers.data ?? []);
+    const problem = changing
+      ? validateTeacherChange(teacher, changing, scope, classTeachers.data ?? [])
+      : validateClassTeacher(teacher, scope, classTeachers.data ?? []);
     if (problem) return setError(problem);
     setError(null);
     try {
-      await actions.createClassTeacher.mutateAsync(buildClassTeacherPayload(teacher as number, scope));
-      toast.success('Class teacher added.');
+      if (changing) await actions.updateClassTeacher.mutateAsync({ id: changing.id, data: buildClassTeacherPayload(teacher as number, scope) });
+      else await actions.createClassTeacher.mutateAsync(buildClassTeacherPayload(teacher as number, scope));
+      toast.success(changing ? 'Class teacher changed.' : 'Class teacher added.');
       setAddingTeacher(false);
+      setChanging(null);
       setTeacher(null);
     } catch (e) { setError(inventoryErrorMessage(e)); }
   };
@@ -223,11 +230,12 @@ function ClassesTab() {
                     <>
                       {list.length === 0 ? <Text style={styles.sub}>No class teacher yet.</Text> : list.map((c) => (
                         <View key={c.id} style={styles.line}>
-                          <Text style={styles.name}>{c.teacher_name ?? `Teacher ${c.teacher}`}</Text>
+                          <Text style={[styles.name, styles.lineName]} numberOfLines={1}>{c.teacher_name ?? `Teacher ${c.teacher}`}</Text>
+                          <Button title="Change" size="sm" variant="ghost" onPress={() => { setChanging(c); setTeacher(c.teacher); setError(null); setAddingTeacher(true); }} />
                           <Button title="Remove" size="sm" variant="ghost" onPress={() => removeTeacher(c.id, c.teacher_name ?? '')} />
                         </View>
                       ))}
-                      <Button title="+ Class teacher" size="sm" variant="outline" onPress={() => { setTeacher(null); setError(null); setAddingTeacher(true); }} />
+                      <Button title="+ Class teacher" size="sm" variant="outline" onPress={() => { setChanging(null); setTeacher(null); setError(null); setAddingTeacher(true); }} />
                     </>
                   )}
                 </QueryBoundary>
@@ -268,7 +276,9 @@ function ClassesTab() {
         {existing ? <Button title="Remove from class" variant="danger" size="sm" onPress={() => remove(existing)} /> : null}
       </FormSheet>
 
-      <FormSheet visible={addingTeacher} title="Add class teacher" onClose={() => setAddingTeacher(false)} onSubmit={addTeacher} submitLabel="Add" busy={actions.createClassTeacher.isPending} error={error}>
+      <FormSheet visible={addingTeacher} title={changing ? 'Change class teacher' : 'Add class teacher'} onClose={() => { setAddingTeacher(false); setChanging(null); }} onSubmit={addTeacher}
+        submitLabel={changing ? 'Save' : 'Add'} busy={actions.createClassTeacher.isPending || actions.updateClassTeacher.isPending} error={error}>
+        {changing ? <Text style={styles.sub}>Now: {changing.teacher_name ?? `Teacher ${changing.teacher}`}</Text> : null}
         <Select label="Teacher" searchable value={teacher} onChange={(v) => setTeacher(Number(v))} placeholder="Choose a teacher" options={staffOptions} />
       </FormSheet>
     </>
@@ -286,6 +296,7 @@ const styles = StyleSheet.create({
   section: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surface, borderRadius: BorderRadius.md, padding: Spacing.md, gap: Spacing.md, minHeight: 56 },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lineName: { flex: 1 },
   who: { flex: 1 },
   name: { fontSize: FontSize.md, fontWeight: '600', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 2 },
