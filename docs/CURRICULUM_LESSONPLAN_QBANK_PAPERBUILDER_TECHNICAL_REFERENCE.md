@@ -412,6 +412,14 @@ autosave rather than on a timer.
   also why Diagram Mode images are never embedded inline in `question_text`'s HTML —
   an `<img>` there would simply be dropped by this sanitizer, same as any other
   unlisted tag — they're stored as their own `Question.*_image_url` fields instead.
+- Block Paper Builder Word download (2026-12-01, `docs/PAPER_BUILDER_GAPS_PLAN.md`):
+  equations are Word's own maths (OMML), not their LaTeX source. `html_sanitize.sanitize_for_docx_math`
+  keeps each equation between two private-use marker characters; `text_blocks._add_lines` hands marked
+  text to `paper_blocks/docx_math.py`, which turns LaTeX into MathML (`latex2mathml`) and MathML into
+  OMML (fractions, powers, subscripts, roots, signs). Anything else prints as readable text (`3/4`, `x²`).
+  Questions marked `beside` print two to a row (HTML grid `.q-pair`; Word: a borderless two-column table,
+  each question written at half width through `Ctx.width_mm`). A numbered-parts list with `or_between`
+  prints "OR" / "یا" between its parts instead of "Attempt any 1".
 - Diagram Mode images: `paper_export_layout.py`'s shared render item carries
   `question_image_url` and a per-option `option_images` dict through to both
   generators. Neither ReportLab's `Image` nor python-docx's `add_picture` can take a

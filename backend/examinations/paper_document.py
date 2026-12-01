@@ -21,13 +21,14 @@ from django.conf import settings
 from .models import ExamPaper, PaperQuestion, Question, QuestionType, Worksheet, WorksheetItem
 from .paper_blocks.registry import (
     BLOCK_TYPES, DOCUMENT_VERSION, LAYOUT_BLOCKS, block_to_fill, document_to_fill, per_item_marks,
-    is_parts, picture_refs, total_marks, validate_document,
+    is_parts, page_rows, picture_refs, total_marks, validate_document,
 )
 from .paper_blocks import parts as parts_mod
 
 # Header settings a teacher can change per paper; everything else in the header comes from the paper.
 HEADER_OPTIONS = {'marks_table', 'show_time_marks', 'sign_label', 'exam_title', 'show_logo', 'header_style'}
-BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id', 'design'}
+# beside: printed next to the question before it (docs/PAPER_BUILDER_GAPS_PLAN.md, Gap 2).
+BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id', 'design', 'beside'}
 
 TYPE_TO_BLOCK = {
     'MCQ': 'mcq', 'TRUE_FALSE': 'true_false', 'FILL_BLANK': 'fill_blank', 'SHORT': 'short_answer',
@@ -119,7 +120,15 @@ def normalize_document(document: Dict[str, Any]) -> Dict[str, Any]:
             block['data'] = {'parts': parts_mod.normalize_parts(parts_mod.block_parts(block))}
         else:
             block.pop('design', None)
+        if block.get('beside') is not True:
+            block.pop('beside', None)
         blocks.append(block)
+    # A "beside" that cannot print (first question, after a heading, a third in a row) is dropped, so the editors
+    # never show a ticked box that does nothing.
+    paired = {id(b) for row in page_rows(blocks) for b in row[1:]}
+    for block in blocks:
+        if block.get('beside') and id(block) not in paired:
+            block.pop('beside')
     return {
         'version': DOCUMENT_VERSION,
         'direction': 'rtl' if document.get('direction') == 'rtl' else 'ltr',

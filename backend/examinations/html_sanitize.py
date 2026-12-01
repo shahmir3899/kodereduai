@@ -213,6 +213,23 @@ def _run(html_value, keep_tags, tag_map, escape_text, void_newline_tags=frozense
         return strip_tags(html_value)
 
 
+# Private-use characters around each equation in text going to Word, so the writer can put it in as Word maths
+# (paper_blocks/docx_math.py). Teachers cannot type them, so they never clash with real text.
+MATH_MARK_OPEN = '\ue000'
+MATH_MARK_CLOSE = '\ue001'
+
+
+def sanitize_for_docx_math(html_value):
+    """Like ``sanitize_for_docx``, with each equation's LaTeX kept between MATH_MARK_OPEN and MATH_MARK_CLOSE.
+    Only for text that is written by ``docx_math.add_text_with_math`` (or turned plain by ``docx_math.plain``)."""
+    text = _run(
+        html_value, keep_tags=frozenset(), tag_map={}, escape_text=False,
+        void_newline_tags=_DOCX_VOID_NEWLINE_TAGS, close_newline_tags=_DOCX_CLOSE_NEWLINE_TAGS,
+        math_wrapper=(MATH_MARK_OPEN, MATH_MARK_CLOSE),
+    )
+    return re.sub(r'\n{3,}', '\n\n', text).strip()
+
+
 def sanitize_for_docx(html_value):
     """question_text -> plain text for DOCX (mirrors the old `_html_to_text` behavior —
     <br>/</p> become line/paragraph breaks — minus the katex-mathml/katex-html/annotation

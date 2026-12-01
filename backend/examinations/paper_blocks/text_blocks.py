@@ -10,7 +10,9 @@ import re
 from html import escape
 from typing import Any, Callable, Dict, List
 
-from ..html_sanitize import sanitize_for_docx, sanitize_for_html
+from ..html_sanitize import (MATH_CLOSE, MATH_MARK_CLOSE, MATH_MARK_OPEN, MATH_OPEN, sanitize_for_docx,
+                             sanitize_for_docx_math, sanitize_for_html)
+from .docx_math import add_text_with_math, has_marks
 from .urdu import LABELS, URDU_LETTERS, urdu_letter
 
 BLANK = re.compile(r'_{3,}')
@@ -53,6 +55,8 @@ def attempt_note(block: Dict[str, Any], labels=None) -> str:
     if block.get('type') == 'custom':
         from .parts import first_list
         holder = first_list(block) or {}
+        if holder.get('or_between') is True:
+            return ''  # the OR lines between the parts say it already
         attempt, count = holder.get('attempt'), len([i for i in holder.get('items') or [] if isinstance(i, dict)])
     if isinstance(attempt, int) and not isinstance(attempt, bool) and 0 < attempt < count:
         return (labels or EN)['attempt'].format(n=attempt)
@@ -66,6 +70,7 @@ TEXT_CSS = """
 .part { display: flex; gap: 2.5mm; margin: 0 0 2.6mm; break-inside: avoid; }
 .part .pn { min-width: 8mm; font-weight: 700; }
 .part .pt { flex: 1; min-width: 0; }
+.or-line { text-align: center; font-weight: 700; margin: 0 0 2.6mm; break-after: avoid; }
 .part .pt p { margin: 0 0 1mm; }
 .part .pt table { border-collapse: collapse; margin: 1mm 0; }
 .part .pt td, .part .pt th { border: 1px solid #94a3b8; padding: 1mm 2mm; }
@@ -153,7 +158,7 @@ def _no_borders(table) -> None:
     tbl_pr.append(borders)
 
 
-def _part_paragraph(doc, label: str, text: str, right: str = ''):
+def _part_paragraph(doc, label: str, text: str, right: str = '', width_mm=None):
     from docx.shared import Mm, Pt
     from .docx_renderer import CONTENT_WIDTH_MM, _right_tab
     paragraph = doc.add_paragraph()
@@ -164,7 +169,7 @@ def _part_paragraph(doc, label: str, text: str, right: str = ''):
     fmt.space_after = Pt(3)
     fmt.tab_stops.add_tab_stop(Mm(indent))
     if right:
-        _right_tab(paragraph)
+        _right_tab(paragraph, width_mm)
     run = paragraph.add_run(f'({label})\t')
     run.bold = True
     _add_lines(paragraph, text)
@@ -181,37 +186,43 @@ def _add_lines(paragraph, text: str) -> None:
     for index, line in enumerate(lines):
         if index:
             paragraph.add_run().add_break()
-        if line:
+        if has_marks(line):
+            add_text_with_math(paragraph, line)
+        elif line:
             paragraph.add_run(line)
 
 
 _TABLE = re.compile(r'(<table>.*?</table>)', re.S)
+_HTML_MATH = re.compile(re.escape(MATH_OPEN) + r'(.*?)' + re.escape(MATH_CLOSE), re.S)
 
 
 def _rich_pieces(value: Any) -> List[tuple]:
     """Teacher HTML -> ('text', plain text) and ('table', rows of cell texts) in order, so a table in a
     question (a couplet set, a data table) becomes a real Word table instead of one run-on line."""
     pieces = []
-    for part in _TABLE.split(sanitize_for_html(str(value or ''))):
+    # sanitize_for_html has already turned each equation into <span class="math">LaTeX</span>; mark those for
+    # Word here, or the Word pass would print the LaTeX as text.
+    marked = _HTML_MATH.sub(lambda m: f'{MATH_MARK_OPEN}{m.group(1)}{MATH_MARK_CLOSE}', sanitize_for_html(str(value or '')))
+    for part in _TABLE.split(marked):
         if part.startswith('<table>'):
-            rows = [[sanitize_for_docx(cell) for cell in re.findall(r'<t[dh]>(.*?)</t[dh]>', row, re.S)]
+            rows = [[sanitize_for_docx_math(cell) for cell in re.findall(r'<t[dh]>(.*?)</t[dh]>', row, re.S)]
                     for row in re.findall(r'<tr>(.*?)</tr>', part, re.S)]
             rows = [row for row in rows if row]
             if rows:
                 pieces.append(('table', rows))
         else:
-            text = sanitize_for_docx(part)
+            text = sanitize_for_docx_math(part)
             if text:
                 pieces.append(('text', text))
     return pieces
 
 
-def _rich_part(doc, label: str, value: Any, right: str = '') -> None:
+def _rich_part(doc, label: str, value: Any, right: str = '', width_mm=None) -> None:
     """A numbered part whose text may hold paragraphs and tables."""
     from docx.shared import Mm, Pt
     pieces = _rich_pieces(value)
     first = pieces.pop(0)[1] if pieces and pieces[0][0] == 'text' else ''
-    _part_paragraph(doc, label, first, right)
+    _part_paragraph(doc, label, first, right, width_mm)
     indent = 13 if label in URDU_LETTERS else 9
     for kind, content in pieces:
         if kind == 'text':

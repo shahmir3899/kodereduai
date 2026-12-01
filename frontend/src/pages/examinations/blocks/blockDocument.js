@@ -285,11 +285,49 @@ export function moveBlock(blocks, index, delta) {
   return next
 }
 
+// ---- Two questions side by side (docs/PAPER_BUILDER_GAPS_PLAN.md, Gap 2). Same rule as the server's
+// registry.page_rows: a question marked "beside" sits next to the question before it, two to a row at most, and a
+// heading ends a row.
+
+/** Ids of the questions that print next to the one before them. */
+export function besideIds(blocks, registry) {
+  const paired = new Set()
+  let rowLength = 0
+  let lastWasQuestion = false
+  ;(blocks || []).forEach((block) => {
+    const question = isQuestionBlock(block, registry)
+    if (question && block.beside === true && lastWasQuestion && rowLength === 1) {
+      paired.add(block.id)
+      rowLength = 2
+    } else {
+      rowLength = 1
+    }
+    lastWasQuestion = question
+  })
+  return paired
+}
+
+/** Whether the question at ``index`` can be put next to the question before it. */
+export function canSitBeside(blocks, index, registry) {
+  const block = blocks?.[index]
+  const before = blocks?.[index - 1]
+  if (!block || !before || !isQuestionBlock(block, registry) || !isQuestionBlock(before, registry)) return false
+  return !besideIds(blocks, registry).has(before.id)
+}
+
+export function withBeside(block, on) {
+  const next = { ...block }
+  if (on) next.beside = true
+  else delete next.beside
+  return next
+}
+
 /** A copy is a new question: new ids, and no link to the original's bank questions. */
 export function duplicateBlock(block) {
   const copy = JSON.parse(JSON.stringify(block))
   copy.id = newId()
   delete copy.question_id
+  delete copy.beside // a copy starts on its own row
   if (Array.isArray(copy.data?.items)) {
     copy.data.items = copy.data.items.map((item) => {
       if (!item || typeof item !== 'object') return item
@@ -569,6 +607,7 @@ export function structureFromBlocks(blocks, registry) {
     if (block.type === PARTS_TYPE) {
       // A question made of parts (partsDocument.js): its design, and its numbered parts when it starts with them.
       const row = { key: newId(), blockId: block.id, type: PARTS_TYPE, marks: Number(block.marks) || 0 }
+      if (block.beside === true) row.beside = true
       if (block.design) row.design = block.design
       const first = block.data?.parts?.[0]
       if (first?.kind === 'list' && Array.isArray(first.items)) row.parts = first.items.length
@@ -577,6 +616,7 @@ export function structureFromBlocks(blocks, registry) {
     const spec = blockSpec(registry, block.type)
     const data = block.data || {}
     const row = { key: newId(), blockId: block.id, type: block.type, marks: Number(block.marks) || 0 }
+    if (block.beside === true) row.beside = true
     const [first] = structureLists(spec)
     if (first && Array.isArray(data[first.name])) row.parts = data[first.name].length
     const choices = {}
@@ -695,7 +735,7 @@ export function applyStructure(blocks, rows, registry, kind = 'paper', options =
       const base = old && old.type === PARTS_TYPE ? old : options.newPartsBlock?.(row)
       if (!base) return
       if (old) made.push(...(headingsBefore.get(old.id) || []))
-      made.push(partsFromRow(base, row, kind))
+      made.push(withBeside(partsFromRow(base, row, kind), row.beside === true))
       return
     }
     const spec = blockSpec(registry, row.type)
@@ -713,7 +753,7 @@ export function applyStructure(blocks, rows, registry, kind = 'paper', options =
       })
     }
     if (old) made.push(...(headingsBefore.get(old.id) || []))
-    made.push(block)
+    made.push(withBeside(block, row.beside === true))
   })
   made.push(...pending)
   return { blocks: made, removed }

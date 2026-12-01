@@ -1443,6 +1443,21 @@
             {
               "type": "step",
               "number": 6,
+              "text": "Two short questions side by side: choose the second one and tick 'Put next to the question before'. They print on one row, each with its own number and marks (two to a row at most)."
+            },
+            {
+              "type": "step",
+              "number": 7,
+              "text": "A choice with OR: in a question's numbered parts, tick 'Print OR between the parts (answer one)'. The paper prints 'OR' (Urdu: 'یا') between the parts instead of 'Attempt any 1'."
+            },
+            {
+              "type": "step",
+              "number": 8,
+              "text": "Fractions and other maths typed with the ∑ button stay real fractions in the Word download, so you can still change them in Word."
+            },
+            {
+              "type": "step",
+              "number": 9,
               "text": "Print, download Word or the answer key once nothing is left to fill. All papers are listed under 'Question Papers' as Draft, Ready or Published."
             }
           ],

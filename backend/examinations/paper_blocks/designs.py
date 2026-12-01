@@ -71,7 +71,9 @@ def _text_parts(kind: str, data: Dict[str, Any]) -> List[Dict[str, Any]]:
         items.append(out)
     part: Dict[str, Any] = {'id': 'items', 'kind': 'list', 'numbering': data.get('numbering') or 'roman',
                             'template': template, 'items': items}
-    if isinstance(data.get('attempt'), int):
+    if data.get('or_between') is True:
+        part['or_between'] = True
+    elif isinstance(data.get('attempt'), int):
         part['attempt'] = data['attempt']
     return [part]
 
@@ -189,7 +191,7 @@ def from_old_block(block: Dict[str, Any]) -> Dict[str, Any]:
         return deepcopy(block)
     data = block.get('data') if isinstance(block.get('data'), dict) else {}
     parts = _text_parts(kind, data) if kind in TEXT_TYPES else _activity_parts(kind, data)
-    out = {k: deepcopy(block[k]) for k in ('id', 'title', 'marks', 'question_id') if k in block}
+    out = {k: deepcopy(block[k]) for k in ('id', 'title', 'marks', 'question_id', 'beside') if k in block}
     out.update(type=PARTS_BLOCK, design=kind, data={'parts': deepcopy(parts)})
     return out
 

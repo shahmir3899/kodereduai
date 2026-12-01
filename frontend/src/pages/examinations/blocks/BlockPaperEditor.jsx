@@ -23,6 +23,7 @@ import {
   bankAddedMessage,
   bankQuestionsToBlocks,
   blockSummary,
+  canSitBeside,
   capturedPaperToBlocks,
   documentMarks,
   duplicateBlock,
@@ -36,6 +37,7 @@ import {
   isEarlyClass,
   newId,
   stillToFill,
+  withBeside,
   withItemKeys,
 } from './blockDocument'
 
@@ -553,6 +555,9 @@ export default function BlockPaperEditor({
         {/* Paper and form stay on screen while the page scrolls (xl), so choosing a question never needs to move it. */}
         <aside ref={formRef} className="bg-white border border-gray-200 rounded-lg p-4 min-w-0 scroll-mt-20 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
           <PaperDirectionContext.Provider value={doc.direction === 'rtl' ? 'rtl' : 'ltr'}>
+            {canSitBeside(blocks, selectedIndex, registry) && (
+              <BesideToggle block={selected} onChange={replaceSelected} readOnly={readOnly} rtl={doc.direction === 'rtl'} />
+            )}
             {isPartsBlock(selected) ? (
               partKinds ? (
                 <PartsEditor key={selected.id} block={selected} partKinds={partKinds} onChange={replaceSelected} readOnly={readOnly}
@@ -624,5 +629,26 @@ export default function BlockPaperEditor({
         </Modal>
       )}
     </div>
+  )
+}
+
+
+/** "Put next to the question before" (docs/PAPER_BUILDER_GAPS_PLAN.md, Gap 2): two short questions share one row,
+ * as Focus papers print "Q11 Add" beside "Q12 Subtract". */
+export function BesideToggle({ block, onChange, readOnly = false, rtl = false }) {
+  const on = block?.beside === true
+  return (
+    <label className="flex items-start gap-2 mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+      <input type="checkbox" className="mt-0.5" checked={on} disabled={readOnly}
+        onChange={(e) => onChange(withBeside(block, e.target.checked))} />
+      <span>
+        <span className="font-medium text-gray-800">Put next to the question before</span>
+        <span className="block text-xs text-gray-500">
+          {on
+            ? `Prints on the ${rtl ? 'left' : 'right'} half of the row. Wide questions (big tables, passages) may look squeezed.`
+            : 'For two short questions that fit side by side.'}
+        </span>
+      </span>
+    </label>
   )
 }

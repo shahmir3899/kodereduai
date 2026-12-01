@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from html import escape
 from typing import Any, Dict, List
 
-from ..html_sanitize import sanitize_for_docx, sanitize_for_html
+from ..html_sanitize import sanitize_for_docx_math, sanitize_for_html
 from .registry import block_marks, format_marks, is_question
 from .text_blocks import BLANK
 from .urdu import is_rtl, labels_for
@@ -55,7 +55,7 @@ def key_labels(document: Dict[str, Any]) -> Dict[str, str]:
 
 
 def _rich(value: Any) -> KeyLine:
-    return KeyLine('', sanitize_for_html(str(value or '')), sanitize_for_docx(str(value or '')))
+    return KeyLine('', sanitize_for_html(str(value or '')), sanitize_for_docx_math(str(value or '')))
 
 
 def _plain(text: str) -> KeyLine:
@@ -166,7 +166,7 @@ def render_key_docx(document: Dict[str, Any]) -> bytes:
 
     from .docx_renderer import SERIF, _footer, _ordinal_runs, _right_tab, _run, finish_document, new_document
     from .html_renderer import subject_label_key
-    from .text_blocks import _part_paragraph
+    from .text_blocks import _add_lines, _part_paragraph
 
     labels, words = labels_for(document), key_labels(document)
     header = document.get('header') or {}
@@ -210,7 +210,7 @@ def render_key_docx(document: Dict[str, Any]) -> bytes:
             if line.label:
                 _part_paragraph(doc, line.label, line.text)
             else:
-                doc.add_paragraph(line.text)
+                _add_lines(doc.add_paragraph(), line.text)
     footer = document.get('footer') or ''
     _footer(doc, dict(document, footer=f'{words["title"]} — {footer}' if footer else words['title']), labels)
     return finish_document(doc, document)

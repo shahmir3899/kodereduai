@@ -5,7 +5,7 @@ from html import escape
 from typing import Any, Dict, List
 
 from .parts_html import PARTS_CSS, render_block_html
-from .registry import block_marks, block_to_fill, format_marks, is_question, question_blocks, total_marks
+from .registry import block_marks, block_to_fill, format_marks, is_question, page_rows, question_blocks, total_marks
 from .text_blocks import TEXT_CSS, attempt_note, has_math
 from .urdu import URDU_FONT, document_has_urdu, font_face_css, is_rtl, isolate_latin, labels_for
 
@@ -50,7 +50,11 @@ body { margin: 0; color: #1f2937; font: 11pt "Trebuchet MS", "Segoe UI", Arial, 
 .office .sign { display: flex; justify-content: flex-end; align-items: flex-end; gap: 2mm; margin-top: 3mm; font-weight: 700; }
 .office .sign i { width: 35mm; border-bottom: 1.5px solid #1f2937; height: 5mm; }
 .q { break-inside: avoid; padding: 0 0 3mm; margin-bottom: 3mm; border-bottom: 1px dashed #cbd5e1; }
+.q-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; break-inside: avoid; }
+.q-pair > .q { min-width: 0; }
 .q:last-child { border-bottom: 0; }
+.q-pair > .q:last-child { border-bottom: 1px dashed #cbd5e1; }
+.q-pair:last-child > .q { border-bottom: 0; }
 .q-title { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm;
            font-weight: 700; font-size: 12pt; margin-bottom: 3mm; }
 .q-title .marks { color: #1e3a8a; white-space: nowrap; }
@@ -235,15 +239,18 @@ def render_html(document: Dict[str, Any], store, interactive: bool = False, show
     number = 0
     # Every question is made of parts (Question Parts Phase 4); an old-type one is turned into parts here.
     from .designs import to_parts_blocks
-    for block in to_parts_blocks(document.get('blocks') or []):
-        if not isinstance(block, dict):
-            continue
+    for row in page_rows(to_parts_blocks(document.get('blocks') or [])):
+        block = row[0]
         if not is_question(block):
             mark = f' data-block="{escape(str(block.get("id") or ""), quote=True)}"' if interactive else ''
             body.append(f'<h2 class="section"{mark}>{_text(block.get("title"))}</h2>')
             continue
-        number += 1
-        body.append(_parts_html(number, block, store, labels, rtl, interactive))
+        questions = []
+        for block in row:
+            number += 1
+            questions.append(_parts_html(number, block, store, labels, rtl, interactive))
+        # Two questions side by side share one row; the page's direction puts the first on the right in Urdu.
+        body.append(f'<div class="q-pair">{"".join(questions)}</div>' if len(questions) > 1 else questions[0])
     if not interactive:
         return page_html(document, ''.join(body))
     show_attr = escape(str(show or ''), quote=True)

@@ -6,7 +6,7 @@ Built-in activity designs still in their exact shape are one picture, exactly as
 import io
 from typing import Any, Dict, List
 
-from ..html_sanitize import sanitize_for_docx
+from ..html_sanitize import sanitize_for_docx, sanitize_for_docx_math
 from . import parts_scenes
 from .parts import list_items
 from .parts_html import true_size, DRAWING_HEIGHTS_MM, Ctx, column_key, entries_of, option_columns, option_key, printed_columns, printed_words
@@ -30,8 +30,13 @@ def _scene(container, scene, ctx: Ctx) -> None:
         return
     if ctx.rtl:
         scene = scene.mirrored()
-    width = min(CONTENT_MM, scene.width * MM_PER_UNIT)
+    width = min(_width(ctx), scene.width * MM_PER_UNIT * _width(ctx) / CONTENT_MM)
     _picture_run(container, io.BytesIO(to_png(scene, ctx.store)), width=Mm(width))
+
+
+def _width(ctx: Ctx) -> float:
+    """The width the question is written in: the page, or half of it beside another question."""
+    return ctx.width_mm or CONTENT_MM
 
 
 def _rich(container, value: Any) -> None:
@@ -67,7 +72,7 @@ def _first_text(parts: List[Dict[str, Any]]):
 
 def _blanked(part: Dict[str, Any]) -> str:
     gap = BLANKS.get(part.get('blank_style') or 'line', BLANKS['line'])
-    text, found = BLANK.subn(gap, sanitize_for_docx(str(part.get('text') or '')))
+    text, found = BLANK.subn(gap, sanitize_for_docx_math(str(part.get('text') or '')))
     return text if found else f'{text} {gap}'
 
 
@@ -84,6 +89,8 @@ def _list(container, part, ctx) -> None:
         if resolved and resolved[-1].get('kind') == 'true_false':
             right = ctx.labels['true_false']
             resolved = resolved[:-1]
+        if index > 1 and part.get('or_between') is True:
+            _or_line(container, ctx)
         if style == 'none':
             render_parts_docx(container, resolved, ctx)
             continue
@@ -94,16 +101,24 @@ def _list(container, part, ctx) -> None:
             continue
         first = _first_text(resolved)
         if first is None:
-            _part_paragraph(container, label, '', right)
+            _part_paragraph(container, label, '', right, ctx.width_mm)
             render_parts_docx(container, resolved, ctx)
             continue
         lead = resolved[first]
         if lead.get('kind') == 'blanks':
-            _part_paragraph(container, label, _blanked(lead), right)
+            _part_paragraph(container, label, _blanked(lead), right, ctx.width_mm)
         else:
             from .text_blocks import _rich_part
-            _rich_part(container, label, lead.get('text'), right)
+            _rich_part(container, label, lead.get('text'), right, ctx.width_mm)
         render_parts_docx(container, resolved[:first] + resolved[first + 1:], ctx)
+
+
+def _or_line(container, ctx: Ctx) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    paragraph = container.add_paragraph()
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph.paragraph_format.keep_with_next = True
+    paragraph.add_run(ctx.labels.get('or', 'OR')).bold = True
 
 
 def _labelled_row(container, label: str, row: Dict[str, Any], ctx: Ctx, right: str) -> None:
@@ -119,7 +134,7 @@ def _labelled_row(container, label: str, row: Dict[str, Any], ctx: Ctx, right: s
     for index, child in enumerate(children, start=1):
         cell = table.cell(0, index)
         if isinstance(child.get('width'), int):
-            cell.width = Mm((CONTENT_MM - 9) * child['width'] / 100)
+            cell.width = Mm((_width(ctx) - 9) * child['width'] / 100)
         render_part_docx(cell, child, ctx)
         _drop_empty_first(cell)
     if right:
@@ -195,7 +210,7 @@ def _columns(container, part, ctx) -> None:
             if part.get('dots') and c > 0:
                 paragraph.add_run('•  ')
             if isinstance(entry, dict) and entry.get('kind') == 'text':
-                paragraph.add_run(sanitize_for_docx(str(entry.get('text') or '')).strip())
+                _add_lines(paragraph, sanitize_for_docx_math(str(entry.get('text') or '')).strip())
             elif isinstance(entry, dict):
                 render_part_docx(cell, entry, ctx)
             if part.get('dots') and c < len(columns) - 1:
@@ -215,7 +230,7 @@ def _table(container, part, ctx) -> None:
         for c, cell_value in enumerate(row):
             cell = table.cell(r, c)
             if widths and c < len(widths):
-                cell.width = Mm(CONTENT_MM * widths[c] / 100)
+                cell.width = Mm(_width(ctx) * widths[c] / 100)
             parts = (cell_value or {}).get('parts') if isinstance(cell_value, dict) else None
             if parts:
                 render_parts_docx(cell, parts, ctx)
@@ -285,7 +300,7 @@ def _picture(container, part, ctx) -> None:
     if part.get('place') == 'beside':
         _picture_run(container, stream, width=Mm(35))
     elif size == 'full':
-        _picture_run(container, stream, width=Mm(CONTENT_MM - 10))
+        _picture_run(container, stream, width=Mm(_width(ctx) - 10))
     else:
         _picture_run(container, stream, height=Mm(PICTURE_HEIGHTS_MM.get(size, 20)))
 
@@ -327,7 +342,7 @@ def _options(container, part, ctx) -> None:
     style = part.get('style') or 'plain'
     if style == 'inline':
         sep = '، ' if ctx.rtl else ' / '
-        container.add_paragraph(sep.join(sanitize_for_docx(str(o.get('text') or '')).strip() for o in options))
+        _add_lines(container.add_paragraph(), sep.join(sanitize_for_docx_math(str(o.get('text') or '')).strip() for o in options))
         return
     columns = len(options) if style == 'boxed' else option_columns(part, options)
     rows = (len(options) + columns - 1) // columns
@@ -344,7 +359,7 @@ def _options(container, part, ctx) -> None:
             paragraph.add_run(f'( {key or i + 1} ) ')
         elif key:
             paragraph.add_run(f'{key}. ').bold = True
-        paragraph.add_run(sanitize_for_docx(str(option.get('text') or '')).strip())
+        _add_lines(paragraph, sanitize_for_docx_math(str(option.get('text') or '')).strip())
         picture = _picture_png(ctx.store, option.get('picture'))
         if picture:
             paragraph.add_run().add_picture(picture, width=Mm(22))
@@ -497,7 +512,7 @@ RENDERERS = {
 }
 
 
-def render_block_docx(doc, block: Dict[str, Any], store, labels: Dict[str, str], rtl: bool) -> bool:
+def render_block_docx(doc, block: Dict[str, Any], store, labels: Dict[str, str], rtl: bool, width_mm=None) -> bool:
     """Writes a parts question's body. Returns False for a built-in oral design, which the caller writes the way
     oral questions are written today."""
     from .designs import to_old_block
@@ -510,7 +525,8 @@ def render_block_docx(doc, block: Dict[str, Any], store, labels: Dict[str, str],
             return False
         scene = build_scene(old, rtl)
         if scene is not None:
-            doc.add_picture(io.BytesIO(to_png(scene, store)), width=Mm(CONTENT_WIDTH_MM * scene.width / SCENE_WIDTH))
+            # A cell has no add_picture; a run in a new paragraph works on the page and in a cell alike.
+            _picture_run(doc, io.BytesIO(to_png(scene, store)), width=Mm((width_mm or CONTENT_WIDTH_MM) * scene.width / SCENE_WIDTH))
             return True
-    render_parts_docx(doc, (block.get('data') or {}).get('parts') or [], Ctx(block, store, labels, rtl))
+    render_parts_docx(doc, (block.get('data') or {}).get('parts') or [], Ctx(block, store, labels, rtl, width_mm))
     return True

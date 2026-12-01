@@ -568,6 +568,7 @@ export function duplicatePartsBlock(block, id) {
   const copy = JSON.parse(JSON.stringify(block))
   copy.id = id
   delete copy.question_id
+  delete copy.beside // a copy starts on its own row
   copy.data = { ...copy.data, parts: mapLists(copy.data?.parts, (list) => ({
     ...list,
     items: (list.items || []).map((item) => {
@@ -631,7 +632,8 @@ function oldTextParts(kind, data) {
     return out
   })
   const part = { id: 'items', kind: 'list', numbering: data.numbering || 'roman', template, items }
-  if (isInt(data.attempt)) part.attempt = data.attempt
+  if (data.or_between === true) part.or_between = true
+  else if (isInt(data.attempt)) part.attempt = data.attempt
   return [part]
 }
 

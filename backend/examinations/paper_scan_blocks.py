@@ -136,6 +136,8 @@ Rules:
 - Parts inside "items" also leave out their own numbers or letters ("1.", "(a)", "ii)"). Instead set the
   block's "numbering" to the style the paper uses for them: "number" for 1. 2. 3., "letter" for (a) (b) or
   (الف) (ب), "roman" for (i) (ii).
+- A question whose parts are printed with "OR" (or "یا") between them, the child answering one, sets the
+  block's "or_between": true (and no "attempt"); leave the "OR" words themselves out of the items.
 - A section_heading's "title" is the heading text exactly as printed; leave out headings you cannot read.
 - "marks" is the marks printed for the whole question, or null if none are printed.
 - Drawing and writing tasks for young children use the activity blocks (counting pictures -> count_write,
@@ -639,6 +641,11 @@ def clean_block(raw: Any, pictures: _PictureResolver) -> Dict[str, Any]:
     attempt = block['data'].get('attempt')
     if attempt and attempt > len(block['data'].get('items') or []):
         block['data'].pop('attempt')
+    if block['data'].get('or_between') is True:
+        # "OR" means answer one: a stray "attempt" from the model would only clash with it.
+        block['data'].pop('attempt', None)
+        if len(block['data'].get('items') or []) < 2:
+            block['data'].pop('or_between')
     errors = validate_block(block)
     if errors:
         raise ValueError(errors[0])

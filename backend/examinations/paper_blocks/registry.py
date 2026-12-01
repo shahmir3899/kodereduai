@@ -28,6 +28,7 @@ BLOOM = _f('bloom_level', 'Thinking level (Bloom)', 'choice',
 ITEM_PICTURE = _f('picture', 'Picture', 'picture', optional=True)
 ATTEMPT = _f('attempt', 'Attempt any', 'int', min=1, max=MAX_ITEMS, optional=True,
              help='Leave empty when every part must be answered.')
+OR_BETWEEN = _f('or_between', 'Print OR between the parts (answer one)', 'bool', default=False, optional=True)
 NUMBERING = _f('numbering', 'Number the parts', 'choice', choices=['roman', 'number', 'letter'],
                labels={'roman': 'i, ii, iii', 'number': '1, 2, 3', 'letter': 'a, b, c'},
                default='roman', optional=True)
@@ -127,38 +128,38 @@ BLOCK_TYPES: Dict[str, Dict[str, Any]] = {
         ]),
         _f('columns', 'Options per row', 'choice', choices=['auto', '1', '2', '4'], default='auto', optional=True,
            labels={'auto': 'As they fit'}),
-        NUMBERING, ATTEMPT,
+        NUMBERING, ATTEMPT, OR_BETWEEN,
     ]},
     'true_false': {'label': 'True or false', 'kind': 'text', 'question_type': 'TRUE_FALSE', 'fields': [
         _f('items', 'Statements', 'list', max=MAX_ITEMS, fields=[
             # The picture keeps an old paper's diagram (question_image_url) when it is converted (Phase 7).
             TEXT_ITEM, _f('answer', 'Answer', 'choice', choices=['TRUE', 'FALSE'], optional=True, labels={'TRUE': 'True', 'FALSE': 'False'}), ITEM_PICTURE, BLOOM,
         ]),
-        NUMBERING, ATTEMPT,
+        NUMBERING, ATTEMPT, OR_BETWEEN,
     ]},
     'fill_blank': {'label': 'Fill in the blanks', 'kind': 'text', 'question_type': 'FILL_BLANK', 'fields': [
         _f('items', 'Sentences (type ___ where the blank goes)', 'list', max=MAX_ITEMS, fields=[
             TEXT_ITEM, _f('answers', 'Answers', 'text_list', max=10, optional=True), ITEM_PICTURE, BLOOM,
         ]),
-        NUMBERING, ATTEMPT,
+        NUMBERING, ATTEMPT, OR_BETWEEN,
     ]},
     'short_answer': {'label': 'Short answers', 'kind': 'text', 'question_type': 'SHORT', 'fields': [
         _f('items', 'Questions', 'list', max=MAX_ITEMS, fields=[
             TEXT_ITEM, _f('answer', 'Model answer', 'richtext', optional=True), ITEM_PICTURE, BLOOM,
         ]),
-        _answer_lines(2), NUMBERING, ATTEMPT,
+        _answer_lines(2), NUMBERING, ATTEMPT, OR_BETWEEN,
     ]},
     'long_answer': {'label': 'Long answers', 'kind': 'text', 'question_type': 'LONG', 'fields': [
         _f('items', 'Questions', 'list', max=MAX_ITEMS, fields=[
             TEXT_ITEM, _f('answer', 'Model answer', 'richtext', optional=True), ITEM_PICTURE, BLOOM,
         ]),
-        _answer_lines(8), NUMBERING, ATTEMPT,
+        _answer_lines(8), NUMBERING, ATTEMPT, OR_BETWEEN,
     ]},
     'essay': {'label': 'Essay or letter', 'kind': 'text', 'question_type': 'ESSAY', 'fields': [
         _f('items', 'Topics', 'list', max=MAX_ITEMS, fields=[
             TEXT_ITEM, _f('answer', 'Points to look for', 'richtext', optional=True), BLOOM,
         ]),
-        _answer_lines(15), NUMBERING, ATTEMPT,
+        _answer_lines(15), NUMBERING, ATTEMPT, OR_BETWEEN,
     ]},
     'matching': {'label': 'Match column A with column B', 'kind': 'text', 'question_type': 'MATCHING', 'fields': [
         _f('items', 'Pairs', 'list', max=20, fields=[
@@ -231,6 +232,8 @@ def structure_row(block: Dict[str, Any]) -> Dict[str, Any]:
     if is_parts(block):
         from .parts import structure_count
         row = {'type': block.get('type'), 'marks': block.get('marks')}
+        if block.get('beside') is True:
+            row['beside'] = True  # a copied structure keeps two questions side by side
         if block.get('design'):
             row['design'] = block['design']
         count = structure_count(block)
@@ -240,6 +243,8 @@ def structure_row(block: Dict[str, Any]) -> Dict[str, Any]:
     spec = BLOCK_TYPES.get(block.get('type')) or {}
     data = block.get('data') or {}
     row: Dict[str, Any] = {'type': block.get('type'), 'marks': block.get('marks')}
+    if block.get('beside') is True:
+        row['beside'] = True
     lists = structure_lists(block.get('type'))
     if lists and isinstance(data.get(lists[0]), list):
         row['parts'] = len(data[lists[0]])
@@ -274,6 +279,25 @@ def is_parts(block: Any) -> bool:
 def is_question(block: Dict[str, Any]) -> bool:
     """Headings are not numbered and carry no marks."""
     return block.get('type') not in LAYOUT_BLOCKS
+
+
+def page_rows(blocks: List[Any]) -> List[List[Dict[str, Any]]]:
+    """The paper's blocks as printed rows: a heading or a question alone, or two questions side by side.
+
+    A question marked ``beside`` sits next to the question before it (Focus Junior papers put "Q11 Add" and
+    "Q12 Subtract" next to each other). At most two to a row; a heading ends a row, so ``beside`` after a heading,
+    on the first question or on a question already second in its row is ignored."""
+    rows: List[List[Dict[str, Any]]] = []
+    for block in blocks or []:
+        if not isinstance(block, dict):
+            continue
+        last = rows[-1] if rows else None
+        if (block.get('beside') is True and is_question(block) and last is not None and len(last) == 1
+                and is_question(last[0])):
+            last.append(block)
+        else:
+            rows.append([block])
+    return rows
 
 
 def question_blocks(document: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -412,6 +436,8 @@ def _check_field(field: Dict[str, Any], value: Any, path: str, errors: List[str]
 def validate_block(block: Any, to_fill: Optional[List[str]] = None) -> List[str]:
     if not isinstance(block, dict):
         return ['must be an object.']
+    if 'beside' in block and not isinstance(block['beside'], bool):
+        return ['"next to the question before" must be true or false.']
     if is_parts(block):
         from .parts import validate_parts_block
         if block.get('title') is not None and not isinstance(block.get('title'), str):
@@ -505,5 +531,6 @@ def per_item_marks(block: Dict[str, Any]) -> Optional[float]:
     items = (block.get('data') or {}).get('items') or []
     if not items:
         return None
-    counted = (block.get('data') or {}).get('attempt') or len(items)
+    data = block.get('data') or {}
+    counted = 1 if data.get('or_between') is True and len(items) > 1 else (data.get('attempt') or len(items))
     return round(block_marks(block) / counted, 2) if counted else 0.0

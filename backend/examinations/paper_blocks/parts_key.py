@@ -11,7 +11,7 @@
 from html import escape
 from typing import Any, Dict, List
 
-from ..html_sanitize import sanitize_for_docx, sanitize_for_html
+from ..html_sanitize import sanitize_for_docx, sanitize_for_docx_math, sanitize_for_html
 from .parts import list_items, walk
 from .parts_html import column_key, entries_of, option_key, printed_columns
 from .text_blocks import part_label
@@ -48,7 +48,7 @@ def _part_answers(parts: List[Dict[str, Any]], labels, words):
                 if isinstance(index, int) and 0 <= index < len(options):
                     key = option_key(index, part, labels)
                     rich = sanitize_for_html(str(options[index].get('text') or ''))
-                    plain = sanitize_for_docx(str(options[index].get('text') or ''))
+                    plain = sanitize_for_docx_math(str(options[index].get('text') or ''))
                     html.append(f'<b>{escape(key)}.</b> {rich}' if key else rich)
                     text.append(f'{key}. {plain}'.strip() if key else plain)
         elif kind == 'true_false':
@@ -63,7 +63,7 @@ def _part_answers(parts: List[Dict[str, Any]], labels, words):
             if answers:
                 html.append(_filled(sanitize_for_html(str(part.get('text') or '')), answers,
                                     lambda a: f'<b class="ans">{escape(a)}</b>'))
-                text.append(_filled(sanitize_for_docx(str(part.get('text') or '')), answers, lambda a: f'[{a}]'))
+                text.append(_filled(sanitize_for_docx_math(str(part.get('text') or '')), answers, lambda a: f'[{a}]'))
         elif kind == 'writing':
             if part.get('style') == 'grid' and part.get('answers'):
                 answerable = True
@@ -75,7 +75,7 @@ def _part_answers(parts: List[Dict[str, Any]], labels, words):
                 answerable = True
                 if sanitize_for_docx(str(part.get('answer') or '')).strip():
                     html.append(sanitize_for_html(str(part['answer'])))
-                    text.append(sanitize_for_docx(str(part['answer'])))
+                    text.append(sanitize_for_docx_math(str(part['answer'])))
         elif kind in ('answer_box', 'answer_line'):
             answerable = True
             value = str(part.get('answer') or '').strip()
@@ -83,7 +83,7 @@ def _part_answers(parts: List[Dict[str, Any]], labels, words):
                 value = str(counts.pop(0))
             if value:
                 html.append(sanitize_for_html(value) if kind == 'answer_line' else escape(value))
-                text.append(sanitize_for_docx(value) if kind == 'answer_line' else value)
+                text.append(sanitize_for_docx_math(value) if kind == 'answer_line' else value)
         elif kind == 'shape_label' and part.get('answer'):
             answerable = True
             html.append(escape(str(part['answer'])))
@@ -179,6 +179,9 @@ def parts_key_lines(block: Dict[str, Any], labels, words) -> List[Any]:
             style = part.get('numbering') or 'roman'
             for index, (_item, resolved) in enumerate(list_items(part), start=1):
                 label = '' if style == 'none' else part_label(index, style, labels)
+                if index > 1 and part.get('or_between') is True:
+                    # Either part may be the one answered: the key says so beside each later answer.
+                    label = f'{labels.get("or", "OR")} {label}'.strip()
                 html, text, answerable = _part_answers(resolved, labels, words)
                 if not answerable:
                     continue

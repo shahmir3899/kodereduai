@@ -43,6 +43,8 @@ export interface Block {
   page_number?: number;
   /** A question made of parts (type "custom"): the built-in design it started from, if any. */
   design?: string;
+  /** Printed next to the question before it (two to a row). */
+  beside?: boolean;
   data?: Record<string, any>;
 }
 
@@ -74,6 +76,10 @@ export function mergeSavedIds(local: BlockDocument, saved: Partial<BlockDocument
 export function documentMarks(document: Partial<BlockDocument> | null | undefined, registry: Registry | null | undefined): number;
 export function moveBlock(blocks: Block[], index: number, delta: number): Block[];
 export function duplicateBlock(block: Block): Block;
+/** Ids of the questions that print next to the one before them (same rule as the server's page_rows). */
+export function besideIds(blocks: Block[], registry: Registry | null | undefined): Set<string>;
+export function canSitBeside(blocks: Block[], index: number, registry: Registry | null | undefined): boolean;
+export function withBeside<T extends Block>(block: T, on: boolean): T;
 export function questionNumbers(blocks: Block[], registry: Registry | null | undefined): Array<number | null>;
 export function blockSummary(block: Block, registry: Registry | null | undefined): string;
 /** A matching question's pairs as text, from the bank form (left/right items linked by index) or the block form. */
@@ -97,6 +103,7 @@ export interface StructureRow {
   parts?: number;
   /** A parts question's design (type "custom"). */
   design?: string;
+  beside?: boolean;
   data?: Record<string, unknown>;
 }
 export interface StructureTemplate { id: string; label: string; rows: Array<Omit<StructureRow, 'key'>> }

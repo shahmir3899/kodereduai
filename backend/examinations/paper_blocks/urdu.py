@@ -106,7 +106,7 @@ LABELS = {
         'office_question': 'Question', 'office_total': 'Total', 'office_obtained': 'Obtained',
         'sign': 'Teacher’s Sign', 'instructions': 'Instructions', 'attempt': 'Attempt any {n}.',
         'true_false': 'True / False', 'column_a': 'Column A', 'column_b': 'Column B',
-        'page': 'Page', 'of': 'of', 'word_bank': 'Word bank',
+        'page': 'Page', 'of': 'of', 'word_bank': 'Word bank', 'or': 'OR',
     },
     'ur': {
         'question': 'سوال {n}:', 'name': 'نام', 'roll': 'رول نمبر', 'date': 'تاریخ', 'paper': 'مضمون', 'subject': 'مضمون',
@@ -114,7 +114,7 @@ LABELS = {
         'office_question': 'سوال', 'office_total': 'کل نمبر', 'office_obtained': 'حاصل کردہ نمبر',
         'sign': 'دستخط استاد', 'instructions': 'ہدایات', 'attempt': 'کوئی سے {n} حل کریں۔',
         'true_false': 'درست / غلط', 'column_a': 'کالم (الف)', 'column_b': 'کالم (ب)',
-        'page': 'صفحہ', 'of': 'از', 'word_bank': 'الفاظ',
+        'page': 'صفحہ', 'of': 'از', 'word_bank': 'الفاظ', 'or': 'یا',
     },
 }
 

@@ -64,6 +64,9 @@ PART_KINDS: Dict[str, Dict[str, Any]] = {
                     labels={'roman': 'i, ii, iii', 'number': '1, 2, 3', 'letter': 'a, b, c', 'none': 'No numbers'}),
                  _f('attempt', 'Attempt any', 'int', min=1, max=MAX_LIST_ITEMS, optional=True,
                     help='Leave empty when every part must be answered.'),
+                 # Focus papers write "a. 18, 20 OR b. 22, 33" (Class 5 Maths), not "Attempt any 1" (2026-12-01).
+                 _f('or_between', 'Print OR between the parts (answer one)', 'bool', default=False, optional=True,
+                    help='The child answers one part. Use instead of "Attempt any".'),
                  _f('template', 'Design of one part', 'parts', min=1),
                  _c('items', 'Parts', 'items', max=MAX_LIST_ITEMS),
              ]},
@@ -427,11 +430,18 @@ def first_list(block: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return parts[0] if parts and isinstance(parts[0], dict) and parts[0].get('kind') == 'list' else None
 
 
+def is_or_list(part: Dict[str, Any]) -> bool:
+    """A list printed as "a ... OR b ...": the child answers one of its parts."""
+    return part.get('kind') == 'list' and part.get('or_between') is True
+
+
 def counted_items(block: Dict[str, Any]) -> int:
     holder = first_list(block)
     if holder is None:
         return 0
     count = len([i for i in holder.get('items') or [] if isinstance(i, dict)])
+    if is_or_list(holder) and count > 1:
+        return 1
     attempt = holder.get('attempt')
     return attempt if isinstance(attempt, int) and not isinstance(attempt, bool) and 0 < attempt < count else count
 
@@ -637,6 +647,11 @@ class _Checker:
         attempt = part.get('attempt')
         if _is_int(attempt) and attempt > len(value):
             self.errors.append(f'{here}: Attempt any: cannot be more than the number of parts.')
+        if part.get('or_between') is True:
+            if _is_int(attempt):
+                self.errors.append(f'{here}: use either "Attempt any" or "OR between the parts", not both.')
+            if len(value) < 2:
+                self.errors.append(f'{here}: OR between the parts needs at least 2 parts.')
 
     def cross_checks(self, part, here) -> None:
         kind = part.get('kind')

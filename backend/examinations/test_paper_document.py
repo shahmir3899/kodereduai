@@ -428,7 +428,7 @@ class TestEditorEquations:
         evil = '<span data-type="inlineMath" data-latex="&lt;/span&gt;&lt;script&gt;x()&lt;/script&gt;">$x$</span>'
         assert '<script>' not in sanitize_for_html(evil)
 
-    def test_page_draws_it_and_word_shows_it_plainly(self):
+    def test_page_draws_it_and_word_has_it_as_word_maths(self):
         from docx import Document
         from examinations.paper_blocks.docx_renderer import render_docx
         from examinations.paper_blocks.html_renderer import render_html
@@ -440,7 +440,10 @@ class TestEditorEquations:
         assert '<span class="math">x^2+1 &lt; 5</span>' in page and 'katex.min.js' in page and '$x^2' not in page
         word = Document(io.BytesIO(render_docx(document, PictureStore())))
         text = '\n'.join(p.text for p in word.paragraphs)
-        assert 'Solve x^2+1 < 5 now' in text and '$' not in text
+        assert 'Solve  now' in text and '$' not in text and 'x^2' not in text
+        # The equation sits between "Solve" and "now" as Word's own maths (docs/PAPER_BUILDER_GAPS_PLAN.md, Gap 1).
+        maths = [p._p.xpath('string(./m:oMath)') for p in word.paragraphs if p._p.xpath('./m:oMath')]
+        assert maths == ['x2+1<5']
 
 
 @pytest.mark.django_db

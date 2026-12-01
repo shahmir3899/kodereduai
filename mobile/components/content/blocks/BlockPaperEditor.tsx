@@ -22,8 +22,8 @@ import { useBlockRegistry, usePaperDocument, usePartKinds, useQuestionDesignActi
 import { useQuestionsPaged } from '../../../hooks/useQuestionBank';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import {
-  bankAddedMessage, bankQuestionsToBlocks, blockSummary, documentMarks, duplicateBlock, isLostActivity, isQuestionBlock, mergeSavedIds, moveBlock, newBlockFor,
-  isEarlyClass, newId, problemsByQuestion, questionNumbers, scannedBlocksToBlocks, stillToFill, withItemKeys, type Block, type BlockDocument,
+  bankAddedMessage, bankQuestionsToBlocks, blockSummary, canSitBeside, documentMarks, duplicateBlock, isLostActivity, isQuestionBlock, mergeSavedIds, moveBlock, newBlockFor,
+  isEarlyClass, newId, problemsByQuestion, questionNumbers, scannedBlocksToBlocks, stillToFill, withBeside, withItemKeys, type Block, type BlockDocument,
 } from '../../../services/shared/blockDocument';
 import {
   duplicatePartsBlock, fromOldBlock, isPartsBlock, mergePartsSavedIds, newPartsBlock, partsBlockSummary, partsStillToFill, stripContent, toPartsBlocks, withPartsKeys,
@@ -396,6 +396,21 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
               {toFill.length > 0 && !readOnly ? (
                 <Button title={`Next to fill (${toFill.length} left)`} size="sm" variant="outline" onPress={nextToFill} />
               ) : null}
+              {canSitBeside(blocks, selectedIndex, registry) ? (
+                // Two short questions on one row, as Focus papers print "Q11 Add" beside "Q12 Subtract" (Gap 2).
+                <View style={styles.besideRow}>
+                  <View style={styles.flex}>
+                    <Text style={styles.label}>Put next to the question before</Text>
+                    <Text style={styles.sub}>
+                      {selected.beside
+                        ? `Prints on the ${direction === 'rtl' ? 'left' : 'right'} half of the row. Wide questions may look squeezed.`
+                        : 'For two short questions that fit side by side.'}
+                    </Text>
+                  </View>
+                  <Switch value={selected.beside === true} disabled={readOnly} onValueChange={(on) => replace(withBeside(selected, on))}
+                    accessibilityLabel="Put next to the question before" />
+                </View>
+              ) : null}
               {isPartsBlock(selected) ? (
                 partKinds ? (
                   <PartsForm key={selected.id} block={selected} partKinds={partKinds} onChange={replace} readOnly={readOnly} problems={selectedProblems}
@@ -516,6 +531,7 @@ const styles = StyleSheet.create({
   gap: { gap: Spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   flex: { flex: 1 },
+  besideRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, padding: Spacing.sm, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md },
   bar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: Spacing.xs },
   total: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary },

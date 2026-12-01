@@ -33,6 +33,11 @@ question is a block with `type: "custom"`:
 - `design` (optional): the built-in or saved design the question started from. The editor uses it only to show
   "Multiple choice" in the outline and to pick the question-bank type; the parts are what get drawn.
 - `title`, `marks`, `bloom_level` stay on the block, as today.
+- `beside` (optional, `true` only; 2026-12-01, `docs/PAPER_BUILDER_GAPS_PLAN.md` Gap 2): the question prints next to the
+  question before it, each at half width with its own number and marks. Two to a row at most; a section heading ends a
+  row. The rule is `registry.page_rows` on the server and `blockDocument.besideIds` in the editors; saving drops a
+  `beside` that cannot print (first question, after a heading, a third in a row). A copied question starts on its
+  own row; a copied structure keeps it.
 
 ## 2. Every part
 ```json
@@ -68,6 +73,7 @@ question is a block with `type: "custom"`:
 |---|---|---|
 | `numbering` | `roman` \| `number` \| `letter` \| `none` | default `roman`; Urdu papers use Urdu letters for `letter` |
 | `attempt` | int, optional | "attempt any N"; at most the number of items |
+| `or_between` | bool, optional | prints "OR" (Urdu "یا") between the items; the child answers one (2026-12-01, Gap 3). Needs 2+ items; not with `attempt` |
 | `template` | list of parts | the design of one item; layout fields only (style, size, how many per row) |
 | `items` | list of objects, 1-60 | one per numbered item; each maps a template part `id` to that part's content fields |
 
@@ -77,7 +83,9 @@ question is a block with `type: "custom"`:
 - Besides template part ids, an item may hold `marks` (its own marks, used by oral questions), `bloom_level` and
   `question_id` (its question-bank link, set by the server).
 - Each item is one question-bank question. The Structure step's "parts" is the number of items.
-- Marks: the block's marks are shared over the items that count (`attempt` or all), as today.
+- Marks: the block's marks are shared over the items that count (`attempt`, 1 with `or_between`, or all), as today.
+- With `or_between` there is no "Attempt any" note; the answer key labels later answers "OR b". Old-type text blocks
+  (and the scan) carry `data.or_between` the same way; `from_old_block` moves it onto the list.
 
 ### L2 `row`: parts side by side
 | Field | Kind | Notes |

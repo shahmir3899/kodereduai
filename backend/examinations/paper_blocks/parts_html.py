@@ -129,8 +129,10 @@ span.ppic.full svg { width: 100%; height: auto; }
 
 
 class Ctx:
-    def __init__(self, block: Dict[str, Any], store, labels: Dict[str, str], rtl: bool):
+    def __init__(self, block: Dict[str, Any], store, labels: Dict[str, str], rtl: bool, width_mm=None):
         self.block, self.store, self.labels, self.rtl = block, store, labels, rtl
+        # Word only: the width a question is written in (half the page when it sits beside another one).
+        self.width_mm = width_mm
 
 
 def _rich(value: Any) -> str:
@@ -182,6 +184,8 @@ def _list(part, ctx) -> str:
             trailing = _true_false(resolved[-1], ctx)
             resolved = resolved[:-1]
         inner = render_parts(resolved, ctx)
+        if index > 1 and part.get('or_between') is True:
+            out.append(f'<li class="or-line">{escape(ctx.labels.get("or", "OR"))}</li>')
         if style == 'none':
             out.append(f'<li class="part flat"><div class="pt">{inner}</div>{trailing}</li>')
         else:

@@ -5,7 +5,7 @@ import re
 from typing import Any, Dict
 
 
-from .registry import block_marks, format_marks, is_parts, is_question, question_blocks, total_marks
+from .registry import block_marks, format_marks, is_parts, is_question, page_rows, question_blocks, total_marks
 from .text_blocks import attempt_note
 from .html_renderer import is_compact_header, sign_label, subject_label_key
 
@@ -60,20 +60,20 @@ def _field(paragraph, code, **style):
         run._r.append(element)
 
 
-def _right_tab(paragraph):
+def _right_tab(paragraph, width_mm=None):
     from docx.enum.text import WD_TAB_ALIGNMENT
     from docx.shared import Mm
-    paragraph.paragraph_format.tab_stops.add_tab_stop(Mm(CONTENT_WIDTH_MM), WD_TAB_ALIGNMENT.RIGHT)
+    paragraph.paragraph_format.tab_stops.add_tab_stop(Mm(width_mm or CONTENT_WIDTH_MM), WD_TAB_ALIGNMENT.RIGHT)
 
 
-def _title(doc, number, block, labels):
+def _title(doc, number, block, labels, width_mm=None):
     from docx.shared import Pt
     paragraph = doc.add_paragraph()
     paragraph.paragraph_format.space_before = Pt(8)
     paragraph.paragraph_format.space_after = Pt(6)
     # Keeps the heading on the same page as its drawing.
     paragraph.paragraph_format.keep_with_next = True
-    _right_tab(paragraph)
+    _right_tab(paragraph, width_mm)
     _run(paragraph, f'{labels["question"].format(n=number)} {block.get("title") or ""}', bold=True, size=12)
     note = attempt_note(block, labels)
     if note:
@@ -281,8 +281,22 @@ def render_docx(document: Dict[str, Any], store) -> bytes:
     number = 0
     # Every question is made of parts (Question Parts Phase 4); an old-type one is turned into parts here.
     from .designs import to_parts_blocks
-    for block in to_parts_blocks(document.get('blocks') or []):
-        if not isinstance(block, dict):
+    for row in page_rows(to_parts_blocks(document.get('blocks') or [])):
+        block = row[0]
+        if len(row) > 1:
+            # Two questions side by side: a borderless two-column table, each question in its own cell at half
+            # width (the Urdu pass sets the table right to left, so the first question is on the right).
+            from .parts_docx import _drop_empty_first
+            from .text_blocks import _no_borders
+            table = doc.add_table(rows=1, cols=2)
+            table.autofit = False
+            _no_borders(table)
+            half = (CONTENT_WIDTH_MM - PAIR_GAP_MM) / 2
+            for cell, paired in zip(table.rows[0].cells, row):
+                cell.width = Mm(half)
+                number += 1
+                _question(cell, number, paired, store, labels, rtl, half)
+                _drop_empty_first(cell)
             continue
         if not is_question(block):
             from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -293,21 +307,29 @@ def render_docx(document: Dict[str, Any], store) -> bytes:
             _run(paragraph, str(block.get('title') or ''), bold=True, size=13, font=SERIF, underline=True)
             continue
         number += 1
-        _title(doc, number, block, labels)
-        if not is_parts(block):
-            continue  # not a question type this app knows: nothing to write
-        from .parts_docx import render_block_docx
-        if render_block_docx(doc, block, store, labels, rtl):
-            continue
-        from .designs import to_old_block
-        block = to_old_block(block)  # a built-in oral design: written below as oral questions always were
-        if True:
-            items: Any = (block.get('data') or {}).get('items') or []
-            for index, item in enumerate(items, start=1):
-                item = item if isinstance(item, dict) else {'text': item}
-                paragraph = doc.add_paragraph()
-                _right_tab(paragraph)
-                _run(paragraph, f'{index}. {item.get("text") or ""}')
-                if isinstance(item.get('marks'), (int, float)):
-                    _run(paragraph, f'\t({format_marks(float(item["marks"]))})', bold=True, color=MARKS_BLUE)
+        _question(doc, number, block, store, labels, rtl)
     return finish_document(doc, document)
+
+
+# Space between two questions printed side by side.
+PAIR_GAP_MM = 6
+
+
+def _question(container, number, block, store, labels, rtl, width_mm=None) -> None:
+    """One question (title and body) on the page, or in a cell ``width_mm`` wide."""
+    _title(container, number, block, labels, width_mm)
+    if not is_parts(block):
+        return  # not a question type this app knows: nothing to write
+    from .parts_docx import render_block_docx
+    if render_block_docx(container, block, store, labels, rtl, width_mm):
+        return
+    from .designs import to_old_block
+    block = to_old_block(block)  # a built-in oral design: written below as oral questions always were
+    items: Any = (block.get('data') or {}).get('items') or []
+    for index, item in enumerate(items, start=1):
+        item = item if isinstance(item, dict) else {'text': item}
+        paragraph = container.add_paragraph()
+        _right_tab(paragraph, width_mm)
+        _run(paragraph, f'{index}. {item.get("text") or ""}')
+        if isinstance(item.get('marks'), (int, float)):
+            _run(paragraph, f'\t({format_marks(float(item["marks"]))})', bold=True, color=MARKS_BLUE)
