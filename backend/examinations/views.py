@@ -2828,8 +2828,13 @@ class StudentTermAssessmentRosterView(ModuleAccessMixin, APIView):
         else:
             enrollments = enrollments.filter(class_obj_id=class_obj_id)
 
-        enrollments = enrollments.order_by('roll_number', 'student__name', 'id')
-        student_ids = list(enrollments.values_list('student_id', flat=True))
+        # roll_number is text, so the DB sorts 1, 10, 11, 2; sort by its number
+        # instead (blank/non-numeric rolls last, by name).
+        def _roll_key(e):
+            roll = str(e.roll_number or '').strip()
+            return (0, int(roll), e.student.name or '') if roll.isdigit() else (1, roll, e.student.name or '')
+        enrollments = sorted(enrollments, key=_roll_key)
+        student_ids = [e.student_id for e in enrollments]
 
         assessments = StudentTermAssessment.objects.filter(
             school_id=school_id,

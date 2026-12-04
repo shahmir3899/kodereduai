@@ -1,5 +1,5 @@
 import { schoolNowDate } from '../../utils/schoolTime'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import EmptyState from '../../components/ui/EmptyState'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
@@ -129,6 +129,27 @@ export default function AssessmentsPage() {
   const [formMap, setFormMap] = useState({})
   const [selectedRowId, setSelectedRowId] = useState(null)
   const [searchText, setSearchText] = useState('')
+  const [page, setPage] = useState(0)
+  // Students with typed-but-unsaved entries. Teachers lost work by switching
+  // class/month or reloading before pressing Save, so we warn on those.
+  const dirtyRef = useRef(new Set())
+
+  const confirmDiscardUnsaved = () => {
+    if (dirtyRef.current.size === 0) return true
+    const ok = window.confirm(`You have unsaved assessments for ${dirtyRef.current.size} student(s). Leave without saving?`)
+    if (ok) dirtyRef.current.clear()
+    return ok
+  }
+
+  useEffect(() => {
+    const onBeforeUnload = (e) => {
+      if (dirtyRef.current.size === 0) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [])
 
   useEffect(() => {
     if (activeAcademicYear?.id) {
@@ -192,6 +213,8 @@ export default function AssessmentsPage() {
 
   useEffect(() => {
     setFormMap({})
+    dirtyRef.current.clear()
+    setPage(0)
     setSelectedRowId(null)
   }, [academicYearId, selectedMonth, resolvedSessionClassId, resolvedClassObjId])
 
@@ -200,6 +223,7 @@ export default function AssessmentsPage() {
     onSuccess: (res) => {
       const data = res?.data || {}
       const updatedRows = data.results || []
+      updatedRows.forEach((row) => dirtyRef.current.delete(row.student))
       setFormMap((prev) => {
         const next = { ...prev }
         updatedRows.forEach((row) => {
@@ -208,6 +232,12 @@ export default function AssessmentsPage() {
         return next
       })
       queryClient.invalidateQueries({ queryKey: ['studentTermAssessmentRoster'] })
+      // The server skips rejected rows but still answers 200, so surface them.
+      if (data.error_count) {
+        const nameById = Object.fromEntries(roster.map((r) => [r.student, r.student_name]))
+        const names = (data.errors || []).map((e) => nameById[e.student] || `row ${e.index + 1}`).join(', ')
+        showError(`${data.error_count} assessment(s) NOT saved: ${names}. ${data.errors?.[0]?.error || ''}`)
+      }
       showSuccess(`Saved ${data.created || 0} new and ${data.updated || 0} updated assessment(s).`)
       if (updatedRows.length > 0) {
         setSelectedRowId(updatedRows[0].student)
@@ -229,7 +259,16 @@ export default function AssessmentsPage() {
     })
   }, [roster, searchText])
 
+  // Teachers fill 5 students at a time; Next saves those 5 before moving on.
+  // A search shows all matches instead, so any student can still be found.
+  const PAGE_SIZE = 5
+  const pageCount = Math.max(1, Math.ceil(roster.length / PAGE_SIZE))
+  const isSearching = !!searchText.trim()
+  const pageRows = isSearching ? studentRows : roster.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
+  const isLastPage = page >= pageCount - 1
+
   const setField = (studentId, field, value) => {
+    dirtyRef.current.add(studentId)
     setFormMap((prev) => ({
       ...prev,
       [studentId]: {
@@ -265,7 +304,13 @@ export default function AssessmentsPage() {
       return
     }
 
-    const assessments = studentRows.map((row) => buildAssessmentPayload(row, getForm(row.student)))
+    // Save the whole roster, not just rows the search box shows; entries typed
+    // before a search were otherwise silently left out.
+    saveRows(roster)
+  }
+
+  const saveRows = (rows, options) => {
+    const assessments = rows.map((row) => buildAssessmentPayload(row, getForm(row.student)))
 
     saveMutation.mutate({
       academic_year: Number(academicYearId),
@@ -273,6 +318,17 @@ export default function AssessmentsPage() {
       ...(sessionClassId ? { session_class: Number(sessionClassId) } : {}),
       ...(resolvedClassObjId ? { class_obj: Number(resolvedClassObjId) } : {}),
       assessments,
+    }, options)
+  }
+
+  const handleNext = () => {
+    if (!canLoadRoster || pageRows.length === 0) return
+    saveRows(pageRows, {
+      onSuccess: (res) => {
+        // Stay on this page if any row was rejected, so the teacher can fix it.
+        if (res?.data?.error_count) return
+        if (!isLastPage) setPage((p) => p + 1)
+      },
     })
   }
 
@@ -281,6 +337,7 @@ export default function AssessmentsPage() {
     onSuccess: (res) => {
       const row = res?.data
       if (row?.student) {
+        dirtyRef.current.delete(row.student)
         setFormMap((prev) => ({ ...prev, [row.student]: mapAssessmentToForm(row, canEditPrincipalRemark) }))
       }
       queryClient.invalidateQueries({ queryKey: ['studentTermAssessmentRoster'] })
@@ -401,7 +458,7 @@ export default function AssessmentsPage() {
           <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-500">Class</label>
           <ClassSelector
             value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
+            onChange={(e) => { if (confirmDiscardUnsaved()) setSelectedClassId(e.target.value) }}
             scope={classSelectorScope}
             academicYearId={academicYearId}
             schoolId={activeSchool?.id}
@@ -415,13 +472,14 @@ export default function AssessmentsPage() {
           <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-500">Month</label>
           <select
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+            onChange={(e) => { if (confirmDiscardUnsaved()) setSelectedMonth(e.target.value) }}
             className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm"
           >
             {MONTH_NAMES.map((label, index) => (
               <option key={label} value={String(index + 1)}>{label}</option>
             ))}
           </select>
+          <p className="mt-1 text-xs text-gray-500">Assessments are saved per month. To see earlier entries, pick that month.</p>
         </div>
 
         <div>
@@ -465,12 +523,38 @@ export default function AssessmentsPage() {
             <button
               type="button"
               onClick={handleSaveAll}
-              disabled={saveMutation.isPending || studentRows.length === 0}
+              disabled={saveMutation.isPending || roster.length === 0}
               className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saveMutation.isPending ? 'Saving...' : 'Save Month'}
             </button>
           </div>
+
+          {!isSearching && roster.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-4 py-2">
+              <span className="text-xs font-medium text-gray-600">
+                Students {page * PAGE_SIZE + 1}–{Math.min(roster.length, (page + 1) * PAGE_SIZE)} of {roster.length}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.max(0, p - 1))}
+                  disabled={page === 0 || saveMutation.isPending}
+                  className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  disabled={saveMutation.isPending}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {saveMutation.isPending ? 'Saving...' : isLastPage ? 'Save' : 'Save & Next'}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Desktop table */}
           <div className="hidden md:block overflow-x-auto">
@@ -485,7 +569,7 @@ export default function AssessmentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {studentRows.map((row) => {
+                {pageRows.map((row) => {
                   const form = getForm(row.student)
                   const isSelected = String(selectedRowId) === String(row.student)
                   const isSavingThis = singleSaveMutation.isPending && singleSaveMutation.variables?.student === row.student
@@ -570,7 +654,7 @@ export default function AssessmentsPage() {
 
           {/* Mobile cards */}
           <div className="md:hidden space-y-3 p-3">
-            {studentRows.map((row) => {
+            {pageRows.map((row) => {
               const form = getForm(row.student)
               const isSelected = String(selectedRowId) === String(row.student)
               const isSavingThis = singleSaveMutation.isPending && singleSaveMutation.variables?.student === row.student

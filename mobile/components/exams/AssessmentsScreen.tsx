@@ -37,6 +37,8 @@ interface Props {
 
 // Monthly student assessments: skill and behaviour ratings (1 to 5) plus remarks. Only the
 // students you changed are sent on save. Needs a connection to save.
+const PAGE_SIZE = 5;
+
 export default function AssessmentsScreen({ classOptions }: Props) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -51,6 +53,7 @@ export default function AssessmentsScreen({ classOptions }: Props) {
   const [search, setSearch] = useState('');
   const [edits, setEdits] = useState<Record<number, AssessmentForm>>({});
   const [editing, setEditing] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
   const editsRef = useRef(edits);
   editsRef.current = edits;
 
@@ -81,9 +84,13 @@ export default function AssessmentsScreen({ classOptions }: Props) {
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return roster;
+    // Teachers work 5 at a time; Next saves those 5 and moves on. Search shows all matches.
+    if (!q) return roster.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
     return roster.filter((r) => r.student_name.toLowerCase().includes(q) || String(r.roll_number ?? '').toLowerCase().includes(q));
-  }, [roster, search]);
+  }, [roster, search, page]);
+  const pageCount = Math.max(1, Math.ceil(roster.length / PAGE_SIZE));
+  const isLastPage = page >= pageCount - 1;
+  const isSearching = !!search.trim();
 
   const discardOk = useCallback(async () => {
     if (changedStudents(rosterRef.current, editsRef.current).length === 0) return true;
@@ -105,24 +112,45 @@ export default function AssessmentsScreen({ classOptions }: Props) {
     if (!(await discardOk())) return;
     setEdits({});
     setEditing(null);
+    setPage(0);
     apply();
   };
 
   const save = useMutation({
-    mutationFn: async () => (await examinationsApi.bulkSaveStudentTermAssessment(buildBulkPayload({
-      academicYearId: yearId!, month, sessionClassId, classObjId, roster, edits: editsRef.current, canEditPrincipal: canPrincipal,
-    }))).data as { created?: number; updated?: number },
+    mutationFn: async (rows: RosterRow[]) => (await examinationsApi.bulkSaveStudentTermAssessment(buildBulkPayload({
+      academicYearId: yearId!, month, sessionClassId, classObjId, roster: rows, edits: editsRef.current, canEditPrincipal: canPrincipal,
+    }))).data as { created?: number; updated?: number; error_count?: number; errors?: { student?: number; error?: string }[] },
     onSuccess: async (res) => {
       // The refetched roster is the new baseline, so the saved edits can go.
+      // Rows the server rejected (it still answers 200) keep their edits.
       await queryClient.invalidateQueries({ queryKey: ['studentAssessments'] });
-      setEdits({});
-      toast.success(`Saved ${res.created ?? 0} new and ${res.updated ?? 0} updated assessment(s).`);
+      const failed = new Set((res.errors ?? []).map((e) => e.student).filter(Boolean));
+      setEdits((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => failed.has(Number(id)))));
+      if (res.error_count) {
+        toast.error(`${res.error_count} assessment(s) NOT saved. ${res.errors?.[0]?.error ?? ''}`);
+      } else {
+        toast.success(`Saved ${res.created ?? 0} new and ${res.updated ?? 0} updated assessment(s).`);
+      }
     },
     onError: (error: any) => {
       if (!error?.response) toast.error('No connection. Check your internet and try again.');
       else toast.error(error.response?.data?.detail || error.response?.data?.error || 'Could not save assessments.');
     },
   });
+
+  const goNext = () => {
+    // Nothing changed on this page: just move on, no empty save.
+    if (!visible.some((r) => changed.includes(r.student))) {
+      if (!isLastPage) setPage((p) => p + 1);
+      return;
+    }
+    save.mutate(visible, {
+      onSuccess: (res) => {
+        // Stay put if the server rejected a row, so the teacher can fix it.
+        if (!res.error_count && !isLastPage) setPage((p) => p + 1);
+      },
+    });
+  };
 
   if (classesLoading) return <Skeleton />;
   if (!year.current) return <EmptyState title="No academic session" message="Set a current academic year on the web app first." />;
@@ -175,8 +203,26 @@ export default function AssessmentsScreen({ classOptions }: Props) {
 
       {roster.length > 0 ? (
         <View style={styles.footer}>
-          <Button title={dirty ? `Save changes (${changed.length})` : 'No changes to save'} onPress={() => save.mutate()}
-            loading={save.isPending} disabled={!dirty} fullWidth size="lg" />
+          {isSearching ? (
+            <Button title={dirty ? `Save changes (${changed.length})` : 'No changes to save'} onPress={() => save.mutate(roster)}
+              loading={save.isPending} disabled={!dirty} fullWidth size="lg" />
+          ) : (
+            <View style={styles.pager}>
+              <Text style={styles.pagerLabel}>
+                Students {page * PAGE_SIZE + 1}–{Math.min(roster.length, (page + 1) * PAGE_SIZE)} of {roster.length}
+              </Text>
+              <View style={styles.pagerButtons}>
+                <View style={styles.pagerButton}>
+                  <Button title="Previous" variant="outline" onPress={() => setPage((p) => Math.max(0, p - 1))}
+                    disabled={page === 0 || save.isPending} fullWidth size="lg" />
+                </View>
+                <View style={styles.pagerButton}>
+                  <Button title={isLastPage ? 'Save' : 'Save & Next'} onPress={goNext}
+                    loading={save.isPending} disabled={isLastPage && !visible.some((r) => changed.includes(r.student))} fullWidth size="lg" />
+                </View>
+              </View>
+            </View>
+          )}
         </View>
       ) : null}
 
@@ -263,6 +309,10 @@ const styles = StyleSheet.create({
   name: { fontSize: FontSize.md, fontWeight: '500', color: Colors.text },
   sub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
   arrow: { fontSize: FontSize.xl, color: Colors.textTertiary },
+  pager: { gap: Spacing.sm },
+  pagerLabel: { textAlign: 'center', color: Colors.textSecondary, fontSize: 13 },
+  pagerButtons: { flexDirection: 'row', gap: Spacing.sm },
+  pagerButton: { flex: 1 },
   footer: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: Spacing.lg, backgroundColor: Colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   editor: { flex: 1, backgroundColor: Colors.background },
   editorHead: { flexDirection: 'row', alignItems: 'center', padding: Spacing.lg, paddingTop: Spacing.xxxl, backgroundColor: Colors.surface, gap: Spacing.md },
