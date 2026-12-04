@@ -371,3 +371,39 @@ class TestPhase5Makers:
         assert width == pytest.approx(scene.width * 174 / 660, abs=0.01)
         shape = Document(io.BytesIO(render_docx(page, PictureStore()))).inline_shapes[0]
         assert shape.width.mm == pytest.approx(width, abs=0.1)
+
+
+PHASE5_OPENCLIPART = {
+    'body_outline': 14574, 'plant_parts': 321623, 'saturn': 313012, 'jupiter': 337194,
+    'digestive_system': 326993, 'pakistan_map': 195755, 'computer_mouse': 311199, 'system_unit': 275114,
+    'usb_stick': 325011, 'cds': 332597, 'printer': 171421, 'speaker': 226615, 'computer_set': 296351,
+}
+PHASE5_DRAWN = ['mercury', 'venus', 'mars', 'uranus', 'neptune', 'seed_parts', 'plant_cell', 'animal_cell',
+                'monitor', 'keyboard']
+
+
+class TestPhase5LibraryPictures:
+    """Question Parts Phase 5, batch 5c: science, space and computer pictures for labelling questions."""
+
+    def test_new_pictures_are_listed_with_their_source(self):
+        by_name = {entry['name']: entry for entry in PictureStore().catalog()}
+        for name, source_id in PHASE5_OPENCLIPART.items():
+            assert by_name[name]['source'] == 'openclipart' and by_name[name]['source_id'] == source_id
+        for name in PHASE5_DRAWN:
+            assert 'source' not in by_name[name]
+
+    def test_new_pictures_load_for_page_and_word(self):
+        store = PictureStore()
+        for name in [*PHASE5_OPENCLIPART, *PHASE5_DRAWN]:
+            assert store.has(name), name
+            assert store.data_uri(name), name
+            assert store.png_image(name) is not None, name
+
+    def test_found_by_topic_in_english_and_urdu(self):
+        store = PictureStore()
+        space = {e['name'] for e in store.search('space')}
+        assert {'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'} <= space
+        computer = {e['name'] for e in store.search('computer')}
+        assert {'monitor', 'keyboard', 'computer_mouse', 'system_unit', 'printer', 'computer_set'} <= computer
+        assert [e['name'] for e in store.search('مریخ')] == ['mars']
+        assert 'plant_cell' in {e['name'] for e in store.search('science')}

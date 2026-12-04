@@ -268,6 +268,47 @@ Changes to existing parts: `row` gets `arrange` (`flow` / `path`: a row of shape
  "entries": [{"text": "cat"}, {"text": "stone"}, {"picture": "fish"}], "answer": [0, 1, 0]}
 ```
 
+### Wave 3, batch 6a (Phase 6, 2026-12-02)
+| Part | Fields | Answer |
+|---|---|---|
+| C4 `legend` (group `content`) | `title` (empty = "Key" / "علامات"), `rows`* (up to 6: `{picture*, text*}`), `style` frame | none |
+| D4 `venn` | `circles`* (2 or 3 names), `entries`* (up to 15: `{text*, region, given}`); `region` is `1`, `2`, `3`, `12`, `13`, `23`, `123` or `out`; `given` prints the item in its place, otherwise it is listed above the circles to sort | each region with its items (entries not `given`) |
+| D5 `flow` | `steps`* (up to 8: `{text, blank}`), `layout` line / down / cycle | the `blank` boxes' text, by the number printed on each |
+| D6 `timeline` | `events`* (up to 10: `{date, text, blank}`; `blank` none / date / text) | the blank dates or events, numbered |
+| D7 `mind_map` | `centre`*, `branches`* (up to 8: `{text, blank, more}`; `more` = up to 3 smaller words) | the `blank` branches, numbered |
+
+The four diagrams are drawn (a picture in Word); the key's rows stay editable text in Word. A box left for the child
+is empty with a small grey number, and the answer key uses that number. Samples: TW01-TW06 in `parts-fixtures.json`.
+
+```json
+{"id": "f", "kind": "flow", "layout": "cycle",
+ "steps": [{"text": "Evaporation"}, {"text": "Condensation", "blank": true}, {"text": "Rain"}]}
+```
+
+### Wave 3, batch 6b (Phase 6, 2026-12-02)
+| Part | Fields | Answer |
+|---|---|---|
+| M4 `number_bond` | `whole`, `pieces`* (2 or 3), `missing` whole / part1 / part2 / part3 (the empty circle), `layout` down / across | `answer`, or worked out from the others |
+| M5 `bar_model` | `pieces`* (up to 6: `{value, label}`; one value may be `?`), `total` (or `?`) | `answer`, or the `?` worked out |
+| M6 `graph` | `style` bar / pictograph / dot / grid, `title`, `rows`* (up to 10: `{label*, value 0-1000, child}`), `x_title`, `y_title`, `step`, `picture` (pictograph), `per_picture` | the values of rows with `child` (left for the child to draw) |
+
+Makers: `angle` (`degrees` 0-360, `arc`, `show_degrees`, `protractor` numbered from the right) and `coins_notes`
+(`values`: rupee coins 1 / 2 / 5 and notes 10-5000, drawn plainly with the value; `ten_as` note / coin). Number
+bonds, bar models and graphs stay left to right on Urdu papers. Samples: TW07-TW11.
+
+### Wave 3, batch 6c (Phase 6, 2026-12-02)
+| Part | Fields | Answer |
+|---|---|---|
+| C7 `word_search` (group `puzzles`) | `words`* (up to 15), `size` 6-15, `level` easy (across, down) / medium (+ slanting) / hard (every way), `seed` | the words; the key page shows the grid with them ringed |
+| Z1 `crossword` (group `puzzles`) | `entries`* (up to 15: `{word*, clue*}`), `seed` | the words by number, Across and Down; the key page shows the filled grid |
+| A11 `cut_strip` | `pieces`* (up to 12, in the right order: `{text, picture}`), `labels` (under the paste boxes), `shuffle` (default on) | the pieces in order |
+
+The app places puzzle words from the words and `seed` (`parts_puzzles.py`), so the same part always prints the same
+grid; the editors' Shuffle button only adds 1 to `seed`. A word that cannot be placed makes the part still to fill (it
+saves, but does not print) and the preview names it. Urdu puzzles show one letter per cell and are mirrored on an
+Urdu paper. Makers: `maze` (`size` 5-15, `seed`, `start`, `end`, `solution`) and `dot_to_dot` (`shape` one of 12
+outlines, `step` 1 / 2 / 5 / 10, `start`, `lines`). Samples: TW12-TW16.
+
 ## 5. How each part prints
 | Part | HTML (preview and PDF) | Word |
 |---|---|---|

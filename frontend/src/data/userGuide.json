@@ -1458,6 +1458,21 @@
             {
               "type": "step",
               "number": 9,
+              "text": "Diagrams: under 'More designs' choose Venn diagram, Flow or cycle, Timeline or Mind map. Tick 'Leave empty for the child' on a box and it prints empty with a small number; the answer key fills it in."
+            },
+            {
+              "type": "step",
+              "number": 10,
+              "text": "Maths and graphs: Number bonds, Bar model (type ? for the number to find), Read the graph, Draw the graph and Pictograph. Tick 'Left for the child to draw' on a row the child should draw. Angles, coins and notes are under Picture → Create."
+            },
+            {
+              "type": "step",
+              "number": 11,
+              "text": "Puzzles: Word search and Crossword place your words by themselves (English or Urdu). If a word does not fit, the preview says which one: change it or press Shuffle. Cut and paste, a maze and dot-to-dot are there too."
+            },
+            {
+              "type": "step",
+              "number": 12,
               "text": "Print, download Word or the answer key once nothing is left to fill. All papers are listed under 'Question Papers' as Draft, Ready or Published."
             }
           ],

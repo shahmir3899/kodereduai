@@ -420,6 +420,12 @@ autosave rather than on a timer.
   Questions marked `beside` print two to a row (HTML grid `.q-pair`; Word: a borderless two-column table,
   each question written at half width through `Ctx.width_mm`). A numbered-parts list with `or_between`
   prints "OR" / "یا" between its parts instead of "Attempt any 1".
+- Question Parts Wave 3 (2026-12-02, `docs/QUESTION_PARTS_PHASE6.md`): diagrams (`parts_diagrams.py`: Venn,
+  flow / cycle, timeline, mind map), maths layouts (`parts_maths.py`: number bond, bar model, graph) and puzzles
+  (`parts_puzzles.py`: word search, crossword) are drawn as scenes; a box left for the child prints empty with a
+  small number that the answer key uses. Puzzles are placed by the server from the words and a `seed` (same input,
+  same grid; the editors' Shuffle adds 1); words that cannot be placed make the part still to fill and the preview
+  names them. New makers: angle, coins and notes, maze, dot to dot. Key and cut-and-paste parts stay text in Word.
 - Diagram Mode images: `paper_export_layout.py`'s shared render item carries
   `question_image_url` and a per-option `option_images` dict through to both
   generators. Neither ReportLab's `Image` nor python-docx's `add_picture` can take a

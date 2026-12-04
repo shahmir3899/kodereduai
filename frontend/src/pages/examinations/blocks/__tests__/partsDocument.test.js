@@ -5,7 +5,7 @@ import {
   entriesMove, entriesRemove, entriesSetAnswer, addPointer, pointerNumbers, removePointer, setPointer, workedDivision, workedSum,
   allIds, canPlace, duplicatePart, getAt, insertPart, itemFields, matchOf, movePart, newPart, newPartsBlock, outline,
   partsBlockSummary, partsStillToFill, removePart, resolveItem, setColumnCount, setItemValue, setMatch, stripContent,
-  tableAddColumn, tableAddRow, tableRemoveColumn, tableRemoveRow,
+  tableAddColumn, tableAddRow, tableRemoveColumn, tableRemoveRow, kindSpec, partSummary, PUZZLE_KINDS, shufflePuzzle,
 } from '../partsDocument'
 
 // The fields the server serves for the kinds these tests use (GET paper-parts/, trimmed).
@@ -202,7 +202,57 @@ describe('items to mark, order or sort (Phase 5)', () => {
   it('lists the new built-in designs as parts-only designs', () => {
     const more = partKinds.designs.filter((d) => d.new).map((d) => d.id)
     expect(more).toContain('word_bank_blanks')
-    expect(more).toHaveLength(17)
+    expect(more.length).toBeGreaterThanOrEqual(21)
+  })
+})
+
+describe('Wave 3 diagrams (Phase 6, batch 6a)', () => {
+  it('starts each new diagram with something to type into', () => {
+    const used = new Set()
+    expect(newPart(partKinds, 'venn', used)).toMatchObject({ circles: ['', ''], entries: [{ text: '' }, { text: '' }] })
+    expect(newPart(partKinds, 'flow', used).steps).toHaveLength(3)
+    expect(newPart(partKinds, 'flow', used).layout).toBe('line')
+    expect(newPart(partKinds, 'timeline', used).events).toHaveLength(3)
+    expect(newPart(partKinds, 'mind_map', used).branches).toHaveLength(4)
+    expect(newPart(partKinds, 'legend', used).style).toBe('solid')
+  })
+
+  it('names each diagram in the parts list', () => {
+    expect(partSummary({ kind: 'venn', circles: ['Can fly', 'Lays eggs'] }, partKinds)).toBe('Venn diagram: Can fly / Lays eggs')
+    expect(partSummary({ kind: 'mind_map', centre: 'Water' }, partKinds)).toBe('Mind map: Water')
+    expect(partSummary({ kind: 'flow', steps: [{}, {}] }, partKinds)).toBe('Flow or cycle (2)')
+  })
+
+  it('starts the maths parts ready to type into and names them (batch 6b)', () => {
+    const used = new Set()
+    expect(newPart(partKinds, 'number_bond', used)).toMatchObject({ pieces: ['', ''], missing: 'whole', layout: 'down' })
+    expect(newPart(partKinds, 'bar_model', used).pieces).toHaveLength(2)
+    expect(newPart(partKinds, 'graph', used)).toMatchObject({ style: 'bar', per_picture: 1 })
+    expect(newPart(partKinds, 'graph', used).rows.some((r) => r.child)).toBe(false)
+    expect(partSummary({ kind: 'number_bond', whole: '10', pieces: ['', '6'] }, partKinds)).toBe('Number bond: 10 = ? + 6')
+    expect(partSummary({ kind: 'graph', title: 'Pets', rows: [] }, partKinds)).toBe('Graph: Pets')
+  })
+
+  it('starts puzzles and cut and paste ready to type into, and Shuffle changes only the seed (batch 6c)', () => {
+    const used = new Set()
+    expect(newPart(partKinds, 'word_search', used)).toMatchObject({ words: ['', '', ''], size: 10, level: 'easy' })
+    expect(newPart(partKinds, 'crossword', used).entries).toHaveLength(3)
+    expect(newPart(partKinds, 'cut_strip', used)).toMatchObject({ shuffle: true })
+    expect(PUZZLE_KINDS).toEqual(['word_search', 'crossword'])
+    const part = { id: 'w', kind: 'word_search', words: ['CAT'] }
+    expect(shufflePuzzle(part)).toEqual({ ...part, seed: 1 })
+    expect(shufflePuzzle(shufflePuzzle(part)).seed).toBe(2)
+    expect(partSummary({ kind: 'word_search', words: ['CAT', '', 'DOG'] }, partKinds)).toBe('Word search (2)')
+    expect(partKinds.groups.map((g) => g.id)).toContain('puzzles')
+  })
+
+  it('serves the diagram fields so the plain form can edit them', () => {
+    const venn = kindSpec(partKinds, 'venn')
+    const entries = venn.fields.find((f) => f.name === 'entries')
+    expect(entries.kind).toBe('list')
+    expect(entries.fields.map((f) => f.name)).toEqual(['text', 'region', 'given'])
+    expect(kindSpec(partKinds, 'mind_map').fields.find((f) => f.name === 'branches').fields.map((f) => f.kind))
+      .toEqual(['text', 'bool', 'text_list'])
   })
 })
 

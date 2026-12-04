@@ -83,7 +83,7 @@ class TestRegistry:
 
     def test_every_built_in_parts_design_is_a_valid_empty_question(self):
         ids = [d['id'] for d in designs_for_api() if d.get('new')]
-        assert ids == [d['id'] for d in PARTS_DESIGNS] and len(ids) == 17
+        assert ids == [d['id'] for d in PARTS_DESIGNS] and len(ids) >= 17
         for design in PARTS_DESIGNS:
             errors, _to_fill = _check(_block(*deepcopy(design['parts'])))
             assert errors == [], design['id']

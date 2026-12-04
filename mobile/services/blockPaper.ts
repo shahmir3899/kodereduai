@@ -82,10 +82,13 @@ export function numberFromInput(text: string, field: FieldSpec): number | undefi
   return field.kind === 'int' ? Math.round(n) : n;
 }
 
+// What one row of a list field is called ("+ Add item"): the diagrams of Phase 6 hold items, boxes, events and branches.
+const LIST_WORDS: Record<string, string> = {
+  options: 'option', rows: 'row', entries: 'item', steps: 'box', events: 'event', branches: 'branch', pointers: 'pointer',
+};
+
 export function listSingular(field: FieldSpec): string {
-  if (field.name === 'options') return 'option';
-  if (field.name === 'rows') return 'row';
-  return 'part';
+  return LIST_WORDS[field.name] ?? 'part';
 }
 
 export function listItemLabel(field: FieldSpec, index: number): string {

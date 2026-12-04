@@ -125,6 +125,25 @@ span.ppic.full svg { width: 100%; height: auto; }
 .psort .ptable td { height: auto; }
 .psort .boxes { display: flex; gap: 3mm; }
 .psort .boxes > .pframe { flex: 1; padding-top: 3.5mm; }
+.plegend { display: inline-block; min-width: 45mm; padding: 3.5mm 4mm 2mm; }
+.plegend .lrow { display: flex; align-items: center; gap: 2mm; margin: 1mm 0; }
+.plegend .leq { font-weight: 700; }
+.ppuzzle { display: flex; gap: 6mm; align-items: flex-start; flex-wrap: wrap; break-inside: avoid; }
+.ppuzzle > .pdraw, .ppuzzle > svg { flex: 0 0 auto; }
+.pwords { flex-direction: column; flex-wrap: nowrap; gap: 1mm; justify-content: flex-start; }
+.pcluecols { flex: 1; min-width: 55mm; display: flex; flex-direction: column; gap: 2.5mm; }
+.pclues > div { margin: 0.6mm 0; }
+.pcut { break-inside: avoid; }
+.pwarn { color: #b91c1c; font-size: 9.5pt; margin-top: 1.5mm; }
+.cboxes { display: flex; gap: 3mm; flex-wrap: wrap; }
+.cbox { flex: 1; min-width: 28mm; min-height: 26mm; border: 1.4px solid #1f2937; display: flex; flex-direction: column;
+        justify-content: space-between; align-items: center; padding: 1mm; }
+.cpaste { color: #94a3b8; font-size: 9pt; } .clabel { font-weight: 600; }
+.ccut { margin-top: 6mm; border-top: 1.4px dashed #64748b; padding-top: 2mm; }
+.cscissors { font-size: 9.5pt; color: #475569; }
+.cpieces { display: flex; gap: 0; flex-wrap: wrap; margin-top: 1.5mm; }
+.cpiece { flex: 1; min-width: 28mm; min-height: 20mm; border: 1.4px dashed #64748b; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; padding: 1mm; text-align: center; }
 """
 
 
@@ -525,6 +544,64 @@ def _sort_groups(part, ctx) -> str:
     return f'<div class="psort">{items}<table class="ptable b-all"><tr>{head}</tr><tr>{body}</tr></table></div>'
 
 
+def _legend(part, ctx) -> str:
+    style = part.get('style') or 'solid'
+    title = str(part.get('title') or '').strip() or ctx.labels['key']
+    rows = []
+    for row in part.get('rows') or []:
+        if not isinstance(row, dict):
+            continue
+        picture = _picture_img(ctx.store, row.get('picture'), 'ppic') if row.get('picture') else ''
+        picture = picture.replace('class="ppic"', 'class="ppic" style="height:9mm;width:auto"', 1)
+        rows.append(f'<div class="lrow">{picture}<span class="leq">=</span><span>{escape(str(row.get("text") or ""))}</span></div>')
+    return f'<div class="pframe {style} plegend"><span class="plabel">{escape(title)}</span>{"".join(rows)}</div>'
+
+
+def _not_placed(part) -> str:
+    """A note in the editor's preview naming the words the app could not fit. A paper with them never prints: the
+    check lists them as still to fill."""
+    from .parts_puzzles import unplaced
+    left_out = unplaced(part)
+    if not left_out:
+        return ''
+    return (f'<div class="pwarn">These words do not fit: {escape(", ".join(left_out))}. '
+            f'Change them or press Shuffle.</div>')
+
+
+def _word_search(part, ctx) -> str:
+    words = ''.join(f'<span>{escape(str(w).strip())}</span>' for w in part.get('words') or [] if str(w).strip())
+    return f'<div class="ppuzzle">{_drawn(part, ctx)}<div class="wbs pwords">{words}</div></div>{_not_placed(part)}'
+
+
+def _crossword(part, ctx) -> str:
+    from .parts_puzzles import crossword_clues
+    clues = crossword_clues(part)
+    lists = ''.join(
+        f'<div class="pclues"><b>{escape(ctx.labels[name])}</b>'
+        + ''.join(f'<div><b>{n}.</b> {escape(text)}</div>' for n, text in clues[name]) + '</div>'
+        for name in ('across', 'down') if clues[name])
+    return f'<div class="ppuzzle">{_drawn(part, ctx)}<div class="pcluecols">{lists}</div></div>{_not_placed(part)}'
+
+
+def cut_order(part: Dict[str, Any], block: Dict[str, Any]) -> List[int]:
+    """The order the cut-out pieces print in: mixed (seeded, the same every print) unless the teacher says not to."""
+    count = len(part.get('pieces') or [])
+    if part.get('shuffle') is False or count < 2:
+        return list(range(count))
+    return shuffle_order(count, f'{block.get("id") or ""}|{part.get("id") or ""}|cut|{count}')
+
+
+def _cut_strip(part, ctx) -> str:
+    pieces = [p if isinstance(p, dict) else {'text': str(p)} for p in part.get('pieces') or []]
+    cells = ''.join(f'<span class="cpiece">{_entry_html(pieces[i], ctx)}</span>' for i in cut_order(part, ctx.block))
+    labels = [str(x) for x in part.get('labels') or []]
+    boxes = ''.join(f'<span class="cbox"><span class="cpaste">{escape(ctx.labels["paste"])}</span>'
+                    f'<span class="clabel">{escape(labels[i]) if i < len(labels) else ""}</span></span>'
+                    for i in range(len(pieces)))
+    return (f'<div class="pcut"><div class="cboxes">{boxes}</div>'
+            f'<div class="ccut"><span class="cscissors">✂ {escape(ctx.labels["cut"])}</span><div class="cpieces">{cells}</div></div></div>')
+
+
 RENDERERS = {
     'list': _list, 'row': _row, 'columns': _columns, 'table': _table, 'card': _card, 'frame': _frame,
     'text': _text, 'blanks': _blanks, 'shape_label': _drawn, 'outline': _drawn, 'letter_rows': _drawn,
@@ -534,6 +611,9 @@ RENDERERS = {
     'passage': _passage, 'word_bank': _word_bank, 'tiles': _tiles, 'mark_items': _mark_items, 'ordering': _ordering,
     'drawing': _drawing, 'sort_groups': _sort_groups,
     'trace': _drawn, 'label_picture': _drawn, 'column_sum': _drawn, 'long_division': _drawn,
+    'legend': _legend, 'venn': _drawn, 'flow': _drawn, 'timeline': _drawn, 'mind_map': _drawn,
+    'number_bond': _drawn, 'bar_model': _drawn, 'graph': _drawn,
+    'word_search': _word_search, 'crossword': _crossword, 'cut_strip': _cut_strip,
 }
 
 

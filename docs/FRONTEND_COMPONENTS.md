@@ -341,3 +341,8 @@ Every Paper Builder and worksheet question is made of parts since Phase 4 (`docs
   `WorkedAnswer` (the worked answer of a column sum or long division). Helpers in `partsDocument.js`: `pointerOrder`,
   `pointerNumbers`, `addPointer`, `setPointer`, `removePointer`, `workedSum`, `workedDivision` (twins of
   `parts_scenes.pointer_order` / `worked_sum` / `worked_division`). On the phone, a dot is tapped and then the picture.
+- **Phase 6 (Wave 3):** no new editors: key, Venn, flow, timeline, mind map, number bond, bar model, graph, word
+  search, crossword and cut and paste are edited by the plain `FieldInput` / `ListField` from `GET paper-parts/`
+  (list rows are named by what they hold: item, box, event, branch). `PartsEditor.jsx` (web) and
+  `PartSettingsSheet.tsx` (phone) add a Shuffle button for puzzles (`partsDocument.js` `PUZZLE_KINDS`,
+  `shufflePuzzle`); `newPart` starts each new part with rows to type into.

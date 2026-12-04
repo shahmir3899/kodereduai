@@ -500,6 +500,57 @@ def _sort_groups(container, part, ctx) -> None:
             _bottom_rule(paragraph)
 
 
+def _legend(container, part, ctx) -> None:
+    from docx.shared import Mm
+    rows = [r for r in part.get('rows') or [] if isinstance(r, dict)]
+    title = str(part.get('title') or '').strip() or ctx.labels['key']
+    table = _grid_table(container, len(rows) + 1, 2, borders=(part.get('style') or 'solid') != 'none')
+    head = table.cell(0, 0).merge(table.cell(0, 1))
+    head.paragraphs[0].add_run(title).bold = True
+    for index, row in enumerate(rows, start=1):
+        picture = _picture_png(ctx.store, row.get('picture')) if row.get('picture') else None
+        if picture:
+            table.cell(index, 0).paragraphs[0].add_run().add_picture(picture, height=Mm(9))
+        table.cell(index, 1).paragraphs[0].add_run(f'= {str(row.get("text") or "")}')
+
+
+def _word_search(container, part, ctx) -> None:
+    _drawn(container, part, ctx)
+    words = [str(w).strip() for w in part.get('words') or [] if str(w).strip()]
+    if words:
+        container.add_paragraph('     '.join(words))
+
+
+def _crossword(container, part, ctx) -> None:
+    from .parts_puzzles import crossword_clues
+    _drawn(container, part, ctx)
+    clues = crossword_clues(part)
+    for name in ('across', 'down'):
+        if not clues[name]:
+            continue
+        container.add_paragraph().add_run(ctx.labels[name]).bold = True
+        for number, text in clues[name]:
+            container.add_paragraph(f'{number}. {text}')
+
+
+def _cut_strip(container, part, ctx) -> None:
+    from .parts_html import cut_order
+    pieces = [p if isinstance(p, dict) else {'text': str(p)} for p in part.get('pieces') or []]
+    if not pieces:
+        return
+    labels = [str(x) for x in part.get('labels') or []]
+    boxes = _grid_table(container, 1, len(pieces), borders=True)
+    for index in range(len(pieces)):
+        cell = boxes.cell(0, index)
+        cell.paragraphs[0].add_run(ctx.labels['paste']).italic = True
+        for _blank in range(3):
+            cell.add_paragraph('')
+        if index < len(labels):
+            cell.add_paragraph().add_run(labels[index]).bold = True
+    container.add_paragraph('✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - ' + ctx.labels['cut'])
+    _entries_table(container, [pieces[i] for i in cut_order(part, ctx.block)], len(pieces), ctx)
+
+
 RENDERERS = {
     'list': _list, 'row': _row, 'columns': _columns, 'table': _table, 'card': _card, 'frame': _frame,
     'text': _text, 'blanks': _blanks, 'shape_label': _drawn, 'outline': _drawn, 'letter_rows': _drawn,
@@ -509,6 +560,9 @@ RENDERERS = {
     'passage': _passage, 'word_bank': _word_bank, 'tiles': _tiles, 'mark_items': _mark_items, 'ordering': _ordering,
     'drawing': _drawing, 'sort_groups': _sort_groups,
     'trace': _drawn, 'label_picture': _drawn, 'column_sum': _drawn, 'long_division': _drawn,
+    'legend': _legend, 'venn': _drawn, 'flow': _drawn, 'timeline': _drawn, 'mind_map': _drawn,
+    'number_bond': _drawn, 'bar_model': _drawn, 'graph': _drawn,
+    'word_search': _word_search, 'crossword': _crossword, 'cut_strip': _cut_strip,
 }
 
 

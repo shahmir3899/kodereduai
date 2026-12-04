@@ -169,6 +169,20 @@ Follow the 12-step checklist in `docs/ANDROID_BACKGROUND_LOCATION.md`.
 - [ ] "Name the pictures": pictures in speech bubbles with the tail where chosen; a frame set to "Wavy" prints a wavy edge.
 - [ ] Word export of these: drawings come in as pictures, trace letters dotted.
 
+## 6s. Wave 3 parts (2026-12-02, docs/QUESTION_PARTS_PHASE6.md)
+
+- [ ] + Add question → "More designs" now also lists Venn diagram, Flow or cycle, Timeline, Mind map, Number bonds, Bar model, Read the graph, Draw the graph, Pictograph, Word search, Crossword, Cut and paste.
+- [ ] Venn diagram: type two circle names, add items ("+ Add item"), choose where each belongs; tick "Print it in its place" on one; the preview shows it inside the circles and the others in the box above.
+- [ ] Flow or cycle: set Look to "In a circle", tick "Leave empty for the child" on one box; the preview shows it empty with a small number; the answer key fills it in.
+- [ ] Timeline and Mind map on an Urdu paper: the timeline runs right to left; the mind map's Urdu words sit inside their boxes.
+- [ ] Number bond: whole 10, parts blank and 6, empty circle "Part 1"; the answer key says 4. Bar model with a "?" piece: the key works it out.
+- [ ] Graph: add rows (name, value); tick "Left for the child to draw" on one; that bar is missing in the preview and listed in the key. Switch to Pictograph, choose a picture: rows show pictures and the key "= 2".
+- [ ] Picture → Create: Angle (with protractor) and Coins and notes (type 100, 50, 10, 5) draw.
+- [ ] Word search and Crossword: type words (and clues); the preview shows the grid; type a word that cannot cross (e.g. XYZ) and the preview names it; Shuffle changes the grid. Try an Urdu word search.
+- [ ] Cut and paste: the preview shows numbered paste boxes and a dashed strip with the pieces mixed up.
+- [ ] Maze and Dot to dot (Picture → Create, size "Full width"): both readable on the printed page.
+- [ ] Print, Word and Answer key with these questions: Word has the clues and word lists as text; the answer key shows the solved grids.
+
 ## 7. Performance feel
 
 1. Students list with the largest class: scrolling is smooth, more rows load near the end.

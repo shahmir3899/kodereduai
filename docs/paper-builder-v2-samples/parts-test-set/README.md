@@ -49,10 +49,16 @@ the name lines on these pages are blank; no student names are included.
 
 **Phase 5 progress (2026-11-30):** batch 5a built; TS15, TS17, TS27 and TS32 are now in `parts-fixtures.json` and
 can be built on web and phone. Batch 5b added TS07, TS09, TS11, TS14 and TS35: all 9 Wave 2 questions are in the
-fixtures (TS09 and TS11 use the library's `boy` and `plant` pictures until 5c adds body and plant-part pictures).
+fixtures (TS11 uses the `plant_parts` picture added in 5c; TS09 keeps `boy`, because the new `body_outline` has no face
+for the eye, nose, mouth and ear pointers).
 
 **Coverage:** 26 of 35 need only Wave 1 parts; 9 need Wave 2; none needs Wave 3 (Focus papers do not use Venn
 diagrams, timelines, graphs or crosswords yet).
+
+**Wave 3 samples (Phase 6, 2026-12-02):** since no test-set page needs Wave 3, `parts-fixtures.json` also holds
+TW01-TW16, written from common K-12 worksheet styles: key (TW01), Venn (TW02, TW03), flow (TW04), timeline (TW05),
+Urdu mind map (TW06), number bonds (TW07), Urdu bar model (TW08), bar graph (TW09), pictograph (TW10), angle and
+coins (TW11), word search (TW12, Urdu TW14), crossword (TW13), cut and paste (TW15), maze and dot-to-dot (TW16).
 
 **What this test set added to the parts (now in `parts.md`):**
 - C5 shapes: **egg** (TS06).

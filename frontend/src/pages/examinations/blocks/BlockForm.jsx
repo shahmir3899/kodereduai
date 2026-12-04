@@ -140,6 +140,9 @@ function LetterRows({ value, onChange, readOnly }) {
   )
 }
 
+// What one row of a list field is called ("+ Add item"): the diagrams of Phase 6 hold items, boxes, events and branches.
+const LIST_WORDS = { options: 'option', rows: 'row', entries: 'item', steps: 'box', events: 'event', branches: 'branch', pointers: 'pointer' }
+
 function ListField({ field, value, onChange, readOnly, depth }) {
   const items = Array.isArray(value) ? value : []
   // A row that needs a picture (Count and write, picture cards) is added only once its picture is chosen: an
@@ -149,7 +152,7 @@ function ListField({ field, value, onChange, readOnly, depth }) {
   const addItem = (picture) => onChange([...items, { ...newListItem(field), ...(pictureSub ? { [pictureSub.name]: picture } : {}) }])
   const max = field.max ?? 60
   const min = field.min ?? 0
-  const singular = field.name === 'options' ? 'option' : field.name === 'rows' ? 'row' : 'part'
+  const singular = LIST_WORDS[field.name] || 'part'
   const update = (index, next) => onChange(items.map((item, i) => (i === index ? next : item)))
   const move = (index, delta) => {
     const target = index + delta

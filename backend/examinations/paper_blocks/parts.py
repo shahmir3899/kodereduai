@@ -44,6 +44,17 @@ FRAME_LABELS = {'solid': 'Solid line', 'dashed': 'Dashed line', 'rounded': 'Roun
 MAX_WORDS = 20
 MAX_ENTRIES = 12
 MAX_POINTERS = 16
+MAX_LEGEND = 6
+MAX_VENN = 15
+MAX_STEPS = 8
+MAX_EVENTS = 10
+MAX_BRANCHES = 8
+MAX_GRAPH_ROWS = 10
+MAX_PUZZLE_WORDS = 15
+# Venn regions: the circles an item is in ('12' = in circles 1 and 2 only), or outside them all.
+VENN_REGIONS = ['1', '2', '3', '12', '13', '23', '123', 'out']
+VENN_LABELS = {'1': 'Circle 1 only', '2': 'Circle 2 only', '3': 'Circle 3 only', '12': 'Circles 1 and 2',
+               '13': 'Circles 1 and 3', '23': 'Circles 2 and 3', '123': 'All three circles', 'out': 'Outside the circles'}
 # An item to mark, order or sort: a word or number, a picture, or both.
 ENTRY_FIELDS = [_f('text', 'Text', 'text', max_length=120, optional=True), _f('picture', 'Picture', 'picture', optional=True)]
 
@@ -334,6 +345,123 @@ PART_KINDS: Dict[str, Dict[str, Any]] = {
                         _f('lines', 'Lines in each group', 'int', min=1, max=12, default=4, optional=True),
                         _c('answer', 'Group of each item', 'int_list', min_value=0, max_value=3, max=MAX_ENTRIES, optional=True),
                     ]},
+    # --- Wave 3 (docs/QUESTION_PARTS_PHASE6.md), batch 6a ---
+    'legend': {'label': 'Key', 'group': 'content', 'hint': 'What each picture stands for ("apple = 2 apples"), for pictographs and maps.',
+               'fields': [
+                   _c('title', 'Title', 'text', max_length=40, optional=True, help='Leave empty for "Key".'),
+                   _c('rows', 'Rows', 'list', max=MAX_LEGEND, fields=[
+                       _f('picture', 'Picture', 'picture'),
+                       _f('text', 'Stands for', 'text', max_length=60),
+                   ]),
+                   _f('style', 'Border', 'choice', choices=FRAME_STYLES, default='solid', optional=True, labels=FRAME_LABELS),
+               ]},
+    'venn': {'label': 'Venn diagram', 'group': 'diagrams',
+             'hint': '2 or 3 overlapping circles; items printed in their place, or listed to sort into the circles.',
+             'fields': [
+                 _c('circles', 'Circle names (2 or 3)', 'text_list', max=3),
+                 _c('entries', 'Items', 'list', max=MAX_VENN, fields=[
+                     _f('text', 'Item', 'text', max_length=40),
+                     _f('region', 'Belongs in', 'choice', choices=VENN_REGIONS, optional=True, labels=VENN_LABELS),
+                     _f('given', 'Print it in its place', 'bool', optional=True),
+                 ]),
+             ]},
+    'flow': {'label': 'Flow or cycle', 'group': 'diagrams',
+             'hint': 'Boxes joined by arrows: steps, a food chain, the water cycle. Leave some boxes for the child.',
+             'fields': [
+                 _c('steps', 'Boxes', 'list', max=MAX_STEPS, fields=[
+                     _f('text', 'Text', 'text', max_length=60, optional=True),
+                     _f('blank', 'Leave empty for the child (the text is the answer)', 'bool', optional=True),
+                 ]),
+                 _f('layout', 'Look', 'choice', choices=['line', 'down', 'cycle'], default='line', optional=True,
+                    labels={'line': 'Across the page', 'down': 'Down the page', 'cycle': 'In a circle (a cycle)'}),
+             ]},
+    'timeline': {'label': 'Timeline', 'group': 'diagrams',
+                 'hint': 'A line with dates and what happened; leave a date or an event empty for the child.',
+                 'fields': [
+                     _c('events', 'Events', 'list', max=MAX_EVENTS, fields=[
+                         _f('date', 'Date or year', 'text', max_length=20, optional=True),
+                         _f('text', 'What happened', 'text', max_length=60, optional=True),
+                         _f('blank', 'Leave empty', 'choice', choices=['none', 'date', 'text'], optional=True,
+                            labels={'none': 'Nothing', 'date': 'The date', 'text': 'What happened'}),
+                     ]),
+                 ]},
+    'mind_map': {'label': 'Mind map', 'group': 'diagrams', 'hint': 'A word in the middle with branches around it.',
+                 'fields': [
+                     _c('centre', 'In the middle', 'text', max_length=40),
+                     _c('branches', 'Branches', 'list', max=MAX_BRANCHES, fields=[
+                         _f('text', 'Text', 'text', max_length=40, optional=True),
+                         _f('blank', 'Leave empty for the child (the text is the answer)', 'bool', optional=True),
+                         _f('more', 'Smaller words under it', 'text_list', max=3, optional=True),
+                     ]),
+                 ]},
+    # --- Wave 3, batch 6b ---
+    'number_bond': {'label': 'Number bond', 'group': 'diagrams',
+                    'hint': 'A whole joined to its parts in circles; one circle is left empty for the child.',
+                    'fields': [
+                        _c('whole', 'Whole', 'text', max_length=8, optional=True),
+                        _c('pieces', 'Parts (2 or 3)', 'text_list', max=3),
+                        _f('missing', 'Empty circle', 'choice', choices=['whole', 'part1', 'part2', 'part3'], default='whole',
+                           optional=True, labels={'whole': 'The whole', 'part1': 'Part 1', 'part2': 'Part 2', 'part3': 'Part 3'}),
+                        _f('layout', 'Look', 'choice', choices=['down', 'across'], default='down', optional=True,
+                           labels={'down': 'Whole on top', 'across': 'Whole on the left'}),
+                        _c('answer', 'Answer', 'text', max_length=8, optional=True,
+                           help='Leave empty: the app works it out for the answer key.'),
+                    ]},
+    'bar_model': {'label': 'Bar model', 'group': 'diagrams',
+                  'hint': 'A bar split into parts with the total under it; type ? for the number to find.',
+                  'fields': [
+                      _c('pieces', 'Parts of the bar', 'list', max=6, fields=[
+                          _f('value', 'Number (or ?)', 'text', max_length=8, optional=True),
+                          _f('label', 'Name', 'text', max_length=30, optional=True),
+                      ]),
+                      _c('total', 'Total (or ?)', 'text', max_length=8, optional=True),
+                      _c('answer', 'Answer', 'text', max_length=8, optional=True,
+                         help='Leave empty: the app works it out for the answer key.'),
+                  ]},
+    'graph': {'label': 'Graph', 'group': 'diagrams',
+              'hint': 'A bar graph, pictograph, dot plot or empty grid; leave some bars for the child to draw.',
+              'fields': [
+                  _f('style', 'Graph', 'choice', choices=['bar', 'pictograph', 'dot', 'grid'], default='bar', optional=True,
+                     labels={'bar': 'Bar graph', 'pictograph': 'Pictograph', 'dot': 'Dot plot', 'grid': 'Empty grid to plot on'}),
+                  _c('title', 'Title', 'text', max_length=60, optional=True),
+                  _c('rows', 'Data', 'list', max=MAX_GRAPH_ROWS, fields=[
+                      _f('label', 'Name', 'text', max_length=20),
+                      _f('value', 'Value', 'int', min=0, max=1000, optional=True),
+                      _f('child', 'Left for the child to draw', 'bool', optional=True),
+                  ]),
+                  _c('x_title', 'Title along the bottom', 'text', max_length=40, optional=True),
+                  _c('y_title', 'Title up the side', 'text', max_length=40, optional=True),
+                  _f('step', 'Scale step', 'int', min=1, max=500, optional=True, help='Leave empty to choose by itself.'),
+                  _c('picture', 'Picture (pictograph)', 'picture', optional=True),
+                  _f('per_picture', 'Each picture stands for', 'int', min=1, max=100, default=1, optional=True),
+              ]},
+    # --- Wave 3, batch 6c ---
+    'word_search': {'label': 'Word search', 'group': 'puzzles',
+                    'hint': 'Words hidden in a grid of letters (English or Urdu); the app hides them.',
+                    'fields': [
+                        _c('words', 'Words to hide', 'text_list', max=MAX_PUZZLE_WORDS),
+                        _f('size', 'Grid size', 'int', min=6, max=15, default=10, optional=True),
+                        _f('level', 'Words run', 'choice', choices=['easy', 'medium', 'hard'], default='easy', optional=True,
+                           labels={'easy': 'Across and down', 'medium': 'Across, down and slanting',
+                                   'hard': 'Every way, backwards too'}),
+                        _f('seed', 'Shuffle', 'int', min=0, max=100000, optional=True),
+                    ]},
+    'crossword': {'label': 'Crossword', 'group': 'puzzles',
+                  'hint': 'Words with clues; the app fits them into a numbered grid.',
+                  'fields': [
+                      _c('entries', 'Words and clues', 'list', max=MAX_PUZZLE_WORDS, fields=[
+                          _f('word', 'Word', 'text', max_length=15),
+                          _f('clue', 'Clue', 'text', max_length=120),
+                      ]),
+                      _f('seed', 'Shuffle', 'int', min=0, max=100000, optional=True),
+                  ]},
+    'cut_strip': {'label': 'Cut and paste', 'group': 'answers',
+                  'hint': 'Pieces to cut out along a dashed line and paste into boxes in the right order.',
+                  'fields': [
+                      _c('pieces', 'Pieces, in the right order', 'list', max=MAX_ENTRIES, fields=ENTRY_FIELDS),
+                      _c('labels', 'Names under the paste boxes', 'text_list', max=MAX_ENTRIES, optional=True),
+                      _f('shuffle', 'Mix the pieces when printing', 'bool', default=True, optional=True),
+                  ]},
 }
 
 GROUPS = [
@@ -341,14 +469,18 @@ GROUPS = [
     {'id': 'content', 'label': 'Text and pictures'},
     {'id': 'answers', 'label': 'Answer spaces'},
     {'id': 'diagrams', 'label': 'Diagrams and maths'},
+    {'id': 'puzzles', 'label': 'Puzzles'},
 ]
 
 # Parts whose answer the answer key and the question bank read.
 ANSWER_KINDS = {'blanks', 'shape_label', 'writing', 'answer_box', 'answer_line', 'options', 'true_false', 'columns', 'table',
-                'tiles', 'mark_items', 'ordering', 'sort_groups', 'label_picture', 'column_sum', 'long_division'}
+                'tiles', 'mark_items', 'ordering', 'sort_groups', 'label_picture', 'column_sum', 'long_division',
+                'venn', 'flow', 'timeline', 'mind_map', 'number_bond', 'bar_model', 'graph', 'word_search', 'crossword',
+                'cut_strip'}
 # Parts drawn as a picture (a scene): in Word they are pictures, everything else is editable text.
 DRAWN_KINDS = {'shape_label', 'outline', 'letter_rows', 'picture_repeat', 'compare', 'decoration',
-               'trace', 'label_picture', 'column_sum', 'long_division'}
+               'trace', 'label_picture', 'column_sum', 'long_division', 'venn', 'flow', 'timeline', 'mind_map',
+               'number_bond', 'bar_model', 'graph', 'word_search', 'crossword'}
 
 
 def content_fields(kind: str) -> List[str]:
@@ -683,6 +815,36 @@ class _Checker:
             groups = part.get('groups') if isinstance(part.get('groups'), list) else []
             if kind == 'sort_groups' and any(_is_int(a) and a >= len(groups) for a in answer):
                 self.errors.append(f'{here}: an item is put in a group that is not there.')
+        if kind in ('word_search', 'crossword'):
+            from .parts_puzzles import unplaced
+            left_out = unplaced(part)
+            if left_out:
+                # Still to fill, not a mistake: the draft saves, but it will not print until the teacher changes the
+                # words or presses Shuffle.
+                self.fill(f'{here}: these words do not fit, change them or press Shuffle: {", ".join(left_out)}')
+        if kind == 'number_bond':
+            parts = part.get('pieces') if isinstance(part.get('pieces'), list) else []
+            if len(parts) == 1:
+                self.errors.append(f'{here}: needs 2 or 3 parts.')
+            missing = part.get('missing') or 'whole'
+            if missing.startswith('part') and parts and int(missing[-1]) > len(parts):
+                self.errors.append(f'{here}: the empty circle is a part that is not there.')
+        if kind == 'bar_model':
+            values = [str((p or {}).get('value') or '').strip() for p in part.get('pieces') or [] if isinstance(p, dict)]
+            values.append(str(part.get('total') or '').strip())
+            if values.count('?') > 1:
+                self.errors.append(f'{here}: only one number can be "?".')
+        if kind == 'graph' and part.get('style') == 'pictograph' and part.get('rows') and not part.get('picture'):
+            self.fill(f'{here}: Picture (pictograph)')
+        if kind == 'venn':
+            circles = len(part.get('circles') or []) if isinstance(part.get('circles'), list) else 0
+            if circles and circles not in (2, 3):
+                self.errors.append(f'{here}: needs 2 or 3 circles.')
+            for entry in part.get('entries') or []:
+                region = entry.get('region') if isinstance(entry, dict) else None
+                if circles == 2 and isinstance(region, str) and '3' in region:
+                    self.errors.append(f'{here}: an item is put in circle 3, but there are only 2 circles.')
+                    break
         if kind == 'columns':
             columns = part.get('columns') if isinstance(part.get('columns'), list) else []
             for link in part.get('answer') or []:

@@ -10,6 +10,7 @@ import {
 } from './PartFields'
 import {
   allIds, childLists, isShapeRow, duplicatePart, getAt, insertPart, kindSpec, movePart, movePartTo, newPart, removePart, updateAt,
+  PUZZLE_KINDS, shufflePuzzle,
 } from './partsDocument'
 
 // The right-hand panel for a question made of parts (docs/QUESTION_PARTS_PHASE2.md): heading and marks, the parts
@@ -31,6 +32,8 @@ const OWN_FIELDS = {
   ordering: ['entries', 'answer'],
   sort_groups: ['entries', 'answer'],
   label_picture: ['pointers'],
+  word_search: ['seed'],
+  crossword: ['seed'],
 }
 const WRITING_FIELDS = {
   lines: ['style', 'lines', 'answer'],
@@ -86,6 +89,12 @@ function PartSettings({ part, partKinds, onChange, readOnly, inDesign }) {
       )}
       {part.kind === 'label_picture' && !inDesign && <PointerEditor part={part} onChange={onChange} readOnly={readOnly} />}
       {['column_sum', 'long_division'].includes(part.kind) && !inDesign && <WorkedAnswer part={part} />}
+      {PUZZLE_KINDS.includes(part.kind) && !inDesign && !readOnly && (
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" variant="secondary" onClick={() => onChange(shufflePuzzle(part))}>Shuffle</Button>
+          <span className="text-xs text-gray-500">The app places the words; Shuffle tries a new arrangement.</span>
+        </div>
+      )}
       {part.kind === 'columns' && <ColumnsEditor part={part} partKinds={partKinds} onChange={onChange} readOnly={readOnly} />}
       {part.kind === 'table' && <TableEditor part={part} onChange={onChange} readOnly={readOnly} />}
       {part.kind === 'card' && <CardSections part={part} onChange={onChange} readOnly={readOnly} />}

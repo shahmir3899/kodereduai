@@ -152,6 +152,18 @@ class TestEveryPart:
             {'id': 'lp', 'kind': 'label_picture', 'picture': 'apple', 'pointers': [{'x': 50, 'y': 50, 'side': 'left', 'answer': 'skin'}]},
             {'id': 'cs', 'kind': 'column_sum', 'numbers': ['12', '30']},
             {'id': 'ld', 'kind': 'long_division', 'dividend': '84', 'divisor': '4'},
+            # Wave 3 (Phase 6); fuller checks in test_parts_wave3.py
+            {'id': 'lg', 'kind': 'legend', 'rows': [{'picture': 'apple', 'text': '2 apples'}]},
+            {'id': 'vn', 'kind': 'venn', 'circles': ['A', 'B'], 'entries': [{'text': 'x', 'region': '12'}]},
+            {'id': 'fl', 'kind': 'flow', 'steps': [{'text': 'egg'}, {'text': 'chick', 'blank': True}]},
+            {'id': 'tl', 'kind': 'timeline', 'events': [{'date': '1947', 'text': 'Pakistan'}]},
+            {'id': 'mm', 'kind': 'mind_map', 'centre': 'Food', 'branches': [{'text': 'rice'}]},
+            {'id': 'nb', 'kind': 'number_bond', 'whole': '5', 'pieces': ['2', '3']},
+            {'id': 'bm', 'kind': 'bar_model', 'pieces': [{'value': '2'}, {'value': '?'}], 'total': '5'},
+            {'id': 'gr', 'kind': 'graph', 'rows': [{'label': 'a', 'value': 2}]},
+            {'id': 'wsr', 'kind': 'word_search', 'words': ['CAT', 'DOG']},
+            {'id': 'cwr', 'kind': 'crossword', 'entries': [{'word': 'CAT', 'clue': 'pet'}, {'word': 'TOP', 'clue': 'up'}]},
+            {'id': 'cut', 'kind': 'cut_strip', 'pieces': [{'text': 'a'}, {'text': 'b'}]},
         ]
         from examinations.paper_blocks.parts import walk_raw
         assert {p['kind'] for p in walk_raw(parts)} == set(PART_KINDS)

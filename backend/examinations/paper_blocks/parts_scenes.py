@@ -342,6 +342,18 @@ SCENES = {
 }
 
 
+def _wave3_scenes():
+    from .parts_diagrams import SCENES as DIAGRAMS
+    from .parts_maths import SCENES as MATHS
+    from .parts_puzzles import SCENES as PUZZLES
+    SCENES.update(DIAGRAMS)
+    SCENES.update(MATHS)
+    SCENES.update(PUZZLES)
+
+
+_wave3_scenes()
+
+
 def part_scene(part: Dict[str, Any]) -> Optional[Scene]:
     """The scene for a drawn part, or None for parts that are text."""
     if part.get('kind') == 'writing':

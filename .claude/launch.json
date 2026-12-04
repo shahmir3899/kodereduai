@@ -128,6 +128,20 @@
       ],
       "cwd": "frontend",
       "port": 3400
+    },
+    {
+      "name": "scratch-pages-8766",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8766",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "C:/Users/hp/AppData/Local/Temp/claude/b33ba97d8fccdcf6/a826161d-2334-4468-81f6-85d62d6b2153/scratchpad"
+      ],
+      "port": 8766
     }
   ]
 }

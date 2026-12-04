@@ -138,5 +138,5 @@ def test_the_parts_list_is_served(api, seed_data):
     body = api.get('/api/examinations/paper-parts/', seed_data['tokens']['teacher'], seed_data['SID_A']).json()
     assert body['version'] == 2
     assert {'list', 'table', 'options', 'writing'} <= {k['kind'] for k in body['kinds']}
-    assert [g['id'] for g in body['groups']] == ['layout', 'content', 'answers', 'diagrams']
+    assert [g['id'] for g in body['groups']] == ['layout', 'content', 'answers', 'diagrams', 'puzzles']
     assert 'mcq' in {d['id'] for d in body['designs']}

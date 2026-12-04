@@ -146,9 +146,54 @@ export function newPart(partKinds, kind, used) {
       part.groups = ['', '']
       part.entries = [{ text: '' }, { text: '' }]
       break
+    // Wave 3 diagrams (Phase 6): start with something to type into.
+    case 'venn':
+      part.circles = ['', '']
+      part.entries = [{ text: '' }, { text: '' }]
+      break
+    case 'flow':
+      part.steps = [{ text: '' }, { text: '' }, { text: '' }]
+      break
+    case 'timeline':
+      part.events = [{ date: '', text: '' }, { date: '', text: '' }, { date: '', text: '' }]
+      break
+    case 'mind_map':
+      part.branches = [{ text: '' }, { text: '' }, { text: '' }, { text: '' }]
+      break
+    // Wave 3 maths (Phase 6, batch 6b)
+    case 'number_bond':
+      part.pieces = ['', '']
+      break
+    case 'bar_model':
+      part.pieces = [{ value: '' }, { value: '' }]
+      break
+    case 'graph':
+      part.rows = [{ label: '' }, { label: '' }, { label: '' }]
+      break
+    // Wave 3 puzzles and cut and paste (Phase 6, batch 6c)
+    case 'word_search':
+      part.words = ['', '', '']
+      break
+    case 'crossword':
+      part.entries = [{ word: '', clue: '' }, { word: '', clue: '' }, { word: '', clue: '' }]
+      break
+    case 'cut_strip':
+      part.pieces = [{ text: '' }, { text: '' }, { text: '' }]
+      break
     default:
   }
   return part
+}
+
+// ---------------------------------------------------------------- puzzles (Phase 6, batch 6c)
+
+/** Parts whose words the server places; "Shuffle" asks it for a new arrangement. */
+export const PUZZLE_KINDS = ['word_search', 'crossword']
+
+/** The same puzzle with a new arrangement: the server places the words from ``seed``, so a new seed is a new grid. */
+export function shufflePuzzle(part) {
+  const seed = Number.isInteger(part?.seed) ? part.seed : 0
+  return { ...part, seed: (seed + 1) % 100000 }
 }
 
 // ---------------------------------------------------------------- items to mark, order or sort (Phase 5)
@@ -425,6 +470,30 @@ export function partSummary(part, partKinds) {
     case 'ordering':
     case 'sort_groups':
       return (part.entries || []).length ? `${label} (${part.entries.length})` : label
+    case 'legend':
+      return `${label} (${(part.rows || []).length})`
+    case 'venn': {
+      const names = (part.circles || []).filter((c) => String(c || '').trim())
+      return names.length ? `${label}: ${names.join(' / ')}` : label
+    }
+    case 'flow':
+      return `${label} (${(part.steps || []).length})`
+    case 'timeline':
+      return `${label} (${(part.events || []).length})`
+    case 'mind_map':
+      return part.centre ? `${label}: ${part.centre}` : label
+    case 'number_bond': {
+      const shown = [part.whole, ...(part.pieces || [])].map((v) => String(v ?? '').trim() || '?')
+      return `${label}: ${shown[0]} = ${shown.slice(1).join(' + ')}`
+    }
+    case 'graph':
+      return part.title ? `${label}: ${part.title}` : `${label} (${(part.rows || []).length})`
+    case 'word_search':
+      return `${label} (${(part.words || []).filter((w) => String(w || '').trim()).length})`
+    case 'crossword':
+      return `${label} (${(part.entries || []).length})`
+    case 'cut_strip':
+      return `${label} (${(part.pieces || []).length})`
     default:
       return label
   }

@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { addTarget } from '../services/partsForm';
 import {
-  addPointer, duplicatePartsBlock, entriesRemove, pointerNumbers, workedDivision, workedSum, entriesSetAnswer, fromOldBlock, insertPart, isPartsBlock, mergePartsSavedIds, newPart, partsBlockSummary, partsStillToFill, stripContent,
+  addPointer, shufflePuzzle, duplicatePartsBlock, entriesRemove, pointerNumbers, workedDivision, workedSum, entriesSetAnswer, fromOldBlock, insertPart, isPartsBlock, mergePartsSavedIds, newPart, partsBlockSummary, partsStillToFill, stripContent,
   tableAddRow, withPartsKeys, type PartKinds,
 } from '../services/shared/partsDocument';
 import { applyStructure, structureFromBlocks, type Block } from '../services/shared/blockDocument';
@@ -112,3 +112,21 @@ describe('label the picture and sums on the phone (Phase 5, batch 5b)', () => {
   });
 });
 
+
+describe('Wave 3 diagrams on the phone (Phase 6, batch 6a)', () => {
+  it('reads the samples as complete and starts new diagrams with boxes to type into', () => {
+    for (const id of ['TW01', 'TW02', 'TW03', 'TW04', 'TW05', 'TW06', 'TW07', 'TW08', 'TW09', 'TW10', 'TW11',
+      'TW12', 'TW13', 'TW14', 'TW15', 'TW16']) {
+      expect(partsStillToFill(fixture(id), partKinds)).toBe(false);
+    }
+    expect(newPart(partKinds, 'number_bond', new Set<string>()).pieces).toEqual(['', '']);
+    expect(partKinds.designs.map((d) => d.id)).toEqual(expect.arrayContaining(['number_bonds', 'bar_model', 'pictograph',
+      'word_search', 'crossword', 'cut_paste']));
+    expect(shufflePuzzle({ id: 'c', kind: 'crossword', seed: 4 }).seed).toBe(5);
+    const used = new Set<string>();
+    expect(newPart(partKinds, 'venn', used).circles).toEqual(['', '']);
+    expect(newPart(partKinds, 'mind_map', used).branches).toHaveLength(4);
+    expect(partKinds.designs.filter((d) => d.new).map((d) => d.id)).toEqual(
+      expect.arrayContaining(['venn_sort', 'flow_cycle', 'timeline', 'mind_map']));
+  });
+});

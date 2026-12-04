@@ -238,7 +238,7 @@ answer key, in English and Urdu. You have checked each batch.
   - Moving a pointer does not change which side its box is on (set in the list).
   - The library has no body or plant-part line art yet (batch 5c).
 
-## Batch 5c: makers built, pictures waiting for approval (2026-11-30, uncommitted)
+## Batch 5c: makers built (2026-11-30, committed f684fbc2); pictures added 2026-12-02 (uncommitted)
 - **Makers** (`makers.py`; web and phone build their "Create" forms from the served list, so nothing else changed):
   - **Abacus:** a number up to 99999, 2-5 rods, Th H T O labels; "empty" leaves the rods bare for the child to draw
     the beads.
@@ -250,6 +250,19 @@ answer key, in English and Urdu. You have checked each batch.
 - **Browser check:** printed sample (3 abaci, 3 thermometers, a 10 cm ruler, a 7 cm line: the line measures 70.0 mm);
   the web picker's Create tab lists Abacus, Ruler or line and Thermometer with their fields.
 - **Fixes from the check:** larger labels on the abacus and thermometer; rulers no longer scaled to the picture size.
-- **Library pictures:** the shortlist (Openclipart ids) is waiting for the user's approval; nothing has been
-  downloaded. Already in the library and reused: skeleton, plant, seed, earth, planet, microscope, computer, laptop,
-  tooth, heart, lungs, brain, eye, ear, leaf, flower, globe.
+- **Library pictures** (list approved by the user 2026-12-02; details and ids in `pictures/SOURCES.md`):
+  - From Openclipart (CC0): body outline, plant parts, Saturn (a copy of `planet`), Jupiter, digestive system,
+    Pakistan map, and the computer parts mouse, system unit, USB stick, CDs, printer, speaker and a whole computer
+    set.
+  - Drawn for the app: Mercury, Venus, Mars, Uranus, Neptune, seed parts, plant cell, and, replacing their
+    Openclipart picks after a look at the cleaned files, animal cell, monitor and keyboard.
+  - Left out: Pakistan provinces map (no clean one; teachers upload their own).
+  - Tagged `space`, `computer` and `science` (with an existing tag each), so they can be found by topic; Urdu names
+    for all.
+  - Tests: `test_paper_pictures.py` `TestPhase5LibraryPictures` (sources, page and Word loading, search in English
+    and Urdu); the catalog tests keep checking files, safety and size.
+  - Already in the library and reused: skeleton, plant, seed, earth, planet, microscope, computer, laptop,
+    tooth, heart, lungs, brain, eye, ear, leaf, flower, globe.
+  - Fixtures: TS11 now uses `plant_parts` (pointers moved to match). TS09 keeps `boy`: `body_outline` has no face
+    for its eye, nose, mouth and ear pointers. The guide and landing site need no change (the picker lists the
+    library itself).

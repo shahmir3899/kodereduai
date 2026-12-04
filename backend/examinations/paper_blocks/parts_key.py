@@ -109,6 +109,45 @@ def _part_answers(parts: List[Dict[str, Any]], labels, words):
             if named:
                 html.append(escape(', '.join(named)))
                 text.append(', '.join(named))
+        elif kind in ('number_bond', 'bar_model'):
+            answerable = True
+            from .parts_maths import worked_bar, worked_bond
+            value = str(part.get('answer') or '').strip() or (worked_bond(part) if kind == 'number_bond' else worked_bar(part))
+            if value:
+                html.append(escape(value))
+                text.append(value)
+        elif kind in ('word_search', 'crossword'):
+            answerable = True
+            from . import parts_puzzles
+            value = (parts_puzzles.crossword_answer(part, labels) if kind == 'crossword'
+                     else parts_puzzles.word_search_answer(part))
+            if value:
+                html.append(_puzzle_html(part, labels) + escape(value))
+                text.append(value)
+        elif kind == 'cut_strip':
+            answerable = True
+            pieces = [p if isinstance(p, dict) else {'text': str(p)} for p in part.get('pieces') or []]
+            if pieces:
+                value = ', '.join(f'{n}. {_entry_name(p)}' for n, p in enumerate(pieces, start=1))
+                html.append(escape(value))
+                text.append(value)
+        elif kind == 'graph':
+            from .parts_maths import graph_answer
+            found = graph_answer(part)
+            if found is None:
+                continue
+            answerable = True
+            if found:
+                html.append(escape(found))
+                text.append(found)
+        elif kind in ('venn', 'flow', 'timeline', 'mind_map'):
+            found = _diagram_answer(part, labels)
+            if found is None:
+                continue
+            answerable = True
+            if found:
+                html.append(escape(found))
+                text.append(found)
         elif kind in ('mark_items', 'ordering', 'sort_groups'):
             answerable = True
             found = _entries_answer(part)
@@ -116,6 +155,41 @@ def _part_answers(parts: List[Dict[str, Any]], labels, words):
                 html.append(escape(found))
                 text.append(found)
     return html, text, answerable
+
+
+def _puzzle_html(part: Dict[str, Any], labels) -> str:
+    """The solved grid for the answer key on the page (words ringed, crossword filled in); Word gets the text."""
+    from .parts_html import MM_PER_UNIT
+    from .parts_puzzles import SCENES
+    from .scene import to_svg
+    from .urdu import LABELS
+    scene = SCENES[part['kind']](part, solution=True)
+    if labels.get('key') == LABELS['ur']['key']:
+        scene = scene.mirrored()
+    width = min(120.0, scene.width * MM_PER_UNIT)
+    return f'<span style="display:block;width:{width:.1f}mm;margin:1mm 0 2mm">{to_svg(scene, None)}</span>'
+
+
+def _diagram_answer(part: Dict[str, Any], labels):
+    """The answer of a Wave 3 diagram: '' while it is not saved, None when the diagram asks the child nothing (every
+    box filled in, no items to sort)."""
+    from . import parts_diagrams as d
+    kind = part.get('kind')
+    if kind == 'venn':
+        entries = d._dicts(part.get('entries'))
+        if not any(not e.get('given') for e in entries):
+            return None
+        return d.venn_answer(part, labels.get('outside', 'Outside'))
+    if kind == 'timeline':
+        events = d._dicts(part.get('events'))
+        blank = lambda e: e.get('blank') in ('date', 'text')
+        if not any(blank(e) for e in events):
+            return None
+        return d.blanks_answer(events, blank, lambda e: str(e.get(e.get('blank')) or '').strip())
+    items = d._dicts(part.get('steps' if kind == 'flow' else 'branches'))
+    if not any(i.get('blank') for i in items):
+        return None
+    return d.blanks_answer(items, lambda i: i.get('blank'), lambda i: str(i.get('text') or '').strip())
 
 
 def _entry_name(entry: Dict[str, Any]) -> str:

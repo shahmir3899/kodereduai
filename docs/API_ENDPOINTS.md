@@ -287,7 +287,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | Method | URL | Params | Description |
 |--------|-----|--------|-------------|
 | GET/POST | /api/examinations/exam-types/ | | |
-| GET | /api/examinations/paper-parts/ | | Question Parts: every part kind with its fields, the picker groups and the built-in designs: the 20 old types' plus 11 made only of parts (`"new": true`, Phase 5) (`paper_blocks/parts.py`, `designs.py`) |
+| GET | /api/examinations/paper-parts/ | | Question Parts: every part kind with its fields, the picker groups and the built-in designs: the 20 old types' plus 29 made only of parts (`"new": true`, Phases 5 and 6) (`paper_blocks/parts.py`, `designs.py`) |
 | GET/POST | /api/examinations/question-designs/ | | Designs saved for the whole school (parts, content removed). POST: any teacher; body {name, parts, based_on} |
 | PATCH/DELETE | /api/examinations/question-designs/{id}/ | | Rename / delete: the teacher who saved it, or an admin / principal |
 | GET/POST | /api/examinations/exams/ | academic_year, exam_type | POST auto-creates ExamSubjects from class's assigned subjects |

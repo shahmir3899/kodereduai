@@ -89,6 +89,9 @@ export function itemsFromPictures(list: Part, found: Array<{ picture: string; co
 
 // Items to mark, order or sort (Question Parts Phase 5).
 export const ENTRY_KINDS: string[];
+// Puzzles (Phase 6, batch 6c): the server places the words from `seed`; Shuffle gives a new seed.
+export const PUZZLE_KINDS: string[];
+export function shufflePuzzle(part: Part): Part;
 export function entriesRemove(part: Part, index: number): Part;
 export function entriesMove(part: Part, index: number, step: number): Part;
 export function entriesSetAnswer(part: Part, index: number, value: number | boolean): Part;

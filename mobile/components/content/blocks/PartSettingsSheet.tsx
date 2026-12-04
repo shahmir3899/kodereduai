@@ -4,7 +4,7 @@ import BottomSheet from '../../ui/BottomSheet';
 import Button from '../../ui/Button';
 import { FieldInput } from './BlockForm';
 import { CardSections, ColumnsEditor, CountingHelper, EntriesEditor, GridCellsEditor, ListItemsEditor, OptionsEditor, PictureNamesHelper, PointerEditor, TableEditor, WorkedAnswer } from './PartFields';
-import { isShapeRow, kindSpec, type Part, type PartKinds } from '../../../services/shared/partsDocument';
+import { isShapeRow, kindSpec, PUZZLE_KINDS, shufflePuzzle, type Part, type PartKinds } from '../../../services/shared/partsDocument';
 import { Colors, FontSize, Spacing } from '../../../constants/colors';
 
 // One part's settings, in a tall sheet opened from the parts list (user decision, Phase 3), with the same fields and
@@ -17,7 +17,7 @@ const OWN_FIELDS: Record<string, string[]> = {
   columns: ['columns', 'answer', 'count', 'headings', 'box'], table: ['cells', 'rows', 'cols', 'widths'],
   options: ['options', 'answer'], writing: ['filled', 'answers'], compare: ['scales'],
   mark_items: ['entries', 'answer'], ordering: ['entries', 'answer'], sort_groups: ['entries', 'answer'],
-  label_picture: ['pointers'],
+  label_picture: ['pointers'], word_search: ['seed'], crossword: ['seed'],
 };
 const WRITING_FIELDS: Record<string, string[]> = {
   lines: ['style', 'lines', 'answer'], dotted_lines: ['style', 'lines', 'answer'],
@@ -63,6 +63,12 @@ export default function PartSettingsSheet({ part, partKinds, inDesign, onChange,
         ) : null}
         {part.kind === 'label_picture' && !inDesign ? <PointerEditor part={part} onChange={onChange} readOnly={readOnly} /> : null}
         {['column_sum', 'long_division'].includes(part.kind) && !inDesign ? <WorkedAnswer part={part} /> : null}
+        {PUZZLE_KINDS.includes(part.kind) && !inDesign && !readOnly ? (
+          <View style={styles.shuffle}>
+            <Button title="Shuffle" size="sm" variant="outline" onPress={() => onChange(shufflePuzzle(part))} />
+            <Text style={styles.help}>The app places the words; Shuffle tries a new arrangement.</Text>
+          </View>
+        ) : null}
         {part.kind === 'columns' ? <ColumnsEditor part={part} onChange={onChange} readOnly={readOnly} direction={direction} /> : null}
         {part.kind === 'table' ? <TableEditor part={part} onChange={onChange} readOnly={readOnly} /> : null}
         {part.kind === 'card' ? <CardSections part={part} onChange={onChange} readOnly={readOnly} /> : null}
@@ -78,6 +84,7 @@ export default function PartSettingsSheet({ part, partKinds, inDesign, onChange,
 }
 
 const styles = StyleSheet.create({
+  shuffle: { gap: Spacing.xs },
   scroll: { maxHeight: 560 },
   body: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl, gap: Spacing.sm },
   help: { fontSize: FontSize.xs, color: Colors.textSecondary },
