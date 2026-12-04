@@ -1,6 +1,6 @@
 from django.urls import path
 from .views import (
-    GenerateReportView, InstantReportView, ReportListView, ReportDownloadView,
+    GenerateReportView, InstantReportView, StudentReportView, ReportListView, ReportDownloadView,
     CustomLetterListCreateView, CustomLetterDetailView,
     LetterTemplatesView, LetterPrefillView, GenerateLetterPDFView,
     LetterAIDraftView,
@@ -9,6 +9,7 @@ from .views import (
 urlpatterns = [
     path('generate/', GenerateReportView.as_view(), name='generate-report'),
     path('generate-instant/', InstantReportView.as_view(), name='generate-instant-report'),
+    path('student-report/', StudentReportView.as_view(), name='student-report-view'),
     path('list/', ReportListView.as_view(), name='report-list'),
     path('<int:report_id>/download/', ReportDownloadView.as_view(), name='report-download'),
 

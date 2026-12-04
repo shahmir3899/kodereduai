@@ -958,8 +958,10 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
                 pass
 
         # --- Header images (best-effort; report renders fine without them) ---
-        photo_bytes = fetch_image_bytes(student.photo_url)
-        school_logo_bytes = fetch_image_bytes(self.school.logo)
+        # The on-screen report shows images by URL, so skip the slow downloads there.
+        skip_images = bool(self.parameters.get('_skip_images'))
+        photo_bytes = None if skip_images else fetch_image_bytes(student.photo_url)
+        school_logo_bytes = None if skip_images else fetch_image_bytes(self.school.logo)
 
         header_period = ''
         if date_from and date_to:

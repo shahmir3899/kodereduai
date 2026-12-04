@@ -266,3 +266,7 @@ who may edit the paper (403 otherwise, shown as a plain message). Details: the p
 
 Teacher: a "My performance" card on Home (score, band, own position if the school shows it, quickest wins, info sheet) and a My Performance screen under More > My HR (month switcher, measure bars, items to fix, information-only figures, "frozen on" for a closed month). Admin and principal: HR & Staff > Teacher Performance (ranked list by month, a teacher's breakdown, info sheet, PDF and Excel through the share sheet). Settings stay on the web. The info button opens a bottom sheet because phones have no hover. Code: `services/teacherPerformance.ts` (pure, tested), `hooks/useTeacherPerformance.ts`, `components/hr/performance/*`, `app/(teacher)/my-performance.tsx`, `app/(admin)/hr/teacher-performance.tsx`. Checked in the Expo web build; never run on a device (phone checks: `MOBILE_QA.md` 6o).
 
+
+
+## Student progress report (view-only)
+`components/students/StudentReportView.tsx` shows the report (period picker, Download PDF via share sheet). Used by the staff student profile 'Report' tab, parent `(parent)/children/[id]/report` and student `(student)/report` (More > My Report). Data: `GET /api/reports/student-report/`.

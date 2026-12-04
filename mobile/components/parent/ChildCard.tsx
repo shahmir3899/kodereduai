@@ -15,7 +15,7 @@ import { SectionError, SectionLoading } from '../../components/ui/SectionState';
 
 // Icons for the child's shortcut tiles, by the screen they open.
 const CHILD_LINK_ICON: Record<string, IconName> = {
-  attendance: 'checkbox-outline', fees: 'wallet-outline', results: 'bar-chart-outline', timetable: 'time-outline',
+  attendance: 'checkbox-outline', fees: 'wallet-outline', results: 'bar-chart-outline', report: 'document-text-outline', timetable: 'time-outline',
   'exam-schedule': 'calendar-number-outline', library: 'library-outline', transport: 'bus-outline',
 };
 

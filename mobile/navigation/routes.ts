@@ -145,6 +145,7 @@ const STUDENT_ROUTES: Record<string, string> = {
   '/student/timetable': '/(student)/schedule',
   '/student/exam-schedule': '/(student)/exam-schedule',
   '/student/results': '/(student)/results',
+  '/student/report': '/(student)/report',
   '/student/assignments': '/(student)/assignments',
   '/student/library': '/(student)/library',
   '/student/transport': '/(student)/transport',

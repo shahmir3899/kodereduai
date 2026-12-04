@@ -507,6 +507,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 |--------|-----|-------------|
 | POST | /api/reports/generate/ | Generate report (PDF async, XLSX sync) |
 | GET | /api/reports/list/ | Report list (last 50) |
+| GET | /api/reports/student-report/ | On-screen student progress report (JSON, same data as the STUDENT_COMPREHENSIVE PDF). `student_id`, `academic_year`, `date_from`, `date_to`. Admin any, teacher own scope, parent own children, student self |
 | GET | /api/reports/{report_id}/download/ | Download report file |
 
 **NOTE:** Reports endpoint is `/api/reports/list/` and `/api/reports/generate/`, NOT `/api/reports/`.

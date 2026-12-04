@@ -46,6 +46,42 @@ class IsSchoolAdminOrHR(drf_permissions.BasePermission):
 STUDENT_SCOPED_REPORT_TYPES = {'STUDENT_COMPREHENSIVE', 'STUDENT_PROGRESS'}
 
 
+def can_view_student_report(request, student_id):
+    """
+    Who may see one student's progress report (on screen or as PDF):
+    admins (own school), teachers (students in their scope), parents (their own
+    children only) and students (themselves only). Returns the Student or None.
+    """
+    from students.models import Student
+    try:
+        student_id = int(student_id)
+    except (TypeError, ValueError):
+        return None
+
+    role = get_effective_role(request)
+    if role == 'PARENT':
+        from parents.views import get_parent_children_ids
+        if student_id not in get_parent_children_ids(request):
+            return None
+        return Student.objects.select_related('school').filter(id=student_id).first()
+    if role == 'STUDENT':
+        try:
+            own = request.user.student_profile.student
+        except Exception:  # no StudentProfile -> no access, not a 500
+            return None
+        return own if own and own.id == student_id else None
+
+    school_id = ensure_tenant_school_id(request)
+    student = Student.objects.select_related('school').filter(id=student_id, school_id=school_id).first()
+    if not student:
+        return None
+    if role in ADMIN_ROLES:
+        return student
+    if role == 'TEACHER' and teacher_has_student_access(request, student, school_id=school_id):
+        return student
+    return None
+
+
 class CanGenerateInstantReport(drf_permissions.BasePermission):
     """
     Instant report access:
@@ -64,10 +100,16 @@ class CanGenerateInstantReport(drf_permissions.BasePermission):
         role = get_effective_role(request)
         if role in ADMIN_ROLES:
             return True
+        report_type = request.data.get('report_type')
+        # Parents and students may download only their own (child's) progress report.
+        if role in ('PARENT', 'STUDENT'):
+            if report_type != 'STUDENT_COMPREHENSIVE':
+                return False
+            student_id = (request.data.get('parameters') or {}).get('student_id')
+            return can_view_student_report(request, student_id) is not None
         if role != 'TEACHER':
             return False
 
-        report_type = request.data.get('report_type')
         if report_type not in STUDENT_SCOPED_REPORT_TYPES:
             return False
 
@@ -178,6 +220,9 @@ class InstantReportView(APIView):
     async-task-plus-persisted-copy flow used by GenerateReportView.
     """
     permission_classes = [IsAuthenticated, CanGenerateInstantReport, HasSchoolAccess]
+    # Parents/students reach this only for their own (child's) progress report;
+    # CanGenerateInstantReport enforces that.
+    allow_portal_roles = True
 
     def post(self, request):
         serializer = GenerateReportSerializer(data=request.data)
@@ -706,3 +751,53 @@ class LetterAIDraftView(APIView):
             ),
             'fallback': True,
         }
+
+
+def _jsonable(value):
+    """The generator's dict holds dates, Decimals and sets for the PDF; make it JSON-safe."""
+    import datetime
+    from decimal import Decimal
+    if isinstance(value, dict):
+        return {str(k.isoformat() if hasattr(k, 'isoformat') else k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        items = [_jsonable(v) for v in value]
+        return sorted(items, key=str) if isinstance(value, set) else items
+    if isinstance(value, (datetime.date, datetime.datetime)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+
+class StudentReportView(APIView):
+    """
+    On-screen (view-only) student progress report: the same data the
+    STUDENT_COMPREHENSIVE PDF uses, as JSON. Open to every role through
+    can_view_student_report. Assessments show as soon as a teacher saves them.
+    GET ?student_id=&academic_year=&date_from=&date_to=
+    """
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        student = can_view_student_report(request, request.query_params.get('student_id'))
+        if not student:
+            return Response({'detail': "You don't have permission to view this report."}, status=403)
+
+        params = {'student_id': student.id, '_skip_images': True}
+        for key in ('academic_year', 'date_from', 'date_to'):
+            if request.query_params.get(key):
+                params[key] = request.query_params.get(key)
+
+        generator = _get_generator_class('STUDENT_COMPREHENSIVE')(student.school, params)
+        generator.request = request
+        data = generator.get_data()
+        if data.get('error'):
+            return Response({'detail': data['error']}, status=400)
+
+        data.pop('photo_bytes', None)
+        data.pop('school_logo_bytes', None)
+        data['student_id'] = student.id
+        data['student_name'] = student.name
+        data['photo_url'] = student.photo_url or None
+        data['school_logo_url'] = str(student.school.logo) if student.school.logo else None
+        return Response(_jsonable(data))

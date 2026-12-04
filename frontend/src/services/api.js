@@ -961,6 +961,7 @@ export const notificationsApi = {
 export const reportsApi = {
   generate: (data) => api.post('/api/reports/generate/', data),
   generateInstant: (data) => api.post('/api/reports/generate-instant/', data, { responseType: 'blob' }),
+  getStudentReport: (params) => api.get('/api/reports/student-report/', { params }),
   download: (reportId) => api.get(`/api/reports/${reportId}/download/`, { responseType: 'blob' }),
 }
 

@@ -15,6 +15,7 @@ const LINKS: Array<[string, string, string]> = [
   ['timetable', 'Timetable', 'Weekly class schedule'],
   ['exam-schedule', 'Exam schedule', 'Published date sheet'],
   ['results', 'Results', 'Published exam marks'],
+  ['report', 'Progress report', 'Attendance, skills, lessons, remarks'],
   ['library', 'Library', 'Books borrowed'],
   ['transport', 'Transport', 'Bus route and stop'],
   ['track', 'Track bus', 'Where the bus is now'],

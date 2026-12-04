@@ -23,6 +23,7 @@ import StudentHistoryTab from './StudentHistoryTab';
 import StudentDocumentsTab from './StudentDocumentsTab';
 import { EarlierAssessments, RiskProfile } from './StudentInsights';
 import StudentAssessmentTab from './StudentAssessmentTab';
+import StudentReportView from './StudentReportView';
 import { canAssessStudents } from '../../services/studentAssessment';
 import { useAuth } from '../../contexts/AuthContext';
 import { earlierBranchNote } from '../../services/studentInsights';
@@ -38,7 +39,7 @@ import StatusPill from '../ui/StatusPill';
 import KuickpayReceivedLabel from '../finance/KuickpayReceivedLabel';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 
-type Tab = 'info' | 'attendance' | 'results' | 'fees' | 'history' | 'documents' | 'assessment';
+type Tab = 'info' | 'attendance' | 'results' | 'fees' | 'history' | 'documents' | 'assessment' | 'report';
 const TONE_COLOR = { success: Colors.success, warning: Colors.warning, error: Colors.error, neutral: Colors.text } as const;
 
 interface Props {
@@ -163,7 +164,7 @@ export default function StudentProfileScreen({ canEdit }: Props) {
       {earlierNote ? <Text style={styles.earlierNote} accessibilityRole="text">{earlierNote}</Text> : null}
 
       <SegmentedTabs<Tab> value={tab} onChange={setTab}
-        tabs={[{ value: 'info', label: 'Info' }, { value: 'attendance', label: 'Attendance' }, { value: 'results', label: 'Results' }, { value: 'fees', label: 'Fees' }, { value: 'history', label: 'History' }, { value: 'documents', label: 'Documents' }, ...(canAssess || summary.data?.has_earlier_branch_data ? [{ value: 'assessment' as const, label: 'Assessment' }] : [])]} scrollable />
+        tabs={[{ value: 'info', label: 'Info' }, { value: 'attendance', label: 'Attendance' }, { value: 'results', label: 'Results' }, { value: 'fees', label: 'Fees' }, { value: 'report', label: 'Report' }, { value: 'history', label: 'History' }, { value: 'documents', label: 'Documents' }, ...(canAssess || summary.data?.has_earlier_branch_data ? [{ value: 'assessment' as const, label: 'Assessment' }] : [])]} scrollable />
 
       {tab === 'info' && studentId ? <RiskProfile studentId={studentId} /> : null}
       {tab === 'assessment' && studentId && canAssess ? <StudentAssessmentTab studentId={studentId} /> : null}
@@ -253,6 +254,7 @@ export default function StudentProfileScreen({ canEdit }: Props) {
             </Card>
           ))
       ) : null}
+      {tab === 'report' && studentId ? <StudentReportView studentId={studentId} studentName={s.name} scroll={false} /> : null}
       {tab === 'history' ? <StudentHistoryTab studentId={s.id} awayPeriods={away} /> : null}
       {tab === 'documents' ? <StudentDocumentsTab studentId={s.id} canManage={canEdit} /> : null}
 

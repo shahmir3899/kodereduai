@@ -283,6 +283,6 @@ export function childrenLinked(count: number): string {
 // The pages a parent can open for one child, in the order the web shows its link chips.
 export const CHILD_LINKS: Array<{ path: string; label: string }> = [
   { path: '', label: 'Overview' }, { path: 'attendance', label: 'Attendance' }, { path: 'fees', label: 'Fees' },
-  { path: 'results', label: 'Results' }, { path: 'timetable', label: 'Timetable' }, { path: 'exam-schedule', label: 'Exam schedule' },
+  { path: 'results', label: 'Results' }, { path: 'report', label: 'Report' }, { path: 'timetable', label: 'Timetable' }, { path: 'exam-schedule', label: 'Exam schedule' },
   { path: 'library', label: 'Library' }, { path: 'transport', label: 'Transport' },
 ];

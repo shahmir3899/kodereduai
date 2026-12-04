@@ -99,6 +99,7 @@ const ChildLibrary = lazy(() => import('./pages/parent/ChildLibrary'))
 const ChildTransport = lazy(() => import('./pages/parent/ChildTransport'))
 const ChildExamSchedule = lazy(() => import('./pages/parent/ChildExamSchedule'))
 const ChildExamResults = lazy(() => import('./pages/parent/ChildExamResults'))
+const ChildReport = lazy(() => import('./pages/parent/ChildReport'))
 const LeaveApplication = lazy(() => import('./pages/parent/LeaveApplication'))
 const ParentMessages = lazy(() => import('./pages/parent/ParentMessages'))
 const PaymentResultPage = lazy(() => import('./pages/parent/PaymentResultPage'))
@@ -127,6 +128,7 @@ const StudentLibrary = lazy(() => import('./pages/student/StudentLibrary'))
 const StudentTransport = lazy(() => import('./pages/student/StudentTransport'))
 const StudentExamSchedule = lazy(() => import('./pages/student/StudentExamSchedule'))
 const StudentResults = lazy(() => import('./pages/student/StudentResults'))
+const StudentReport = lazy(() => import('./pages/student/StudentReport'))
 const StudentAssignments = lazy(() => import('./pages/student/StudentAssignments'))
 const StudentProfileView = lazy(() => import('./pages/student/StudentProfileView'))
 const StudentStudyHelper = lazy(() => import('./pages/student/StudentStudyHelper'))
@@ -670,6 +672,7 @@ function App() {
             <Route path="parent/children/:studentId/transport" element={<ParentRoute><ChildTransport /></ParentRoute>} />
             <Route path="parent/children/:studentId/exam-schedule" element={<ParentRoute><ChildExamSchedule /></ParentRoute>} />
             <Route path="parent/children/:studentId/results" element={<ParentRoute><ChildExamResults /></ParentRoute>} />
+            <Route path="parent/children/:studentId/report" element={<ParentRoute><ChildReport /></ParentRoute>} />
             <Route path="parent/leave" element={<ParentRoute><LeaveApplication /></ParentRoute>} />
             <Route path="parent/messages" element={<ParentRoute><ParentMessages /></ParentRoute>} />
             <Route path="parent/payment-result" element={<ParentRoute><PaymentResultPage /></ParentRoute>} />
@@ -689,6 +692,7 @@ function App() {
             <Route path="student/transport" element={<StudentRoute><StudentTransport /></StudentRoute>} />
             <Route path="student/exam-schedule" element={<StudentRoute><StudentExamSchedule /></StudentRoute>} />
             <Route path="student/results" element={<StudentRoute><StudentResults /></StudentRoute>} />
+            <Route path="student/report" element={<StudentRoute><StudentReport /></StudentRoute>} />
             <Route path="student/assignments" element={<StudentRoute><StudentAssignments /></StudentRoute>} />
             <Route path="student/profile" element={<StudentRoute><StudentProfileView /></StudentRoute>} />
             <Route path="student/study-helper" element={<StudentRoute><StudentStudyHelper /></StudentRoute>} />

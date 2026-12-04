@@ -3497,7 +3497,7 @@
             {
               "type": "step",
               "number": 3,
-              "text": "Under 'Details', choose a page for the full picture: Attendance Calendar, Fee Details, Timetable, Exam Schedule or Exam Results."
+              "text": "Under 'Details', choose a page for the full picture: Attendance Calendar, Fee Details, Timetable, Exam Schedule, Exam Results or Progress Report. The Progress Report shows attendance, skills and behaviour ratings, lessons taught and teacher remarks for a month; click 'Download PDF' to keep a copy."
             },
             {
               "type": "info_box",
@@ -3772,6 +3772,28 @@
             }
           ],
           "video": "ch16-ai-study-helper"
+        },
+        {
+          "id": "16.9",
+          "title": "My Report",
+          "slug": "my-report",
+          "content": [
+            {
+              "type": "nav_path",
+              "path": "Student Portal > My Report",
+              "href": "/student/report"
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "Open 'My Report' and choose a month (or the whole year) to see your attendance, skills and behaviour ratings, lessons taught and remarks."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "Click 'Download PDF' to save or print the report."
+            }
+          ]
         }
       ],
       "roles": [

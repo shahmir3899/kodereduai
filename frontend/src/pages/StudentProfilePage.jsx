@@ -9,6 +9,7 @@ import { useUpdateStudent } from '../hooks/useUpdateStudent'
 import { useStudentExit } from '../hooks/useStudentExit'
 import { durationLabel, singleReportFileName } from '../utils/reportFileNames'
 import { downloadInstantReport } from '../utils/downloadReport'
+import StudentReportView from '../components/StudentReportView'
 import { canManageStudentLifecycle } from '../utils/accessPolicies'
 import Spinner from '../components/ui/Spinner'
 import StudentProfileHeader from './students/profile/StudentProfileHeader'
@@ -30,7 +31,7 @@ import {
 } from './students/profile/ProfileTabs'
 import StudentOptionalFees from './students/profile/StudentOptionalFees'
 
-const TABS = ['Overview', 'Attendance', 'Fees', 'Academics', 'Assessment', 'History', 'Documents']
+const TABS = ['Overview', 'Attendance', 'Fees', 'Academics', 'Assessment', 'Report', 'History', 'Documents']
 
 export default function StudentProfilePage() {
   const { id } = useParams()
@@ -312,6 +313,7 @@ export default function StudentProfilePage() {
           )
           : <div className="text-center py-10 text-gray-500">Select an academic year to record an assessment.</div>
       )}
+      {tab === 'Report' && <StudentReportView studentId={Number(id)} studentName={student?.name} academicYearId={activeAcademicYear?.id} />}
       {tab === 'History' && <HistoryTab awayPeriods={student.away_periods} data={historyData?.data} isLoading={historyLoading} error={historyIsError ? historyError : null} />}
       {tab === 'Documents' && <DocumentsTab studentId={id} data={docsData?.data} refetch={refetchDocs} isLoading={docsLoading} error={docsIsError ? docsError : null} />}
 

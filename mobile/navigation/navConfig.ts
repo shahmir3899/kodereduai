@@ -311,6 +311,7 @@ export function buildStudentNavigation(): NavGroup[] {
         item('Timetable', '/student/timetable'),
         item('Exam Schedule', '/student/exam-schedule'),
         item('Results', '/student/results'),
+        item('My Report', '/student/report'),
         item('Assignments', '/student/assignments'),
         item('Library', '/student/library'),
         item('Transport', '/student/transport'),

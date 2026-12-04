@@ -585,6 +585,8 @@ export const insightsApi = {
 export const reportsApi = {
   generateInstant: (data: object) =>
     api.post('/api/reports/generate-instant/', data, { responseType: 'arraybuffer' }),
+  // View-only student progress report (same data as the PDF); every role, server-scoped.
+  getStudentReport: (params: Record<string, unknown>) => api.get('/api/reports/student-report/', { params }),
   // Stored reports (admin and principal only): the 50 newest, and one file by id.
   getList: () => api.get('/api/reports/list/'),
   download: (id: number) => api.get(`/api/reports/${id}/download/`, { responseType: 'arraybuffer' }),

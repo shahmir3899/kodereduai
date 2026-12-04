@@ -194,6 +194,7 @@ Redirects: /attendance/upload, /attendance/review, /attendance/records, /accurac
 | /parent/children/:studentId/fees | ChildFees.jsx | | GET children/{id}/fees/ |
 | /parent/children/:studentId/timetable | ChildTimetable.jsx | | GET children/{id}/timetable/ |
 | /parent/children/:studentId/results | ChildExamResults.jsx | | GET children/{id}/exam-results/ |
+| /parent/children/:studentId/report | ChildReport.jsx | View progress report, download PDF | GET reports/student-report/, POST reports/generate-instant/ |
 | /parent/children/:studentId/library | ChildLibrary.jsx | Child's book issues (read-only) | GET parents/children/{id}/library/ |
 | /parent/children/:studentId/transport | ChildTransport.jsx | Child's route/vehicle/stop assignment (read-only) | GET parents/children/{id}/transport/ |
 | /parent/leave | LeaveApplication.jsx | Submit leave | POST leave-requests/ |
@@ -208,6 +209,7 @@ Redirects: /attendance/upload, /attendance/review, /attendance/records, /accurac
 | /student/fees | StudentFees.jsx | View fees, Kuickpay bill card (`KuickpayBillCard`) | GET portal/fees/, portal/kuickpay-bill/ |
 | /student/timetable | StudentTimetable.jsx | View timetable | GET portal/timetable/ |
 | /student/results | StudentResults.jsx | View results | GET portal/results/ |
+| /student/report | StudentReport.jsx | View own progress report, download PDF | GET reports/student-report/ |
 | /student/assignments | StudentAssignments.jsx | View assignments | GET portal/assignments/ |
 | /student/library | StudentLibrary.jsx | View own book issues (read-only) | GET portal/library/ |
 | /student/transport | StudentTransport.jsx | View own route/vehicle/stop assignment (read-only) | GET portal/transport/ |

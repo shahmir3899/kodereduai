@@ -10,9 +10,10 @@ const TABS: TabSpec[] = [
 ];
 
 // Opened from More or the Home screen; no tab of their own.
-const HIDDEN = ['my-profile', 'attendance', 'fees', 'exam-schedule', 'library', 'transport', 'ai-helper', 'profile', 'inbox', 'change-password'];
+const HIDDEN = ['report', 'my-profile', 'attendance', 'fees', 'exam-schedule', 'library', 'transport', 'ai-helper', 'profile', 'inbox', 'change-password'];
 
 const TITLES: Record<string, string> = {
+  report: 'My Report',
   'my-profile': 'My Profile',
   attendance: 'Attendance',
   fees: 'Fees',

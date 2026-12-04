@@ -6,6 +6,8 @@ Tracks what appears in the PDF "Student Report" and exactly where each piece of 
   - `get_data()` — pulls everything from the DB into one dict
   - `render_pdf(data)` — lays it out with reportlab (pure Python PDF, no HTML/CSS template)
 - **Triggered from:** `backend/reports/views.py` (`InstantReportView`, `GENERATOR_MAP['STUDENT_COMPREHENSIVE']`)
+- **On-screen view:** `GET /api/reports/student-report/` (`reports.views.StudentReportView`) returns the same `get_data()` dict as JSON (image bytes dropped, `photo_url`/`school_logo_url` added). Shown by the shared web `components/StudentReportView.jsx` (staff profile Report tab, `/parent/children/:id/report`, `/student/report`) and phone `components/students/StudentReportView.tsx`.
+- **Who may see it (view and PDF):** `reports.views.can_view_student_report` — admins (own school), teachers (own scope), parents (own children only), students (self only). Assessments appear as soon as a teacher saves them (no approval step).
 - **Params accepted:** `student_id` (required), `academic_year`, `date_from`/`date_to` (optional — narrows attendance/exams/lessons; fees always show a fixed 12-month window regardless)
 
 ## 1. Header / Letterhead

@@ -343,6 +343,7 @@ export function buildStudentNavigation(I) {
   { type: 'item', name: 'Timetable', href: '/student/timetable', icon: I.ClockIcon },
   { type: 'item', name: 'Exam Schedule', href: '/student/exam-schedule', icon: I.CalendarIcon },
   { type: 'item', name: 'Results', href: '/student/results', icon: I.ChartIcon },
+  { type: 'item', name: 'My Report', href: '/student/report', icon: I.ChartIcon },
   { type: 'item', name: 'Assignments', href: '/student/assignments', icon: I.PencilIcon },
   { type: 'item', name: 'Library', href: '/student/library', icon: I.LibraryIcon },
   { type: 'item', name: 'Transport', href: '/student/transport', icon: I.TruckIcon },
