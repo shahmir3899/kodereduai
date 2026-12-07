@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseShortcut } from '../../services/examsAdmin';
 import {
-  View, Text, FlatList, TextInput, Switch, TouchableOpacity, KeyboardAvoidingView, Platform, StyleSheet,
+  View, Text, FlatList, ScrollView, TextInput, Switch, TouchableOpacity, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +12,10 @@ import {
   rosterParams, setAbsent, setMarks, setRemarks, summarize, validateRows,
   type ExamLite, type ExamSubjectLite, type MarkRow, type RosterStudent, type SavedMark,
 } from '../../services/marksEntry';
+import {
+  questionMarksPayload, questionState, rowsLosingQuestionMarks, savedByQuestion, savedByTotal, setQuestionMark,
+  unsavedQuestionRows, type MarkingScheme,
+} from '../../services/questionMarks';
 import type { ClassOption } from '../../services/attendanceEntry';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
@@ -23,9 +27,13 @@ import ErrorState from '../ui/ErrorState';
 import EmptyState from '../ui/EmptyState';
 import { shortList, useToast } from '../ui/Toast';
 import { confirm } from '../ui/confirm';
+import SegmentedTabs from '../ui/SegmentedTabs';
+import QuestionMarksCard from './QuestionMarksCard';
 import ScopeBadge from '../teacher/ScopeBadge';
 import { useTeacherScope } from '../../hooks/useTeacher';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
+
+interface SaveResult { created?: number; updated?: number; errors?: Array<{ student_id?: number; error?: string }> }
 
 interface Props {
   // Teachers pass the sections they are assigned to; admins leave it out and get every class.
@@ -33,7 +41,8 @@ interface Props {
 }
 
 // Same flow as the web's Marks Entry page: class, exam type, exam, subject, then a marks grid
-// saved in one request. Needs a connection to save (no offline writes).
+// saved in one request; or, for a subject with a marking scheme, one student's questions at a time, saved as you move on.
+// Needs a connection to save (no offline writes).
 export default function MarksEntryScreen({ classOptions }: Props) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -49,6 +58,12 @@ export default function MarksEntryScreen({ classOptions }: Props) {
   const [rows, setRows] = useState<MarkRow[]>([]);
   const [baseline, setBaseline] = useState<MarkRow[]>([]);
   const [openRemarks, setOpenRemarks] = useState<Set<number>>(new Set());
+  const [totalOnly, setTotalOnly] = useState(false);
+  const [studentIndex, setStudentIndex] = useState(0);
+  const scroller = useRef<ScrollView>(null);
+  const cardTop = useRef(0);
+  const subjectIdRef = useRef<number | null>(null);
+  subjectIdRef.current = subjectId;
   const rowsRef = useRef<MarkRow[]>([]);
   const baselineRef = useRef<MarkRow[]>([]);
   const appliedKey = useRef('');
@@ -108,9 +123,19 @@ export default function MarksEntryScreen({ classOptions }: Props) {
     listOf<SavedMark>((await examinationsApi.getMarks({ exam_subject: subjectId, page_size: 9999 })).data),
   { enabled: !!subjectId, staleTime: 0 });
 
-  const rosterQ = useScopedQuery('marksRoster', [examId], async () =>
-    listOf<RosterStudent>((await studentsApi.getStudents(rosterParams(exam!))).data),
+  // Teachers (classOptions given) ask for the subject's own list: the students list shows a subject teacher nobody.
+  const rosterQ = useScopedQuery('marksRoster', [examId, classOptions ? subjectId : null], async () =>
+    listOf<RosterStudent>((await (classOptions ? examinationsApi.getMarksRoster(subjectId!) : studentsApi.getStudents(rosterParams(exam!)))).data),
   { enabled: !!exam && !!subjectId, staleTime: 0 });
+
+  // Marks by question: open once the subject's questions add up to its total.
+  const hasScheme = !!subject?.has_marking_scheme;
+  const schemeQ = useScopedQuery('markingScheme', [subjectId], async () =>
+    (await examinationsApi.getMarkingScheme(subjectId!)).data as MarkingScheme,
+  { enabled: !!subjectId && hasScheme, staleTime: 0 });
+  const scheme = hasScheme ? schemeQ.data : undefined;
+  const questions = scheme?.rows ?? [];
+  const byQuestion = !!scheme?.ready && !totalOnly;
 
   // Build the grid once per subject, and again when fresher data arrives, but never over marks
   // the user has already typed.
@@ -150,6 +175,8 @@ export default function MarksEntryScreen({ classOptions }: Props) {
     setRows([]);
     setBaseline([]);
     setOpenRemarks(new Set());
+    setTotalOnly(false);
+    setStudentIndex(0);
     appliedKey.current = '';
   };
   const pick = async (from: 'class' | 'type' | 'exam' | 'subject', id: number) => {
@@ -161,34 +188,114 @@ export default function MarksEntryScreen({ classOptions }: Props) {
     else setSubjectId(id);
   };
 
+  // What the server now holds becomes the baseline. Rejected rows keep what was typed but stay unsaved, so Save stays
+  // available for them; so does anything typed while the request was on its way.
+  const applySaved = (forSubject: number, sent: MarkRow[], res: SaveResult, saved: (row: MarkRow, base: MarkRow) => MarkRow) => {
+    if (subjectIdRef.current !== forSubject) return;
+    const rejected = new Set((res.errors ?? []).map((e) => e.student_id));
+    const base = new Map(baselineRef.current.map((r) => [r.studentId, r]));
+    const done = new Map(sent.filter((r) => !rejected.has(r.studentId))
+      .map((r) => [r.studentId, { sent: r, saved: saved(r, base.get(r.studentId) ?? r) }]));
+    baselineRef.current = baselineRef.current.map((r) => done.get(r.studentId)?.saved ?? r);
+    setBaseline(baselineRef.current);
+    setRows((now) => now.map((r) => {
+      const d = done.get(r.studentId);
+      if (!d) return r;
+      // In the question view the total is not typed, so it always follows the server.
+      return r === d.sent ? d.saved : byQuestion ? { ...r, marks: d.saved.marks } : r;
+    }));
+  };
+  const onSaveError = (error: any) => {
+    if (!error?.response) toast.error('No connection. Check your internet and try again.');
+    else toast.error(error.response?.data?.detail || 'Could not save marks.');
+  };
+  const showRejected = (res: SaveResult, sent: MarkRow[]) => {
+    const rejected = res.errors ?? [];
+    if (rejected.length > 0) toast.error(`${rejected.length} row(s) not saved:\n${shortList(describeRejected(rejected, sent))}`);
+    return rejected.length > 0;
+  };
+
   const save = useMutation({
-    mutationFn: async () => (await examinationsApi.bulkEntryMarks(buildMarksPayload(subjectId!, rowsRef.current))).data as {
-      created?: number; updated?: number; errors?: Array<{ student_id?: number; error?: string }>;
+    mutationFn: async () => {
+      const sent = rowsRef.current;
+      const res = (await examinationsApi.bulkEntryMarks(buildMarksPayload(subjectId!, sent))).data as SaveResult;
+      return { forSubject: subjectId!, sent, res };
     },
-    onSuccess: (res) => {
-      const rejected = res.errors ?? [];
-      const rejectedIds = new Set(rejected.map((e) => e.student_id));
-      // Rejected rows keep what was typed but stay unsaved, so Save stays available for them.
-      const oldBase = new Map(baselineRef.current.map((r) => [r.studentId, r]));
-      setBaseline(rowsRef.current.map((r) => (rejectedIds.has(r.studentId) ? oldBase.get(r.studentId) ?? r : r)));
+    onSuccess: ({ forSubject, sent, res }) => {
+      applySaved(forSubject, sent, res, savedByTotal);
       queryClient.invalidateQueries({ queryKey: ['examMarks'] });
-      if (rejected.length > 0) {
-        toast.error(`${rejected.length} row(s) not saved:\n${shortList(describeRejected(rejected, rowsRef.current))}`);
-        return;
-      }
-      toast.success(`Saved: ${res.created ?? 0} added, ${res.updated ?? 0} updated.`);
+      if (!showRejected(res, sent)) toast.success(`Saved: ${res.created ?? 0} added, ${res.updated ?? 0} updated.`);
     },
-    onError: (error: any) => {
-      if (!error?.response) toast.error('No connection. Check your internet and try again.');
-      else toast.error(error.response?.data?.detail || 'Could not save marks.');
-    },
+    onError: onSaveError,
   });
+
+  // One at a time (scope), so a quick Next, Previous, Next cannot land out of order. Each save takes everything not yet
+  // saved, so a student whose save failed goes again with the next one.
+  const saveQuestions = useMutation({
+    scope: { id: 'question-marks' },
+    mutationFn: async ({ forSubject }: { forSubject: number; last: boolean }) => {
+      if (subjectIdRef.current !== forSubject) return null;
+      const sent = unsavedQuestionRows(rowsRef.current, baselineRef.current, questions);
+      if (sent.length === 0) return null;
+      const res = (await examinationsApi.bulkEntryMarks(questionMarksPayload(forSubject, sent, questions))).data as SaveResult;
+      return { sent, res };
+    },
+    onSuccess: (done, { forSubject, last }) => {
+      if (done) {
+        applySaved(forSubject, done.sent, done.res, (row, base) => savedByQuestion(row, base, questions));
+        // Only marked old: fetching the whole class again after every student would be wasted data.
+        queryClient.invalidateQueries({ queryKey: ['examMarks'], refetchType: 'none' });
+        if (showRejected(done.res, done.sent)) {
+          schemeQ.refetch(); // the questions may have been changed on the website meanwhile
+          return;
+        }
+      }
+      if (last) toast.success('Marks saved.');
+    },
+    onError: onSaveError,
+  });
+
+  const saveTotals = async () => {
+    const losing = rowsLosingQuestionMarks(rows, baseline);
+    if (losing.length > 0) {
+      const names = `${losing.slice(0, 3).map((r) => r.name).join(', ')}${losing.length > 3 ? '…' : ''}`;
+      const ok = await confirm({
+        title: 'Remove marks by question?',
+        message: `You changed the total of ${losing.length} student${losing.length === 1 ? '' : 's'} (${names}) whose marks were entered by question. Saving keeps the new total and removes their question marks.`,
+        confirmLabel: 'Save totals', destructive: true,
+      });
+      if (!ok) return;
+    }
+    save.mutate();
+  };
+
+  const changeMode = async (next: boolean) => {
+    if (next === totalOnly || !(await discardOk())) return;
+    setRows(baselineRef.current);
+    setTotalOnly(next);
+  };
+
+  const shownIndex = Math.min(studentIndex, rows.length - 1);
+  const student = byQuestion ? rows[shownIndex] : undefined;
+  const unsaved = byQuestion ? unsavedQuestionRows(rows, baseline, questions).length : 0;
+  const goTo = (index: number) => {
+    if (!student || !subjectId) return;
+    if (!student.isAbsent && questionState(student, questions).invalid) {
+      toast.error(`Correct the marks of ${student.name} first.`);
+      return;
+    }
+    const last = index >= rows.length;
+    if (unsaved > 0 || last) saveQuestions.mutate({ forSubject: subjectId, last });
+    if (last) return;
+    setStudentIndex(index);
+    scroller.current?.scrollTo({ y: Math.max(0, cardTop.current - Spacing.sm), animated: false });
+  };
 
   if (classesLoading) return <Skeleton />;
   if (!year.current) return <EmptyState title="No academic session" message="Set a current academic year on the web app first." />;
   if (options.length === 0) return <EmptyState title="No classes" message="There are no classes to show." />;
 
-  const loadingGrid = !!subjectId && (savedQ.isLoading || rosterQ.isLoading);
+  const loadingGrid = !!subjectId && (savedQ.isLoading || rosterQ.isLoading || (hasScheme && schemeQ.isLoading));
   const gridFailed = !!subjectId && rows.length === 0 && (savedQ.isError || rosterQ.isError);
 
   const header = (
@@ -205,6 +312,16 @@ export default function MarksEntryScreen({ classOptions }: Props) {
         disabled={!examId} />
 
       {exam && subject ? <ScopeBadge scope={scope.classify(exam.class_obj, subject.subject)} /> : null}
+      {scheme && !scheme.ready ? (
+        <Text style={styles.note}>The questions of this paper do not add up to the exam total of {scheme.total_marks}, so marks by question are not open yet. Fix it on the website: Marks Entry, Edit questions.</Text>
+      ) : null}
+      {hasScheme && schemeQ.isError && !scheme ? (
+        <Text style={styles.note}>The questions could not be loaded, so only totals can be entered now.</Text>
+      ) : null}
+      {scheme?.ready && rows.length > 0 ? (
+        <SegmentedTabs value={totalOnly ? 'total' : 'question'} onChange={(v) => changeMode(v === 'total')}
+          tabs={[{ value: 'question', label: 'By question' }, { value: 'total', label: 'Total only' }]} />
+      ) : null}
       {subject && rows.length > 0 ? (
         <View style={styles.info}>
           <Text style={styles.infoText}>Total <Text style={styles.bold}>{subject.total_marks}</Text>  ·  Passing <Text style={styles.bold}>{subject.passing_marks}</Text></Text>
@@ -218,72 +335,96 @@ export default function MarksEntryScreen({ classOptions }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <FlatList
-        data={subjectId && !loadingGrid && !gridFailed ? rows : []}
-        keyExtractor={(r) => String(r.studentId)}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={header}
-        ListEmptyComponent={
-          !subjectId ? <EmptyState title="Pick a subject" message="Choose a class, exam type, exam and subject to enter marks." />
-            : loadingGrid ? <Skeleton />
-            : gridFailed ? <ErrorState onRetry={() => { savedQ.refetch(); rosterQ.refetch(); }} />
-            : <EmptyState title="No students" message="No students are enrolled for this exam." />
-        }
-        renderItem={({ item }) => {
-          const error = errors[item.studentId];
-          const result = resultOf(item, passing);
-          const remarksOpen = openRemarks.has(item.studentId) || item.remarks !== '';
-          return (
-            <View style={[styles.row, item.isAbsent && styles.rowAbsent]}>
-              <View style={styles.top}>
-                <View style={styles.who}>
-                  <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-                  {item.roll ? <Text style={styles.roll}>Roll {item.roll}</Text> : null}
+      {student && !loadingGrid ? (
+        <ScrollView ref={scroller} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {header}
+          <View onLayout={(e) => { cardTop.current = e.nativeEvent.layout.y; }}>
+            <QuestionMarksCard
+              rows={rows} index={shownIndex} questions={questions} total={total} passing={passing}
+              savedTotal={baseline.find((r) => r.studentId === student.studentId)?.marks ?? ''}
+              onGo={goTo}
+              onMark={(k, text) => setRows((r) => setQuestionMark(r, student.studentId, k, text))}
+              onAbsent={(v) => setRows((r) => setAbsent(r, student.studentId, v))}
+              onRemarks={(text) => setRows((r) => setRemarks(r, student.studentId, text))}
+            />
+            <Text style={styles.state} accessibilityLiveRegion="polite">
+              {saveQuestions.isPending ? 'Saving…' : unsaved > 0 ? `Not saved yet. ${shownIndex === rows.length - 1 ? 'Save' : 'Next'} saves it.` : 'Everything is saved.'}
+            </Text>
+          </View>
+        </ScrollView>
+      ) : (
+        <FlatList
+          data={subjectId && !loadingGrid && !gridFailed ? rows : []}
+          keyExtractor={(r) => String(r.studentId)}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={header}
+          ListEmptyComponent={
+            !subjectId ? <EmptyState title="Pick a subject" message="Choose a class, exam type, exam and subject to enter marks." />
+              : loadingGrid ? <Skeleton />
+              : gridFailed ? <ErrorState onRetry={() => { savedQ.refetch(); rosterQ.refetch(); }} />
+              : <EmptyState title="No students" message="No students are enrolled for this exam." />
+          }
+          renderItem={({ item }) => {
+            const error = errors[item.studentId];
+            const result = resultOf(item, passing);
+            const remarksOpen = openRemarks.has(item.studentId) || item.remarks !== '';
+            return (
+              <View style={[styles.row, item.isAbsent && styles.rowAbsent]}>
+                <View style={styles.top}>
+                  <View style={styles.who}>
+                    <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+                    {item.roll ? <Text style={styles.roll}>Roll {item.roll}</Text> : null}
+                  </View>
+                  <TextInput
+                    style={[styles.input, error ? styles.inputError : null, item.isAbsent && styles.inputOff,
+                      result === 'fail' && styles.fail, result === 'pass' && styles.pass]}
+                    value={item.marks}
+                    editable={!item.isAbsent}
+                    onChangeText={(t) => setRows((r) => setMarks(r, item.studentId, t.replace(',', '.')))}
+                    keyboardType="decimal-pad"
+                    placeholder={item.isAbsent ? 'Abs' : '—'}
+                    placeholderTextColor={Colors.textTertiary}
+                    maxLength={6}
+                    selectTextOnFocus
+                    accessibilityLabel={`Marks for ${item.name}`}
+                  />
+                  <View style={styles.absent}>
+                    <Text style={styles.absentLabel}>Absent</Text>
+                    <Switch value={item.isAbsent} onValueChange={(v) => setRows((r) => setAbsent(r, item.studentId, v))}
+                      trackColor={{ true: Colors.error, false: Colors.border }} />
+                  </View>
                 </View>
-                <TextInput
-                  style={[styles.input, error ? styles.inputError : null, item.isAbsent && styles.inputOff,
-                    result === 'fail' && styles.fail, result === 'pass' && styles.pass]}
-                  value={item.marks}
-                  editable={!item.isAbsent}
-                  onChangeText={(t) => setRows((r) => setMarks(r, item.studentId, t.replace(',', '.')))}
-                  keyboardType="decimal-pad"
-                  placeholder={item.isAbsent ? 'Abs' : '—'}
-                  placeholderTextColor={Colors.textTertiary}
-                  maxLength={6}
-                  selectTextOnFocus
-                  accessibilityLabel={`Marks for ${item.name}`}
-                />
-                <View style={styles.absent}>
-                  <Text style={styles.absentLabel}>Absent</Text>
-                  <Switch value={item.isAbsent} onValueChange={(v) => setRows((r) => setAbsent(r, item.studentId, v))}
-                    trackColor={{ true: Colors.error, false: Colors.border }} />
-                </View>
+                {error ? <Text style={styles.error}>{error}</Text> : null}
+                {remarksOpen ? (
+                  <TextInput
+                    style={styles.remarks}
+                    value={item.remarks}
+                    onChangeText={(t) => setRows((r) => setRemarks(r, item.studentId, t))}
+                    placeholder="Remarks"
+                    placeholderTextColor={Colors.textTertiary}
+                  />
+                ) : (
+                  <TouchableOpacity accessibilityRole="button" onPress={() => setOpenRemarks((s) => new Set(s).add(item.studentId))}>
+                    <Text style={styles.addRemarks}>+ Remarks</Text>
+                  </TouchableOpacity>
+                )}
               </View>
-              {error ? <Text style={styles.error}>{error}</Text> : null}
-              {remarksOpen ? (
-                <TextInput
-                  style={styles.remarks}
-                  value={item.remarks}
-                  onChangeText={(t) => setRows((r) => setRemarks(r, item.studentId, t))}
-                  placeholder="Remarks"
-                  placeholderTextColor={Colors.textTertiary}
-                />
-              ) : (
-                <TouchableOpacity accessibilityRole="button" onPress={() => setOpenRemarks((s) => new Set(s).add(item.studentId))}>
-                  <Text style={styles.addRemarks}>+ Remarks</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          );
-        }}
-      />
+            );
+          }}
+        />
+      )}
 
-      {subject && rows.length > 0 ? (
+      {student && !loadingGrid ? (
+        <View style={[styles.footer, styles.footerRow]}>
+          <Button title="Previous" variant="outline" size="lg" style={styles.flex} disabled={shownIndex === 0} onPress={() => goTo(shownIndex - 1)} />
+          <Button title={shownIndex === rows.length - 1 ? 'Save' : 'Next'} size="lg" style={styles.flex} onPress={() => goTo(shownIndex + 1)} />
+        </View>
+      ) : subject && rows.length > 0 && !loadingGrid ? (
         <View style={styles.footer}>
           <Button
             title={errorCount > 0 ? `Fix ${errorCount} mark${errorCount === 1 ? '' : 's'} to save` : 'Save marks'}
-            onPress={() => save.mutate()}
+            onPress={saveTotals}
             loading={save.isPending}
             disabled={!dirty || errorCount > 0}
             fullWidth
@@ -324,6 +465,10 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.md,
     paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, fontSize: FontSize.sm, color: Colors.text,
   },
+  note: { fontSize: FontSize.sm, color: Colors.warningText, backgroundColor: Colors.warningLight, borderRadius: BorderRadius.md, padding: Spacing.md, marginBottom: Spacing.md },
+  state: { fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center' },
+  flex: { flex: 1 },
+  footerRow: { flexDirection: 'row', gap: Spacing.sm },
   footer: {
     position: 'absolute', left: 0, right: 0, bottom: 0, padding: Spacing.lg, backgroundColor: Colors.surface,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border,

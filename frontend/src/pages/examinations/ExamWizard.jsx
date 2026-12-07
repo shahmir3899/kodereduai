@@ -1,3 +1,4 @@
+import ExamOffDays from './ExamOffDays'
 import { useState, useMemo, useEffect } from 'react'
 import Field from '../../components/ui/Field'
 import Badge from '../../components/ui/Badge'
@@ -495,10 +496,13 @@ export default function ExamWizard({ onClose, onSuccess }) {
     setStep(s => Math.max(s - 1, 1))
   }
 
-  const handleSubmit = () => {
+  // null = not chosen yet: the server's default for this exam type applies.
+  const [offDays, setOffDays] = useState({ auto_off_days: null, off_after_last_paper: false })
+
+  const buildDateSheetList = () => {
     // Convert date_sheet from { "classId_subjectId": {exam_date, start_time, end_time} }
     // to list of { class_id, subject_id, exam_date, start_time, end_time } (only rows with a date)
-    const dateSheetList = Object.entries(wizardData.date_sheet)
+    return Object.entries(wizardData.date_sheet)
       .filter(([, val]) => val.exam_date)
       .map(([key, val]) => {
         const [unit_id, subject_id] = key.split('_').map(Number)
@@ -510,6 +514,9 @@ export default function ExamWizard({ onClose, onSuccess }) {
           end_time: val.end_time || null,
         }
       })
+  }
+
+  const handleSubmit = () => {
     const payload = {
       academic_year: parseInt(wizardData.academic_year),
       term: wizardData.term ? parseInt(wizardData.term) : null,
@@ -527,7 +534,9 @@ export default function ExamWizard({ onClose, onSuccess }) {
       default_total_marks: parseFloat(wizardData.default_total_marks) || 100,
       default_passing_marks: parseFloat(wizardData.default_passing_marks) || 33,
       fail_threshold_subjects: parseInt(wizardData.fail_threshold_subjects, 10) || 3,
-      date_sheet: dateSheetList,
+      date_sheet: buildDateSheetList(),
+      ...(offDays.auto_off_days === null ? {} : { auto_off_days: offDays.auto_off_days }),
+      off_after_last_paper: offDays.off_after_last_paper,
     }
     wizardMut.mutate(payload)
   }
@@ -999,6 +1008,20 @@ export default function ExamWizard({ onClose, onSuccess }) {
                   </div>
                 </div>
               )}
+
+              {dateSheetCount > 0 && (
+                <ExamOffDays
+                  request={{
+                    academic_year: parseInt(wizardData.academic_year),
+                    exam_type: parseInt(wizardData.exam_type),
+                    end_date: wizardData.end_date || null,
+                    date_sheet: buildDateSheetList(),
+                  }}
+                  auto={offDays.auto_off_days}
+                  after={offDays.off_after_last_paper}
+                  onChange={(patch) => setOffDays(prev => ({ ...prev, ...patch }))}
+                />
+              )}
             </div>
           )}
 
@@ -1013,6 +1036,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
               <h3 className="text-lg font-semibold text-gray-900 mb-1">Exams Created</h3>
               <p className="text-sm text-gray-600 mb-1">
                 {wizardMut.data?.data?.exams_created || 0} exams with {wizardMut.data?.data?.subjects_created || 0} subject entries
+                {wizardMut.data?.data?.off_days_created > 0 && `, and ${wizardMut.data.data.off_days_created} off day(s) on the calendar`}
               </p>
               <p className="text-xs text-gray-500 mb-6">You can now enter marks, set up the date sheet, or publish when ready.</p>
               <button onClick={() => { onSuccess?.(); onClose() }} className="btn-primary px-6 py-2 text-sm">

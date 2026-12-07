@@ -81,6 +81,7 @@ const ReportCardPage = lazy(() => import('./pages/examinations/ReportCardPage'))
 const GradeScalePage = lazy(() => import('./pages/examinations/GradeScalePage'))
 const AssessmentsPage = lazy(() => import('./pages/academics/AssessmentsPage'))
 const QuestionPaperBuilderPage = lazy(() => import('./pages/examinations/QuestionPaperBuilderPage'))
+const WordPaperPage = lazy(() => import('./pages/examinations/WordPaperPage'))
 const ExamPapersPage = lazy(() => import('./pages/examinations/ExamPapersPage'))
 const WorksheetsPage = lazy(() => import('./pages/examinations/WorksheetsPage'))
 const WorksheetBuilderPage = lazy(() => import('./pages/examinations/WorksheetBuilderPage'))
@@ -631,6 +632,7 @@ function App() {
             <Route path="academics/grade-scale" element={<SchoolRoute><ModuleRoute module="examinations"><AdminPrincipalRoute><GradeScalePage /></AdminPrincipalRoute></ModuleRoute></SchoolRoute>} />
             <Route path="academics/paper-builder" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><QuestionPaperBuilderPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />
             <Route path="academics/papers" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><ExamPapersPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />
+            <Route path="academics/papers/from-word" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><WordPaperPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />
             <Route path="examinations/papers/:paperId" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><QuestionPaperBuilderPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />
             <Route path="academics/papers/:paperId/responses" element={<SchoolRoute><ModuleRoute module="examinations"><StudentResponsePage /></ModuleRoute></SchoolRoute>} />
             <Route path="academics/worksheets" element={<SchoolRoute><CapabilityRoute module="examinations" capability="paper_builder"><PaperBuilderRoute><WorksheetsPage /></PaperBuilderRoute></CapabilityRoute></SchoolRoute>} />

@@ -60,7 +60,7 @@ export default function PapersScreen() {
   React.useEffect(() => { setSelected([]); }, [filterKey]);
   const rowIds = rows.map((r) => r.id);
 
-  const open = (id?: number) => router.push({ pathname: `${base}/paper-builder`, ...(id ? { params: { id } } : {}) } as Href);
+  const open = (id?: number) => router.push({ pathname: `${base}/paper-builder`, params: id ? { id } : { fresh: String(Date.now()) } } as Href);
 
   const share = async (p: Paper) => {
     setBusy(p.id);
@@ -126,6 +126,7 @@ export default function PapersScreen() {
       )}
       <View style={styles.actions}>
         <Button title="+ New paper" size="sm" onPress={() => open()} />
+        <Button title="Upload Word paper" size="sm" variant="outline" onPress={() => router.push(`${base}/word-paper` as Href)} />
         <Button title={selecting ? 'Done selecting' : 'Select'} size="sm" variant="outline" onPress={() => { setSelecting((v) => !v); setSelected([]); }} />
       </View>
       {selecting ? (

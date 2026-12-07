@@ -47,6 +47,7 @@ body { margin: 0; color: #1f2937; font: 11pt "Trebuchet MS", "Segoe UI", Arial, 
 .office table { width: 100%%; border-collapse: collapse; table-layout: fixed; }
 .office td, .office th { border: 1.5px solid #1f2937; height: 7.5mm; text-align: center; font-size: 10pt; font-weight: 700; }
 .office th:first-child, .office td:first-child { width: 16%%; }
+.office th:last-child, .office td:last-child { width: 9%%; }
 .office .sign { display: flex; justify-content: flex-end; align-items: flex-end; gap: 2mm; margin-top: 3mm; font-weight: 700; }
 .office .sign i { width: 35mm; border-bottom: 1.5px solid #1f2937; height: 5mm; }
 .q { break-inside: avoid; padding: 0 0 3mm; margin-bottom: 3mm; border-bottom: 1px dashed #cbd5e1; }

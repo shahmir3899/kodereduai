@@ -8,18 +8,15 @@ from functools import lru_cache
 from html import escape
 from typing import Any, Dict, List, Sequence, Tuple
 
-from .urdu import URDU_FONT, font_path, has_urdu
+from .urdu import FONT_DIR, URDU_FONT, font_path, has_urdu
 
 INK = '#1f2937'
 LIGHT = '#cbd5e1'
 DASH = (6, 5)
 
-# Latin text in Word drawings uses whichever of these the machine has (Urdu text uses the bundled Nastaliq
-# font). TODO before go-live: ship a Latin font file too so Render (Linux) and Windows draw the same letters.
-_FONT_FILES = {
-    True: ('trebucbd.ttf', 'arialbd.ttf', 'DejaVuSans-Bold.ttf'),
-    False: ('trebuc.ttf', 'arial.ttf', 'DejaVuSans.ttf'),
-}
+# Latin text in Word drawings: Fira Sans, shipped in fonts/ (as the Urdu font is), so Render (Linux) and Windows draw the
+# same letters. It is close to Trebuchet, which the page asks the browser for.
+_FONT_FILES = {True: 'FiraSans-Bold.ttf', False: 'FiraSans-Regular.ttf'}
 
 
 class Scene:
@@ -207,12 +204,7 @@ def _font(size: int, bold: bool, urdu: bool = False):
     from PIL import ImageFont
     if urdu:
         return ImageFont.truetype(str(font_path(bold)), size)
-    for name in _FONT_FILES[bold]:
-        try:
-            return ImageFont.truetype(name, size)
-        except OSError:
-            continue
-    return ImageFont.load_default(size)
+    return ImageFont.truetype(str(FONT_DIR / _FONT_FILES[bool(bold)]), size)
 
 
 @lru_cache(maxsize=1)

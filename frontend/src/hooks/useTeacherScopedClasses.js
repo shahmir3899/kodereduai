@@ -36,9 +36,15 @@ export default function useTeacherScopedClasses({
     if (!myClasses.length) return []
 
     if (academicYearId && sessionClasses?.length) {
-      const allowedMasterClassIds = new Set(myClasses.map((c) => Number(c.id)))
+      // session_class_ids (marks entry): only these sections of the class; left out or null = all of them.
+      const allowed = new Map(myClasses.map((c) => [Number(c.id), c.session_class_ids]))
+      const isMine = (sc) => {
+        if (!allowed.has(Number(sc.class_obj))) return false
+        const sections = allowed.get(Number(sc.class_obj))
+        return !sections || sections.includes(Number(sc.id))
+      }
       const scoped = sessionClasses
-        .filter((sc) => allowedMasterClassIds.has(Number(sc.class_obj)))
+        .filter(isMine)
         .map((sc) => ({
           id: sc.id,
           class_obj: sc.class_obj,

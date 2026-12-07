@@ -212,12 +212,12 @@ export function scanMarks(blocks: Block[], registry: Registry | null | undefined
 }
 
 /** The marks line under the review, or null when the photo showed no total. */
-export function marksCheck(marks: number, printedTotal: unknown): { ok: boolean; text: string } | null {
+export function marksCheck(marks: number, printedTotal: unknown, word = false, name: 'paper' | 'exam' = 'paper'): { ok: boolean; text: string } | null {
   const total = Number(printedTotal) || null;
   if (!total) return null;
   return marks === total
-    ? { ok: true, text: `${marks} / ${total} marks: the questions add up to the total on the paper.` }
-    : { ok: false, text: `The questions add up to ${marks} marks; the paper says ${total}. Check the marks in the editor.` };
+    ? { ok: true, text: `${marks} / ${total} marks: the questions add up to the ${name === 'exam' ? 'exam total' : 'total on the paper'}.` }
+    : { ok: false, text: `The questions add up to ${marks} marks; the ${name} says ${total}. Check the marks ${word ? 'above' : 'in the editor'}.` };
 }
 
 export function scanSummary(result: BlockScanResult, pageCount: number): string {
@@ -226,6 +226,26 @@ export function scanSummary(result: BlockScanResult, pageCount: number): string 
   const pics = result.pictures ?? {};
   const pictureLine = pics.library || pics.cropped ? ` Pictures: ${pics.library || 0} from the library, ${pics.cropped || 0} cut from the photo.` : '';
   return `${n} question${n === 1 ? '' : 's'} read from ${pages} page${pages === 1 ? '' : 's'}.${pictureLine} Untick anything that is wrong; you can fix the rest in the editor.`;
+}
+
+/** The first line of a Word paper's review. */
+export function wordSummary(count: number): string {
+  return `${count} question${count === 1 ? '' : 's'} read from the Word file. Check each question number and its marks. Switch off anything that is wrong; you can fix the wording in the editor.`;
+}
+
+/** The marks typed in the review; null when blank or not a number. */
+export function scanMarkFromText(text: string): number | null {
+  const n = Number(text.trim().replace(',', '.'));
+  return text.trim() !== '' && Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export const WORD_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Why a chosen file cannot be a Word paper, or null. Checked by name: phones report many types for a .docx. */
+export function wordFileProblem(name: string, size: number | null | undefined): string | null {
+  if (!name.toLowerCase().endsWith('.docx')) return 'Choose a Word .docx file. In Word: File, Save As, "Word Document (.docx)".';
+  if (size && size > WORD_MAX_BYTES) return 'The Word file is too big (10 MB at most).';
+  return null;
 }
 
 /** "Q3 · Count and write · page 2" for one review card (headings are not numbered). */
@@ -246,6 +266,13 @@ export function scanCardLine(block: Block, number: number | null, registry: Regi
  * The "still to fill" list from a refused print, PDF, Word or answer key: a draft is printed only once nothing is
  * left to fill (server print_problems, Structure step). Word answers come back as bytes. Null for other errors.
  */
+/** The "Still to fill" lines of a refused Ready or Published, or null when it was refused for another reason. */
+export function stillToFillFromStatus(error: unknown): string[] | null {
+  const list = (error as { response?: { data?: { status?: unknown } } })?.response?.data?.status;
+  const lines = Array.isArray(list) ? list.map(String).filter((line) => line.startsWith('Still to fill')) : [];
+  return lines.length ? lines.map((line) => line.replace(/^Still to fill: /, '')) : null;
+}
+
 export function stillToFillFromError(error: unknown): string[] | null {
   let data = (error as { response?: { data?: unknown } })?.response?.data;
   if (data instanceof ArrayBuffer) {

@@ -153,6 +153,7 @@ Admin and principal: exam types and the grade scale; date sheet editing and publ
 - Store assets (graphics, screenshots, listing text), the Sentry DSN, and a fresh APK for the new native modules.
 - Commits: nothing in this work is committed yet.
 
+**Exam off days (2026-12-07, not yet on a phone):** `components/exams/ExamOffDays.tsx` in the exam wizard's review step and the Date Sheet. The teacher home page treats one class's exam break as that class's only. The calendar form picks whole classes; sections are set on the web.
 
 ## Web vs mobile comparison, and the polish list (2026-10-30)
 
@@ -270,3 +271,10 @@ Teacher: a "My performance" card on Home (score, band, own position if the schoo
 
 ## Student progress report (view-only)
 `components/students/StudentReportView.tsx` shows the report (period picker, Download PDF via share sheet). Used by the staff student profile 'Report' tab, parent `(parent)/children/[id]/report` and student `(student)/report` (More > My Report). Data: `GET /api/reports/student-report/`.
+
+## Word papers and marks by question (2026-12-07, uncommitted, browser-checked only)
+
+- **Marks Entry** (`components/exams/MarksEntryScreen.tsx`, `QuestionMarksCard.tsx`, pure rules in `services/questionMarks.ts`): when the subject's questions add up to its total, By question shows one student at a time. Next or Previous saves in the background, one request at a time, and takes along anything an earlier save missed. Total only works as before and warns before it removes question marks. Setting up or changing the questions by hand is on the website only.
+- **Question Papers > Upload Word paper** (`components/content/WordPaperScreen.tsx`, route `word-paper` for admin, teacher and manager): the same calls as the web's `WordPaperPage`, and the photo scan's `BlockScanReview` with `word`.
+- The paper and worksheet builders are keyed by id: the tabs keep screens alive, so a second paper used to open showing the first.
+- Needs the server with migration examinations 0045, live before the APK. Older APKs keep working with totals. No new native module. Phone checks: `MOBILE_QA.md` 6t.

@@ -13,6 +13,7 @@ papers are still to be converted after the deploy.
 
 Update (2026-12-07): Phase 7 (photo to paper) built, uncommitted: `QUESTION_PARTS_PHASE7.md`. 86% of test-set questions
 need no edit, about 7,800 tokens a page.
+All phases are built. What is left is the release: `PAPER_BUILDER_RELEASE.md`.
 
 ## User decisions (2026-11-28)
 1. **Old saved papers are deleted, not converted.** There are few. Papers and worksheets built on the old 20 types

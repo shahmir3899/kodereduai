@@ -43,7 +43,23 @@ export function getMonthMeta(year, month) {
   return { daysInMonth, startOffset }
 }
 
+/**
+ * The tick boxes an entry should open with. Entries store master classes, plus the sections when only
+ * some of a class is off; the form lists this year's sections, whose ids are unrelated numbers.
+ */
+export function entryFormClassIds(entry, sessionClasses) {
+  const classIds = (entry.class_ids || []).map(Number)
+  if (!sessionClasses) return classIds.map(String)
+  const narrowed = new Set((entry.session_class_ids || []).map(Number))
+  const narrowedClasses = new Set(sessionClasses.filter((sc) => narrowed.has(sc.id)).map((sc) => sc.class_obj))
+  return sessionClasses
+    .filter((sc) => classIds.includes(sc.class_obj) && (!narrowedClasses.has(sc.class_obj) || narrowed.has(sc.id)))
+    .map((sc) => String(sc.id))
+}
+
 export function classLabel(cls) {
+  if (cls.label) return cls.label
+  if (cls.display_name && cls.section) return `${cls.display_name} - ${cls.section}`
   return cls.display_name || (cls.section ? `${cls.name} - ${cls.section}` : cls.name)
 }
 

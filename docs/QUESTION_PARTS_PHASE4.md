@@ -122,3 +122,11 @@ question-bank questions stay; only their links to these papers go.
    or later?
 4. **Guide and landing site.** Update the written guide steps now, leave the guide video and the landing site until
    asked / Phase 7 (recommended). Agree?
+
+## Old papers converted on Supabase (2026-12-07)
+With the user's OK, after a backup (`C:\Users\hp\EducationAI-backups\2026-12-07-before-convert.json`, not in git): papers
+39, 40, 41, 43, 44, 117 and worksheets 1 and 7, each undone automatically if its total, question links or the bank count
+changed. **Left as they are:** papers 29, 35, 36, 38 (headings only, no questions: converting sets their totals to 0) and
+test-school worksheets 5 and 6 (they share question 173, so each would add a copy of it to the bank). They still open
+converted in the editor. `--apply` as it stands would change these six, so do not run it without fixing that.
+One loss: test-school question 171 (short answer) kept its answer in `correct_answer`, which the save path clears (restored the same day).

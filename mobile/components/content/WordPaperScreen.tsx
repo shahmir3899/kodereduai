@@ -1,0 +1,207 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { useRouter, type Href } from 'expo-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { examinationsApi } from '../../services/api';
+import { listOf } from '../../services/academicYear';
+import { useAuth } from '../../contexts/AuthContext';
+import { useAcademicYear } from '../../hooks/useAcademicYear';
+import { useBlockRegistry } from '../../hooks/useBlockPaper';
+import { usePersonaBase } from '../../hooks/usePersonaBase';
+import { useScopedQuery } from '../../hooks/useScopedQuery';
+import { useClassSubjectOptions, useSectionPicker } from '../../hooks/useSectionPicker';
+import { emptyClassMessage, wordFileProblem, type BlockScanResult } from '../../services/blockPaper';
+import { appendFile } from '../../services/formFile';
+import { inventoryErrorMessage } from '../../services/inventory';
+import { blockReviewFrom, POLL_MS, type GroupStatus } from '../../services/paperPages';
+import { autoPaperTitle } from '../../services/questionExtras';
+import { capturedPaperToBlocks, type Block } from '../../services/shared/blockDocument';
+import { toPartsBlocks } from '../../services/shared/partsDocument';
+import Button from '../ui/Button';
+import Input from '../ui/Input';
+import MultiSelect from '../ui/MultiSelect';
+import Select from '../ui/Select';
+import { useToast } from '../ui/Toast';
+import BlockScanReview from './blocks/BlockScanReview';
+import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+interface ExamSubjectRow { id: number; exam: number; exam_name: string; subject: number; total_marks: number | string }
+interface WordFile { uri: string; name: string }
+
+// Upload a finished Word paper, as on the web's WordPaperPage (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md): class, subject,
+// exams and the file -> the server reads its questions and marks -> check them -> a saved paper, opened in the builder.
+export default function WordPaperScreen() {
+  const router = useRouter();
+  const base = usePersonaBase();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const { persona } = useAuth();
+  const { current: year } = useAcademicYear();
+  const picker = useSectionPicker();
+  const { data: registry } = useBlockRegistry();
+
+  const [classPick, setClassPick] = useState<number | null>(null);
+  const [subjectId, setSubjectId] = useState<number | null>(null);
+  const [targetIds, setTargetIds] = useState<number[]>([]); // exam subjects: 2-A and 2-B have separate exams, one paper
+  const [typedTitle, setTypedTitle] = useState<string | null>(null); // null = follow "Exam - Class - Subject"
+  const [file, setFile] = useState<WordFile | null>(null);
+  const [groupId, setGroupId] = useState<string | null>(null);
+  // The draft made by a save that then failed: a retry fills it instead of leaving an empty paper behind.
+  const [draftId, setDraftId] = useState<number | null>(null);
+
+  const classId = picker.masterOf(classPick);
+  const subjects = useClassSubjectOptions(classId);
+  const examsQ = useScopedQuery('examSubjects', ['class', year?.id ?? null, classId], async () =>
+    listOf<ExamSubjectRow>((await examinationsApi.getExamSubjects({ academic_year: year?.id, class_obj: classId, page_size: 9999 })).data),
+  { enabled: !!year?.id && !!classId });
+  const targets = (examsQ.data ?? []).filter((t) => t.subject === subjectId);
+  const chosen = targets.filter((t) => targetIds.includes(t.id));
+  // One total to check against: exams that differ are checked one by one in Marks Entry.
+  const totals = new Set(chosen.map((t) => Number(t.total_marks)));
+  const examTotal = totals.size === 1 ? [...totals][0] : null;
+  const title = typedTitle ?? autoPaperTitle(
+    chosen[0]?.exam_name ?? '',
+    picker.options.find((o) => o.value === classPick)?.label ?? '',
+    subjects.find((s) => s.value === subjectId)?.label ?? '',
+  );
+
+  const status = useQuery({
+    queryKey: ['paper-group-status', groupId, 1],
+    enabled: !!groupId,
+    queryFn: async () => (await examinationsApi.getPaperGroupStatus(groupId as string, 1)).data as GroupStatus,
+    // Stop asking once the file is read: the review must not be redrawn while it is being edited.
+    refetchInterval: (q) => (['EXTRACTED', 'FAILED', 'CONFIRMED'].includes(q.state.data?.pages?.[0]?.status ?? '') ? false : POLL_MS),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const page = groupId ? status.data?.pages?.[0] : undefined;
+  const review = groupId ? blockReviewFrom(status.data) : null;
+  const failed = page?.status === 'FAILED' ? page.error_message || 'This Word file could not be read.' : null;
+
+  const startAgain = () => {
+    setGroupId(null);
+    setFile(null);
+    setDraftId(null); // the class or exam may change too
+  };
+
+  const pickFile = async () => {
+    // Any file can be tapped: some phones' file managers do not know the .docx type and would grey it out. The name is
+    // checked instead.
+    const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    const problem = wordFileProblem(asset.name, asset.size);
+    if (problem) toast.error(problem);
+    else setFile({ uri: asset.uri, name: asset.name });
+  };
+
+  const upload = useMutation({
+    mutationFn: async () => {
+      const form = new FormData();
+      await appendFile(form, 'file', { uri: file!.uri, name: file!.name, type: DOCX });
+      form.append('class_obj', String(classId));
+      form.append('subject', String(subjectId));
+      return (await examinationsApi.uploadWordPaper(form)).data as { group_id: string };
+    },
+    onMutate: () => setGroupId(null),
+    onSuccess: (d) => setGroupId(d.group_id),
+    onError: (e) => toast.error(inventoryErrorMessage(e, 'The file could not be uploaded. Please try again.')),
+  });
+
+  const save = useMutation({
+    mutationFn: async ({ kept, result }: { kept: Block[]; result: BlockScanResult }) => {
+      let id = draftId;
+      if (!id) {
+        const minutes = Number(result.header?.duration_minutes);
+        id = ((await examinationsApi.ensurePaperDraft({
+          class_obj: classId, subject: subjectId, paper_title: title.trim(),
+          ...(chosen.length > 0 ? { exam: chosen[0].exam } : {}),
+          ...(minutes > 0 ? { duration_minutes: Math.round(minutes) } : {}),
+        })).data as { id: number }).id;
+        setDraftId(id);
+      }
+      const blocks = toPartsBlocks(capturedPaperToBlocks({ blocks: kept }));
+      await examinationsApi.savePaperDocument(id, { direction: result.direction || 'ltr', header: {}, blocks });
+      // Only links the upload to the paper; the paper itself is already saved.
+      if (page?.upload_id) await examinationsApi.confirmPaperUpload(page.upload_id, { exam_paper_id: id, confirmed_data: { blocks: kept } }).catch(() => undefined);
+      let markingError = '';
+      if (chosen.length > 0) {
+        // The paper is saved either way; its questions can also be linked later on the website.
+        try {
+          const { rows } = (await examinationsApi.getPaperMarking(id)).data as { rows: unknown[] };
+          await examinationsApi.savePaperMarking(id, { rows, exam_subjects: chosen.map((t) => t.id) });
+        } catch (e) {
+          markingError = `${inventoryErrorMessage(e, '')} Use "Use for marks entry" on the website.`.trim();
+        }
+      }
+      return { id, markingError };
+    },
+    onSuccess: ({ id, markingError }) => {
+      ['examPapers', 'examPaper', 'examSubjects', 'markingScheme', 'paperDocument'].forEach((root) =>
+        queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === root }));
+      if (markingError) toast.error(`The paper is saved, but not set up for marks entry. ${markingError}`);
+      else toast.success('The paper is saved. Check how it looks before you print it.');
+      // This screen stays alive behind the tabs, so the next paper must start clean.
+      startAgain();
+      setTargetIds([]);
+      setTypedTitle(null);
+      router.replace({ pathname: `${base}/paper-builder`, params: { id } } as Href);
+    },
+    onError: (e) => toast.error(inventoryErrorMessage(e, 'The paper could not be saved. Please try again.')),
+  });
+
+  const reading = upload.isPending || (!!groupId && !review && !failed);
+  const ready = !!classId && !!subjectId && !!title.trim() && !!file;
+
+  return (
+    <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {review ? (
+          <>
+            <Text style={styles.name}>{title}</Text>
+            <BlockScanReview key={groupId} word result={review.result} photos={[]} registry={registry ?? null} examTotal={examTotal} busy={save.isPending}
+              onAccept={(kept) => save.mutate({ kept, result: review.result })} onStartOver={startAgain} />
+          </>
+        ) : reading ? (
+          <View style={styles.reading} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={Colors.primary} size="large" />
+            <Text style={styles.name}>Reading {file?.name}</Text>
+            <Text style={styles.sub}>This takes about a minute. Please keep the app open.</Text>
+            {status.isError ? <Button title="Check again" variant="outline" size="sm" onPress={() => status.refetch()} /> : null}
+          </View>
+        ) : (
+          <>
+            {failed ? <Text style={styles.error} accessibilityRole="alert">{failed}</Text> : null}
+            <Select label="Class" searchable value={classPick} options={picker.options} placeholder={picker.isLoading ? 'Loading classes...' : 'Choose a class'}
+              onChange={(v) => { setClassPick(v); setSubjectId(null); setTargetIds([]); }} />
+            {!picker.isLoading && picker.options.length === 0 ? <Text style={styles.sub}>{emptyClassMessage(persona)}</Text> : null}
+            <Select label="Subject" searchable value={subjectId} options={subjects} placeholder="Choose a subject" disabled={!classId}
+              onChange={(v) => { setSubjectId(v); setTargetIds([]); }} />
+            <MultiSelect label="Exams" values={targetIds} disabled={targets.length === 0}
+              options={targets.map((t) => ({ value: t.id, label: `${t.exam_name}, out of ${Number(t.total_marks)}` }))}
+              onToggle={(id) => setTargetIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))}
+              placeholder={!subjectId ? 'Choose the class and subject first' : examsQ.isLoading ? 'Loading exams...' : targets.length === 0 ? 'No exam has this subject yet' : 'Choose exams'}
+              hint="Marks of the chosen exams can then be entered question by question." />
+            <Input label="Paper title" value={title} maxLength={250} onChangeText={(v) => setTypedTitle(v || null)} />
+            <Button title={file ? 'Choose another Word file' : 'Choose the Word file'} variant="outline" onPress={pickFile} />
+            <Text style={styles.sub}>{file ? file.name : 'A .docx file, 10 MB at most. The file itself is not kept; only its questions and pictures are.'}</Text>
+            <Text style={styles.sub}>Best for typed papers. If the pages are mostly pictures or drawings, the photo scan in the Paper Builder works better.</Text>
+            <Button title="Read the paper" onPress={() => upload.mutate()} disabled={!ready} />
+          </>
+        )}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: Colors.background },
+  content: { padding: Spacing.lg, paddingBottom: Spacing.xxxl, gap: Spacing.sm },
+  reading: { alignItems: 'center', gap: Spacing.md, paddingVertical: Spacing.xxxl },
+  name: { fontSize: FontSize.md, fontWeight: '600', color: Colors.text },
+  sub: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  error: { fontSize: FontSize.sm, color: Colors.errorText, backgroundColor: Colors.errorLight, borderRadius: BorderRadius.md, padding: Spacing.md },
+});

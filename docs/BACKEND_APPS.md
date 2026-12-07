@@ -245,6 +245,9 @@ school(FK), academic_year(FK), name, term_type (TERM/SEMESTER/QUARTER), order, s
 
 ---
 
+### SchoolCalendarEntry: who an off day covers
+`classes` (master classes) plus `session_classes`, which narrows a listed class to some of its sections. Always decide with `calendar_rules.entry_covers`. `exam_group` marks an entry made by the exam sync; `is_locked` means a person edited or deleted it, so the sync leaves it alone.
+
 ## academics — Subjects & Timetable
 
 ### Subject
@@ -274,10 +277,14 @@ school(FK), name, description, is_active
 school(FK), exam_type(FK), academic_year(FK), term(FK nullable), name, start_date, end_date, is_published
 
 ### ExamSubject
-exam(FK), subject(FK), class_obj(FK), max_marks, passing_marks, exam_date, teacher(FK nullable)
+exam(FK), subject(FK), class_obj(FK), max_marks, passing_marks, exam_date, teacher(FK nullable), marking_paper(FK ExamPaper nullable), marking_scheme(JSON nullable)
+
+`marking_scheme` is the list of questions marks are entered for: `[{key, label, title, max}]`, copied from a paper so editing the paper later cannot disturb marks already given. Marks by question open only when the maximums add up to the subject's `total_marks`; nothing is scaled. Rules: `examinations/marking.py`, plan `docs/WORD_PAPER_QUESTION_MARKS_PLAN.md`.
 
 ### StudentMark
-school(FK), exam_subject(FK), student(FK), marks_obtained, is_absent, remarks
+school(FK), exam_subject(FK), student(FK), marks_obtained, question_marks(JSON nullable), is_absent, remarks
+
+`question_marks` is `{question key: marks}`. `marks_obtained` stays the one total that results, report cards and ranks read. A half-filled student keeps the total they had; saving a different total (Excel, Aura, an old app) removes that student's question marks.
 
 ### GradeScale
 school(FK), name, min_percentage, max_percentage, grade_point
@@ -332,6 +339,9 @@ school(FK), student(FK), academic_year(FK), term(FK nullable — reserved for a 
 Teacher/admin-entered monthly skill & behaviour snapshot, feeding the Skills Assessment / Behaviour Evaluation / Remarks sections of the student comprehensive report (`reports.generators.student`, see `docs/STUDENT_REPORT_DATA_MAP.md` §6). Entered via `/assessments` (class roster) or the Student Profile "Assessment" tab (single student); see `examinations/views.py`'s `StudentTermAssessment*` views. Non-admin (teacher) saves never overwrite an existing `principal_remark`. `examinations/ai_comments_service.py::generate_term_assessment_remark()` drafts a Teacher/Principal remark from a student's current ratings via Groq (rule-based fallback if unconfigured/unreachable), exposed at `POST student-term-assessment/ai-remark/`.
 
 ---
+
+### Exam off days (`exam_off_days.py`)
+With `ExamGroup.auto_off_days`, a section is off on school days between its first and last paper (and to the end of the exam with `off_after_last_paper`). `sync_exam_off_days(school, year)` rebuilds them and must be called after any code that changes a paper's date. It never touches past days, hand-made off days, locked entries or days whose register is already marked.
 
 ## finance — Fee Management & Accounting
 

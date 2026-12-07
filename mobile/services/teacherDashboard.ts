@@ -67,6 +67,10 @@ export function assignmentLabel(a: Assignment): string {
   return `${a.class_name ?? 'Class'}${a.class_section ? ` - ${a.class_section}` : ''}`;
 }
 
+export function isAssignmentOff(a: Pick<Assignment, 'class_obj' | 'session_class'>, day: { off_class_ids?: number[]; off_session_class_ids?: number[] } | null | undefined): boolean {
+  return !!day?.off_class_ids?.includes(a.class_obj) || (!!a.session_class && !!day?.off_session_class_ids?.includes(a.session_class));
+}
+
 // Total from a paginated list (works with page_size=1) or a plain array.
 export function countOf(data: unknown): number | null {
   if (data == null) return null;

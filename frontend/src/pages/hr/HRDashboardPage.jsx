@@ -32,7 +32,7 @@ export default function HRDashboardPage() {
 
   const { data: dayStatusData } = useQuery({
     queryKey: ['hrDashboardDayStatus', today],
-    queryFn: () => sessionsApi.getCalendarDayStatus({ date_from: today, date_to: today }),
+    queryFn: () => sessionsApi.getCalendarDayStatus({ date_from: today, date_to: today, audience: 'staff' }),
   })
 
   const stats = statsData?.data || {}

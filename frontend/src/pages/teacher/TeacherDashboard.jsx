@@ -100,7 +100,7 @@ export default function TeacherDashboard() {
 
   // ─── Queries ───────────────────────────────────────────────────────────
 
-  const { isOffDay, label: offDayLabel } = useOffDay({ enabled: !!activeSchool?.id })
+  const { isOffDay, label: offDayLabel, offClassIds, offSectionIds } = useOffDay({ enabled: !!activeSchool?.id })
 
   const { data: timetableRes, isLoading: loadingTimetable, isError: timetableError } = useQuery({
     queryKey: ['myTimetable', todayDay, ayId],
@@ -138,8 +138,11 @@ export default function TeacherDashboard() {
     })),
     enabled: attendanceOn && assignments.length > 0,
   })
-  const rows = useMemo(() => progress || [], [progress])
-  const isPending = (r) => !r.failed && (r.total || 0) > 0 && (r.marked || 0) < r.total
+  const rows = (progress || []).map((r) => ({
+    ...r,
+    off: offClassIds.includes(r.assignment.class_obj) || offSectionIds.includes(r.assignment.session_class),
+  }))
+  const isPending = (r) => !r.failed && !r.off && (r.total || 0) > 0 && (r.marked || 0) < r.total
   const pendingAttendanceClasses = rows.filter(isPending).length
 
   const { data: submissionsRes, isLoading: loadingSubmissions, isError: submissionsError } = useQuery({
@@ -329,6 +332,7 @@ export default function TeacherDashboard() {
               <div className="space-y-1.5">
                 {rows.map((r) => {
                   const pending = isPending(r)
+                  const rowOff = isOffDay || r.off
                   return (
                     <Link
                       key={r.assignment.id}
@@ -340,10 +344,11 @@ export default function TeacherDashboard() {
                         <span className="text-xs text-red-600">Couldn't load</span>
                       ) : (
                         <span className={`text-sm font-semibold tabular-nums ${
-                          isOffDay ? 'text-gray-400' : pending ? 'text-amber-700' : 'text-green-700'
+                          rowOff ? 'text-gray-400' : pending ? 'text-amber-700' : 'text-green-700'
                         }`}>
                           {r.marked || 0}/{r.total || 0}
-                          {!isOffDay && !pending && (r.total || 0) > 0 && <span className="ml-1 text-xs font-normal">marked</span>}
+                          {r.off && !isOffDay && <span className="ml-1 text-xs font-normal">off today</span>}
+                          {!rowOff && !pending && (r.total || 0) > 0 && <span className="ml-1 text-xs font-normal">marked</span>}
                         </span>
                       )}
                     </Link>

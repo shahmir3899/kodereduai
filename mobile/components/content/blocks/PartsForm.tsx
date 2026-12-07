@@ -71,7 +71,7 @@ export default function PartsForm({ block, partKinds, onChange, readOnly, proble
       <PartPickerSheet visible={pickerOpen} onClose={() => setPickerOpen(false)} partKinds={partKinds}
         listPath={target.listPath} where={target.where} onPick={add} />
       {settingsOpen && selected && selectedPath ? (
-        <PartSettingsSheet part={selected} partKinds={partKinds} inDesign={selectedPath.includes('template')} readOnly={readOnly} direction={direction}
+        <PartSettingsSheet part={selected} partKinds={partKinds} inDesign={selectedPath.includes('template')} usedIds={allIds(parts)} readOnly={readOnly} direction={direction}
           onChange={(next) => onChange(updateAt(block, selectedPath, () => next))} onClose={() => setSettingsOpen(false)} />
       ) : null}
     </View>

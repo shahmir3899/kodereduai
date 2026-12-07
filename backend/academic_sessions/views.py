@@ -48,6 +48,7 @@ from .serializers import (
     PromotionSingleCorrectionSerializer,
     PromotionBulkCorrectionSerializer,
 )
+from .calendar_rules import entry_class_names, entry_covers
 from .term_import_service import TermImportService
 
 
@@ -264,8 +265,11 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset().select_related(
-            'school', 'academic_year', 'created_by', 'updated_by',
-        ).prefetch_related('classes')
+            'school', 'academic_year', 'created_by', 'updated_by', 'exam_group',
+        ).prefetch_related('classes', 'session_classes')
+        if self.action == 'list':
+            # A deleted automatic off day is kept, inactive, so the exam sync does not remake it.
+            qs = qs.exclude(is_locked=True, is_active=False)
         academic_year = self.request.query_params.get('academic_year')
         if academic_year:
             qs = qs.filter(academic_year_id=academic_year)
@@ -324,11 +328,19 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
     def perform_update(self, serializer):
         serializer.save(updated_by=self.request.user)
 
+    def perform_destroy(self, instance):
+        if instance.exam_group_id:
+            instance.is_active, instance.is_locked, instance.updated_by = False, True, self.request.user
+            instance.save(update_fields=['is_active', 'is_locked', 'updated_by', 'updated_at'])
+        else:
+            instance.delete()
+
     @staticmethod
     def _build_day_map(start_dt, end_dt, entries):
         by_date = {}
 
         normalized_entries = []
+        year_sections = {}
         for entry in entries:
             class_ids = [cls.id for cls in entry.classes.all()]
             normalized_entries.append({
@@ -339,6 +351,10 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
                 'off_day_type': entry.off_day_type,
                 'scope': entry.scope,
                 'class_ids': class_ids,
+                'session_class_ids': [sc.id for sc in entry.session_classes.all()],
+                'class_names': entry_class_names(entry, year_sections),
+                'exam_group': entry.exam_group_id,
+                'exam_group_name': entry.exam_group.name if entry.exam_group_id else None,
                 'start_date': entry.start_date,
                 'end_date': entry.end_date,
                 'color': entry.color,
@@ -411,6 +427,10 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
                 end_date__gte=start_dt,
             )
         )
+        if request.query_params.get('class_id') or request.query_params.get('session_class_id'):
+            scope = resolve_class_scope(request, school_id=_resolve_school_id(request))
+            entries = [e for e in entries if scope['invalid'] or entry_covers(
+                e, scope['class_obj_id'], scope['session_class_id'])]
         day_map = self._build_day_map(start_dt, end_dt, entries)
 
         return Response({
@@ -496,6 +516,23 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
             ],
         })
 
+    @staticmethod
+    def _day_status_class(request):
+        """(class id, section id) the day is being asked for; (None, None) for the whole school."""
+        scope = resolve_class_scope(request, school_id=_resolve_school_id(request))
+        if not scope['invalid'] and scope['class_obj_id']:
+            return scope['class_obj_id'], scope['session_class_id']
+        enrolled = StudentEnrollment.objects.filter(
+            school_id=_resolve_school_id(request), is_active=True, academic_year__is_current=True,
+        )
+        student_id = request.query_params.get('student_id')
+        if student_id and student_id.isdigit():  # a parent's page knows the child, not the class
+            enrolled = enrolled.filter(student_id=student_id)
+        else:
+            enrolled = enrolled.filter(student__user_profile__user=request.user)
+        row = enrolled.values_list('class_obj_id', 'session_class_id').first()
+        return row or (None, None)
+
     @action(detail=False, methods=['get'], url_path='day-status')
     def day_status(self, request):
         date_from_raw = request.query_params.get('date_from')
@@ -521,14 +558,33 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
                 end_date__gte=date_from,
             )
         )
+        # Off for whom? Students unless audience=staff, and one class's off day counts only for that
+        # class: without a class in the request, only a whole-school off day closes the day. Three
+        # classes on exam break used to tell every teacher and pupil there was no school.
+        audience = 'affects_staff' if request.query_params.get('audience') == 'staff' else 'affects_students'
+        class_id, section_id = self._day_status_class(request)
         day_map = self._build_day_map(date_from, date_to, entries)
+        by_id = {entry.id: entry for entry in entries}
         compact = {}
         for item in day_map:
+            off = [by_id[e['id']] for e in item['entries']
+                   if e['entry_kind'] == SchoolCalendarEntry.EntryKind.OFF_DAY and e[audience]]
+            mine = [e for e in off if entry_covers(e, class_id, section_id)]
+            off_classes, off_sections = set(), set()
+            for e in off:
+                if e.scope == SchoolCalendarEntry.Scope.CLASS:
+                    narrowed = list(e.session_classes.all())
+                    off_sections.update(sc.id for sc in narrowed)
+                    off_classes.update({c.id for c in e.classes.all()} - {sc.class_obj_id for sc in narrowed})
+            types = {e.off_day_type for e in mine if e.off_day_type} | ({'SUNDAY'} if item['is_sunday'] else set())
             compact[item['date']] = {
-                'is_off_day': item['is_off_day'],
+                'is_off_day': item['is_sunday'] or bool(mine),
                 'is_sunday': item['is_sunday'],
-                'off_day_types': item['off_day_types'],
+                'off_day_types': sorted(types),
                 'events_count': len(item['events']),
+                # For screens that list several classes (a teacher's home page).
+                'off_class_ids': sorted(off_classes),
+                'off_session_class_ids': sorted(off_sections),
             }
 
         return Response({

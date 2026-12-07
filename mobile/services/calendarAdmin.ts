@@ -27,6 +27,7 @@ export interface CalendarEntry {
   scope: 'SCHOOL' | 'CLASS';
   class_ids?: number[];
   class_names?: string[];
+  exam_group_name?: string | null;
   start_date: string;
   end_date: string;
   color?: string | null;
@@ -116,7 +117,8 @@ export function entryDatesLine(e: Pick<CalendarEntry, 'start_date' | 'end_date'>
 export function entryMeta(e: CalendarEntry): string {
   const kind = e.entry_kind === 'OFF_DAY' ? (OFF_DAY_TYPES.find((t) => t.value === e.off_day_type)?.label ?? 'OFF day') : 'Event';
   const who = e.scope === 'CLASS' ? (e.class_names?.length ? e.class_names.join(', ') : 'Some classes') : 'Whole school';
-  return `${kind}  ·  ${who}`;
+  const auto = e.exam_group_name ? `  ·  Auto, from ${e.exam_group_name}` : '';
+  return `${kind}  ·  ${who}${auto}`;
 }
 
 export const sortEntries = (list: CalendarEntry[]) =>

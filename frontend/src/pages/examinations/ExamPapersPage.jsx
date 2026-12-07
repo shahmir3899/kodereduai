@@ -223,6 +223,7 @@ export default function ExamPapersPage() {
     <div className="min-h-screen bg-gray-50">
       <div className="bg-white border-b border-gray-200 px-6 py-5">
         <PageHeader className="max-w-6xl mx-auto" title="Question Papers" subtitle="Every saved paper you may see: edit drafts, open ready and published papers, print or download them." actions={<>
+          <Button type="button" variant="secondary" onClick={() => navigate('/academics/papers/from-word')}>Upload Word paper</Button>
 <Button
  type="button"
  onClick={() => navigate('/academics/paper-builder')}

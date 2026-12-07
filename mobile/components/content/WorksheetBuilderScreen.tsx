@@ -15,6 +15,8 @@ import ErrorState from '../ui/ErrorState';
 import EmptyState from '../ui/EmptyState';
 import { useToast } from '../ui/Toast';
 import BlockPaperEditor from './blocks/BlockPaperEditor';
+import ToFillNotice from './blocks/ToFillNotice';
+import { stillToFillFromStatus } from '../../services/blockPaper';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 
 const AUTOSAVE_MS = 800;
@@ -23,8 +25,13 @@ const AUTOSAVE_MS = 800;
 // (title, instructions, and the subject when an old worksheet has none), then Build, the same editor as papers
 // (blocks/BlockPaperEditor.tsx kind="worksheet"). An old worksheet opens converted to blocks and is saved in the new
 // form only once something in it changes. A worksheet that is not a draft opens read only.
+// The tabs keep this screen alive, so without the key a second worksheet opened with the first one's details.
 export default function WorksheetBuilderScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  return <WorksheetBuilder key={id} id={id} />;
+}
+
+function WorksheetBuilder({ id }: { id?: string }) {
   const wid = Number(id) || null;
   const toast = useToast();
   const query = useWorksheet(wid);
@@ -34,6 +41,9 @@ export default function WorksheetBuilderScreen() {
   const [details, setDetails] = useState<WorksheetDetails | null>(null);
   const [save, setSave] = useState<'saved' | 'saving' | 'error'>('saved');
   const [step, setStep] = useState<1 | 2>(2);
+  const [toFill, setToFill] = useState<string[]>([]);
+  // A worksheet opens on Fill; planning the structure first is optional (a button in the editor).
+  const [mode, setMode] = useState<'structure' | 'fill'>('fill');
   const lastSent = useRef('');
 
   // Load once; after that what is typed here is the source of truth.
@@ -86,9 +96,13 @@ export default function WorksheetBuilderScreen() {
     if (next === worksheet.status) return;
     try {
       await actions.setStatus.mutateAsync({ id: wid, status: next });
+      setToFill([]);
+      if (next !== 'DRAFT') setMode('fill');
       toast.success(next === 'DRAFT' ? 'The worksheet is a draft again: you can change it.' : `The worksheet is now ${next === 'READY' ? 'ready' : 'published'}.`);
     } catch (e) {
-      toast.error(inventoryErrorMessage(e, 'Could not change the status.'));
+      const left = stillToFillFromStatus(e);
+      setToFill(left ?? []);
+      if (!left) toast.error(inventoryErrorMessage(e, 'Could not change the status.'));
     }
   };
   const set = (patch: Partial<WorksheetDetails>) => setDetails((d) => (d ? { ...d, ...patch } : d));
@@ -105,6 +119,7 @@ export default function WorksheetBuilderScreen() {
           <Button title="Edit again" size="sm" onPress={() => changeStatus('DRAFT')} disabled={actions.setStatus.isPending} />
         </View>
       ) : null}
+      <ToFillNotice title="Not ready yet: fill these first." lines={toFill} onClose={() => setToFill([])} />
       <View style={styles.steps}>
         {([[1, 'Details'], [2, 'Build worksheet']] as const).map(([n, label]) => (
           <TouchableOpacity key={n} accessibilityRole="button" accessibilityLabel={`Step ${n}: ${label}`} accessibilityState={{ selected: step === n }}
@@ -132,6 +147,7 @@ export default function WorksheetBuilderScreen() {
       ) : (
         <BlockPaperEditor kind="worksheet" paperId={wid} title={details.title || worksheet.title} readOnly={!editable}
           classId={worksheet.class_obj} subjectId={worksheet.subject ?? null}
+          mode={editable ? mode : 'fill'} onModeChange={setMode}
           onCaptured={({ uploadIds, blocks }) => {
             // The scan feedback (which blocks the teacher kept) is recorded for each photographed page, as on the web.
             uploadIds.forEach((uid) => {

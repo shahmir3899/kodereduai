@@ -17,6 +17,9 @@ import { useDebounce } from '../../hooks/useDebounce'
 import useTeacherScopedClasses from '../../hooks/useTeacherScopedClasses'
 import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
 import BlockPaperEditor from './blocks/BlockPaperEditor'
+import { ToFillNotice, statusErrorMessage, stillToFillFromStatus } from './blocks/StatusBar'
+import Button from '../../components/ui/Button'
+import MarkingSchemeModal from './MarkingSchemeModal'
 import {
   buildPaperEnsurePayload,
   hydrateStructure,
@@ -134,12 +137,6 @@ const PAPER_STATUS_OPTIONS = [
   { value: 'PUBLISHED', label: 'Published' },
 ]
 
-function statusErrorMessage(error) {
-  const data = error?.response?.data
-  const first = (value) => (Array.isArray(value) ? value[0] : value)
-  return first(data?.status) || first(data?.document) || first(data?.non_field_errors) || data?.detail || 'Could not change the status.'
-}
-
 export default function QuestionPaperBuilderPage() {
   const { activeSchool, user } = useAuth()
   const queryClient = useQueryClient()
@@ -237,11 +234,14 @@ export default function QuestionPaperBuilderPage() {
     setOverusedQuestionCounts(nextCounts)
   }, [])
 
-  const { data: resumeDraftRes } = useQuery({
+  const { data: resumeDraftRes, isError: resumeFailed, isFetching: resumeFetching, refetch: refetchResume } = useQuery({
     queryKey: ['paperBuilderResumeDraft', resumePaperId],
     queryFn: () => questionPaperApi.getExamPaper(resumePaperId),
     enabled: !!resumePaperId,
   })
+  // A saved paper that failed to load showed the empty Setup form, and anything typed there would have been saved
+  // over the paper (findings S1): nothing is shown or saved until it has loaded.
+  const paperLoaded = !resumePaperId || !!resumeDraftRes?.data?.id
 
   useEffect(() => {
     const paper = resumeDraftRes?.data
@@ -312,16 +312,22 @@ export default function QuestionPaperBuilderPage() {
   // from another tab), not just one resumed via a paper id in the URL/route state.
   const isReadOnlyPaper = paperStatus !== 'DRAFT'
 
+  const [statusToFill, setStatusToFill] = useState([])
   const statusMutation = useMutation({
     mutationFn: (status) => questionPaperApi.updateExamPaper(draftId, { status }),
     onSuccess: (_, status) => {
+      setStatusToFill([])
       setPaperStatus(status)
       queryClient.invalidateQueries({ queryKey: ['examPapersList'] })
       queryClient.invalidateQueries({ queryKey: ['paperBuilderResumeDraft', resumePaperId] })
       showSuccess(status === 'DRAFT' ? 'The paper is a draft again: you can change it.' : `The paper is now ${status === 'READY' ? 'ready' : 'published'}.`)
     },
-    // The server refuses Ready/Published while questions are still to fill; show its reason.
-    onError: (error) => showError(statusErrorMessage(error)),
+    // The server refuses Ready/Published while questions are still to fill; show which ones.
+    onError: (error) => {
+      const left = stillToFillFromStatus(error)
+      setStatusToFill(left || [])
+      if (!left) showError(statusErrorMessage(error))
+    },
   })
 
   useEffect(() => {
@@ -586,7 +592,7 @@ export default function QuestionPaperBuilderPage() {
 
   const recoveryPayload = useDebounce({ paperMetadata, manualDraft, structure, renderOptions, wizardStep }, 400)
   useEffect(() => {
-    if (activeTab !== 'manual') return
+    if (activeTab !== 'manual' || !paperLoaded) return
     if (draftId) {
       localStorage.removeItem(recoveryKey)
       return
@@ -607,7 +613,7 @@ export default function QuestionPaperBuilderPage() {
     } catch {
       // Recovery storage is best-effort.
     }
-  }, [activeTab, draftId, recoveryKey, recoveryPayload])
+  }, [activeTab, draftId, paperLoaded, recoveryKey, recoveryPayload])
 
   // Dependencies stay field by field (not the whole draft): the draft's questions change on every keystroke
   // and this callback re-arms the ensure/autosave effects.
@@ -629,7 +635,7 @@ export default function QuestionPaperBuilderPage() {
   const buildAutosavePayload = useCallback(() => buildEnsurePayload(), [buildEnsurePayload])
 
   useEffect(() => {
-    if (activeTab !== 'manual') return
+    if (activeTab !== 'manual' || !paperLoaded) return
     if (draftId) return
     if (ensureDraftMutation.isPending) return
     if (!resolvedClassObj || !paperMetadata.subject || !(manualDraft.paper_title || '').trim()) return
@@ -648,6 +654,7 @@ export default function QuestionPaperBuilderPage() {
     draftId,
     ensureDraftMutation,
     manualDraft.paper_title,
+    paperLoaded,
     paperMetadata.subject,
     resolvedClassObj,
   ])
@@ -660,7 +667,7 @@ export default function QuestionPaperBuilderPage() {
   // So the debounce is used only as a trigger; the payload sent is always rebuilt fresh here.
   const debouncedAutosaveTrigger = useDebounce(JSON.stringify(buildAutosavePayload()), 900)
   useEffect(() => {
-    if (activeTab !== 'manual') return
+    if (activeTab !== 'manual' || !paperLoaded) return
     if (!draftId) return
     if (!manualDirty) return
     if (autosaveMutation.isPending) return
@@ -680,7 +687,7 @@ export default function QuestionPaperBuilderPage() {
       data: payload,
       payloadHash,
     })
-  }, [activeTab, autosaveMutation, buildAutosavePayload, debouncedAutosaveTrigger, draftId, manualDirty])
+  }, [activeTab, autosaveMutation, buildAutosavePayload, debouncedAutosaveTrigger, draftId, manualDirty, paperLoaded])
 
   const handleManualDraftChange = useCallback((nextDraft) => {
     setManualDraft(nextDraft)
@@ -700,6 +707,7 @@ export default function QuestionPaperBuilderPage() {
     },
   })
 
+  const [showMarking, setShowMarking] = useState(false)
   const [pendingImageConfirm, setPendingImageConfirm] = useState(null)
   useEffect(() => {
     if (!draftId || !pendingImageConfirm) return
@@ -779,6 +787,14 @@ export default function QuestionPaperBuilderPage() {
 
       {/* Main Content */}
       <div className={`${pageWidth} mx-auto px-4 sm:px-6 py-6 sm:py-8`}>
+        {!paperLoaded && (resumeFailed ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+            <p className="text-sm text-red-700">The paper could not be opened. Check the connection and try again.</p>
+            <Button size="sm" variant="secondary" loading={resumeFetching} onClick={() => refetchResume()}>Try again</Button>
+          </div>
+        ) : <LoadingState label="Opening the paper…" />)}
+        {paperLoaded && (
+        <>
         {/* Wizard step nav */}
         <div className="flex items-center gap-1 sm:gap-2 mb-6">
           {WIZARD_STEPS.map((step, index) => (
@@ -829,8 +845,14 @@ export default function QuestionPaperBuilderPage() {
             ) : (
               <span className="text-gray-500">Changes save by themselves. Set Ready when the paper is finished.</span>
             )}
+            <button type="button" onClick={() => setShowMarking(true)}
+              className={`${isReadOnlyPaper ? '' : 'ml-auto'} px-3 py-1.5 rounded-md border border-gray-300 bg-white text-gray-700 font-medium hover:bg-gray-50`}>
+              Use for marks entry
+            </button>
+            {showMarking && <MarkingSchemeModal paperId={draftId} onClose={() => setShowMarking(false)} />}
           </div>
         )}
+        <ToFillNotice className="mb-6" title="Not ready yet: fill these first." lines={statusToFill} onClose={() => setStatusToFill([])} />
 
         {/* Step 1: Paper Setup */}
         {wizardStep === 1 && (
@@ -1085,6 +1107,8 @@ export default function QuestionPaperBuilderPage() {
               </section>
             )}
           </>
+        )}
+        </>
         )}
       </div>
     </div>

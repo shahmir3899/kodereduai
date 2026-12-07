@@ -232,9 +232,9 @@ export function ownRouteForPath(persona: Persona, pathname: string): string | un
 // own group has (__tests__/ownRoute.test.ts checks the files exist).
 export const LINKED_SCREENS: Partial<Record<Persona, string[]>> = {
   admin: ['/worksheet-builder', '/curriculum/book', '/curriculum/topic', '/messages/thread', '/transport/route', '/date-sheet',
-    '/finance/account-ledger', '/session-terms', '/bulk-tests', '/paper-responses'],
-  teacher: ['/worksheet-builder', '/curriculum/book', '/curriculum/topic', '/messages/thread', '/transport/route', '/paper-responses'],
-  manager: ['/worksheet-builder', '/curriculum/book', '/curriculum/topic', '/messages/thread', '/paper-responses'],
+    '/finance/account-ledger', '/session-terms', '/bulk-tests', '/paper-responses', '/word-paper'],
+  teacher: ['/worksheet-builder', '/curriculum/book', '/curriculum/topic', '/messages/thread', '/transport/route', '/paper-responses', '/word-paper'],
+  manager: ['/worksheet-builder', '/curriculum/book', '/curriculum/topic', '/messages/thread', '/paper-responses', '/word-paper'],
   student: ['/assignments/detail'],
   parent: ['/messages/thread'],
   driver: ['/messages/thread'],

@@ -59,11 +59,13 @@ export default function ManualEntryPage() {
   }, [classId, useSessionClassFilter, sessionClasses])
 
   const { data: selectedDayStatusRes } = useQuery({
-    queryKey: ['manualEntryDayStatus', date, selectedMasterClassId, activeAcademicYear?.id],
+    queryKey: ['manualEntryDayStatus', date, classId, selectedMasterClassId, activeAcademicYear?.id],
     queryFn: () => sessionsApi.getCalendarDayStatus({
       date_from: date,
       date_to: date,
       class_id: selectedMasterClassId || undefined,
+      // One section of a class can be off (an exam break) while the other is not.
+      session_class_id: useSessionClassFilter ? classId : undefined,
       academic_year: activeAcademicYear?.id || undefined,
     }),
     enabled: !!classId && !!date,

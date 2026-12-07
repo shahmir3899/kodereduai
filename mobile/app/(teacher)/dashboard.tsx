@@ -76,6 +76,7 @@ export default function TeacherDashboard() {
   const heroEntry = period.index >= 0 ? today[period.index] : null;
   const heroAssignment = matchAssignment(heroEntry, assignments);
   const rows = progress.data ?? [];
+  const needsMarking = (r: (typeof rows)[number]) => isPending(r) && !off.isClassOff(r.assignment);
   const heroRow = heroAssignment ? rows.find((r) => r.assignment.id === heroAssignment.id) : undefined;
 
   const allExams = exams.data ?? [];
@@ -88,7 +89,7 @@ export default function TeacherDashboard() {
   const attention = buildTeacherAttention({
     isModuleEnabled,
     isOffDay: off.isOffDay,
-    pendingAttendanceClasses: rows.filter(isPending).length,
+    pendingAttendanceClasses: rows.filter(needsMarking).length,
     submissionsToGrade: submissions.data?.count ?? null,
     examsAwaitingMarks: examsAwaitingMarks(allExams),
     studentsAtRisk: studentsAtRiskCount(riskData),
@@ -124,7 +125,7 @@ export default function TeacherDashboard() {
   } else if (!heroEntry) {
     hero = <Hero tone="green" eyebrow="Today" title="All classes done for today" subtitle={`${today.length} period${today.length === 1 ? '' : 's'} taught`} />;
   } else {
-    const unmarked = heroRow ? isPending(heroRow) : false;
+    const unmarked = heroRow ? needsMarking(heroRow) : false;
     hero = (
       <Hero
         tone={period.state === 'now' ? 'blue' : 'gray'}
@@ -139,7 +140,7 @@ export default function TeacherDashboard() {
   }
 
   const quick = [
-    { label: 'Attendance', icon: 'checkbox-outline' as IconName, route: attendanceRoute, show: attendanceOn, badge: off.isOffDay ? 0 : rows.filter(isPending).length },
+    { label: 'Attendance', icon: 'checkbox-outline' as IconName, route: attendanceRoute, show: attendanceOn, badge: off.isOffDay ? 0 : rows.filter(needsMarking).length },
     { label: 'Timetable', icon: 'time-outline' as IconName, route: routeFor('teacher', '/academics/timetable'), show: true, badge: 0 },
     { label: 'Lesson Plans', icon: 'book-outline' as IconName, route: routeFor('teacher', '/academics/lesson-plans'), show: academicsOn, badge: 0 },
     { label: 'Marks', icon: 'create-outline' as IconName, route: routeFor('teacher', '/academics/marks-entry'), show: examsOn, badge: examsAwaitingMarks(allExams) },
@@ -195,7 +196,7 @@ export default function TeacherDashboard() {
           <Text style={styles.section}>My sections today</Text>
           {assignments.map((a) => {
             const row = rows.find((r) => r.assignment.id === a.id);
-            const pending = row ? isPending(row) : false;
+            const pending = row ? needsMarking(row) : false;
             return (
               <TouchableOpacity accessibilityRole="button" key={a.id} disabled={!attendanceRoute} onPress={() => go(attendanceRoute, { class: attendanceClassId(a) })}>
                 <Card style={styles.section2}>
@@ -206,7 +207,7 @@ export default function TeacherDashboard() {
                     </Text>
                   </View>
                   {row && !row.failed ? (
-                    <StatusPill label={off.isOffDay ? 'OFF day' : pending ? 'Pending' : (row.total || 0) > 0 ? 'Done' : 'No students'} tone={off.isOffDay ? 'neutral' : pending ? 'warning' : 'success'} />
+                    <StatusPill label={off.isOffDay || off.isClassOff(a) ? 'OFF day' : pending ? 'Pending' : (row.total || 0) > 0 ? 'Done' : 'No students'} tone={off.isOffDay || off.isClassOff(a) ? 'neutral' : pending ? 'warning' : 'success'} />
                   ) : null}
                 </Card>
               </TouchableOpacity>

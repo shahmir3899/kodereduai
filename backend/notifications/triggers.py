@@ -731,7 +731,9 @@ def trigger_class_teacher_attendance_pending(school, target_date=None):
         if not class_obj:
             continue
 
-        if is_off_day_for_date(school.id, target_date, class_id=class_obj.id):
+        if is_off_day_for_date(
+            school.id, target_date, class_id=class_obj.id, session_class_id=assignment.session_class_id,
+        ):
             continue
 
         is_teacher_present = StaffAttendance.objects.filter(

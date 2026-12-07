@@ -1,6 +1,7 @@
 from django.db.models import Q
 from rest_framework import serializers
 from students.models import Class
+from .calendar_rules import entry_class_names, narrow_sections
 from .models import (
     AcademicYear,
     Term,
@@ -265,6 +266,8 @@ class TermImportSerializer(serializers.Serializer):
 class SchoolCalendarEntrySerializer(serializers.ModelSerializer):
     academic_year_name = serializers.CharField(source='academic_year.name', read_only=True)
     class_ids = serializers.PrimaryKeyRelatedField(source='classes', many=True, read_only=True)
+    session_class_ids = serializers.PrimaryKeyRelatedField(source='session_classes', many=True, read_only=True)
+    exam_group_name = serializers.CharField(source='exam_group.name', read_only=True, default=None)
     class_names = serializers.SerializerMethodField()
 
     class Meta:
@@ -272,28 +275,20 @@ class SchoolCalendarEntrySerializer(serializers.ModelSerializer):
         fields = [
             'id', 'school', 'academic_year', 'academic_year_name',
             'name', 'description', 'entry_kind', 'off_day_type',
-            'scope', 'class_ids', 'class_names',
+            'scope', 'class_ids', 'session_class_ids', 'class_names',
+            'exam_group', 'exam_group_name', 'is_locked',
             'start_date', 'end_date', 'color', 'is_active',
             'affects_students', 'affects_staff',
             'created_by', 'updated_by', 'created_at', 'updated_at',
         ]
         read_only_fields = [
             'id', 'school', 'academic_year_name', 'class_names',
-            'created_by', 'updated_by', 'created_at', 'updated_at',
+            'exam_group', 'is_locked', 'created_by', 'updated_by', 'created_at', 'updated_at',
         ]
 
     def get_class_names(self, obj):
-        names = []
-        classes = sorted(
-            obj.classes.all(),
-            key=lambda c: (c.grade_level, c.name, c.section or ''),
-        )
-        for class_obj in classes:
-            if class_obj.section:
-                names.append(f"{class_obj.name} - {class_obj.section}")
-            else:
-                names.append(class_obj.name)
-        return names
+        # A list shares one context, so the year's sections are read once for all entries.
+        return entry_class_names(obj, self.context.setdefault('_year_sections', {}))
 
 
 class SchoolCalendarEntryCreateSerializer(serializers.ModelSerializer):
@@ -303,13 +298,17 @@ class SchoolCalendarEntryCreateSerializer(serializers.ModelSerializer):
         many=True,
         required=False,
     )
+    # Preferred over class_ids when sent: the sections picked, from which the classes follow.
+    session_class_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False, write_only=True,
+    )
 
     class Meta:
         model = SchoolCalendarEntry
         fields = [
             'academic_year', 'name', 'description',
             'entry_kind', 'off_day_type',
-            'scope', 'class_ids',
+            'scope', 'class_ids', 'session_class_ids',
             'start_date', 'end_date', 'color', 'is_active',
             'affects_students', 'affects_staff',
         ]
@@ -321,6 +320,18 @@ class SchoolCalendarEntryCreateSerializer(serializers.ModelSerializer):
         academic_year = data.get('academic_year') or getattr(self.instance, 'academic_year', None)
         entry_kind = data.get('entry_kind', getattr(self.instance, 'entry_kind', None))
         scope = data.get('scope', getattr(self.instance, 'scope', SchoolCalendarEntry.Scope.SCHOOL))
+        # 'sections' is left in `data` only when the classes are being replaced, so that an edit of
+        # the title alone keeps the sections it had.
+        section_ids = data.pop('session_class_ids', None)
+        if scope == SchoolCalendarEntry.Scope.CLASS and section_ids and academic_year:
+            class_ids, narrowed = narrow_sections(school_id, academic_year.id, section_ids)
+            data['classes'] = list(Class.objects.filter(id__in=class_ids))
+            data['sections'] = narrowed
+        elif data.get('classes') is not None:
+            # The phone's form knows classes only: unchanged classes keep their sections, or saving a
+            # title there would close the other section's register too.
+            same = self.instance and {c.id for c in data['classes']} == {c.id for c in self.instance.classes.all()}
+            data['sections'] = set(self.instance.session_classes.values_list('id', flat=True)) if same else set()
         classes = data.get('classes')
         start_date = data.get('start_date', getattr(self.instance, 'start_date', None))
         end_date = data.get('end_date', getattr(self.instance, 'end_date', None))
@@ -358,21 +369,28 @@ class SchoolCalendarEntryCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         classes = validated_data.pop('classes', [])
+        sections = validated_data.pop('sections', set())
         instance = super().create(validated_data)
         if instance.scope == SchoolCalendarEntry.Scope.CLASS:
             instance.classes.set(classes)
+            instance.session_classes.set(sections)
         else:
             instance.classes.clear()
         return instance
 
     def update(self, instance, validated_data):
         classes = validated_data.pop('classes', None)
+        sections = validated_data.pop('sections', None)
+        if instance.exam_group_id:
+            validated_data['is_locked'] = True  # the person's version wins over the exam sync
         instance = super().update(instance, validated_data)
         if instance.scope == SchoolCalendarEntry.Scope.CLASS:
             if classes is not None:
                 instance.classes.set(classes)
+                instance.session_classes.set(sections or set())
         else:
             instance.classes.clear()
+            instance.session_classes.clear()
         return instance
 
 

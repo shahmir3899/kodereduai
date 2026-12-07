@@ -239,7 +239,7 @@ def _process_one_cohort_digest(
         stats['cohorts_incomplete'] += 1
         return
 
-    if is_off_day_for_date(school.id, target_date, class_id=class_obj_id):
+    if is_off_day_for_date(school.id, target_date, class_id=class_obj_id, session_class_id=session_class_id):
         stats['skipped_off_day'] += 1
         return
 

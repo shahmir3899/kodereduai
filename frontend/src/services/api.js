@@ -799,6 +799,7 @@ export const examinationsApi = {
 
   // Exam Groups
   getExamGroups: (params) => api.get('/api/examinations/exam-groups/', { params }),
+  previewExamOffDays: (data) => api.post('/api/examinations/exam-groups/off-day-preview/', data),
   wizardCreateExamGroup: (data) => api.post('/api/examinations/exam-groups/wizard-create/', data),
   updateExamGroup: (id, data) => api.patch(`/api/examinations/exam-groups/${id}/`, data),
   deleteExamGroup: (id) => api.delete(`/api/examinations/exam-groups/${id}/`),
@@ -818,13 +819,21 @@ export const examinationsApi = {
   updateExamSubject: (id, data) => api.patch(`/api/examinations/exam-subjects/${id}/`, data),
   deleteExamSubject: (id) => api.delete(`/api/examinations/exam-subjects/${id}/`),
 
+  // Marks per question
+  getMarkingScheme: (id) => api.get(`/api/examinations/exam-subjects/${id}/marking-scheme/`),
+  // Marks Entry for teachers: the classes and sections they teach, and the students to mark (subject teachers too).
+  getMyMarksClasses: (params) => api.get('/api/examinations/marks/my-classes/', { params }),
+  getMarksRoster: (examSubjectId) => api.get(`/api/examinations/exam-subjects/${examSubjectId}/marks-roster/`),
+  saveMarkingScheme: (id, data) => api.post(`/api/examinations/exam-subjects/${id}/marking-scheme/`, data),
+  deleteMarkingScheme: (id) => api.delete(`/api/examinations/exam-subjects/${id}/marking-scheme/`),
+
   // Marks
   getMarks: (params) => api.get('/api/examinations/marks/', { params }),
   updateMark: (id, data) => api.patch(`/api/examinations/marks/${id}/`, data),
   bulkEntryMarks: (data) => api.post('/api/examinations/marks/bulk_entry/', data),
-  downloadMarksTemplate: (examSubjectId) =>
+  downloadMarksTemplate: (examSubjectId, byQuestion = false) =>
     api.get('/api/examinations/marks/download_template/', {
-      params: { exam_subject_id: examSubjectId },
+      params: { exam_subject_id: examSubjectId, ...(byQuestion && { by_question: 1 }) },
       responseType: 'blob',
     }),
 
@@ -1540,6 +1549,8 @@ export const questionPaperApi = {
   },
 
   // Exam Papers
+  getPaperMarking: (id) => api.get(`/api/examinations/exam-papers/${id}/marking/`),
+  savePaperMarking: (id, data) => api.post(`/api/examinations/exam-papers/${id}/marking/`, data),
   getExamPapers: (params) => api.get('/api/examinations/exam-papers/', { params }),
   getExamPaper: (id) => api.get(`/api/examinations/exam-papers/${id}/`),
   getExamPaperMakers: () => api.get('/api/examinations/exam-papers/makers/'),
@@ -1605,6 +1616,16 @@ export const questionPaperApi = {
     if (groupId) formData.append('group_id', groupId)
     if (pageNumber) formData.append('page_number', pageNumber)
     return api.post('/api/examinations/paper-uploads/upload-image/', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+  // A finished Word paper; poll getPaperGroupStatus(group_id, 1) for its questions.
+  uploadWordPaper: (file, classObj, subject) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    formData.append('class_obj', classObj)
+    formData.append('subject', subject)
+    return api.post('/api/examinations/paper-uploads/upload-docx/', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
   },

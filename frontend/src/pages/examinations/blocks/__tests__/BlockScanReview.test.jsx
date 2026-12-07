@@ -95,4 +95,22 @@ describe('BlockScanReview', () => {
     fireEvent.click(await screen.findByLabelText('Add question 1 to the paper'))
     expect(screen.getByRole('button', { name: 'Add 0 to the paper' })).toBeDisabled()
   })
+
+  it('lets the number and marks of a Word paper be fixed, and checks the exam total', async () => {
+    const onAccept = vi.fn()
+    const word = { ...result, blocks: [
+      { ...result.blocks[1], label: '1', flag: 'Read as 5 marks, but the line in the file ends with 8.' },
+      { ...result.blocks[2], label: '2' },
+    ] }
+    renderReview({ word: true, pages: [], result: word, examTotal: '20.00', onAccept })
+    expect(screen.getByText(/ends with 8/)).toBeInTheDocument()
+    expect(screen.getByText(/add up to 15 marks; the exam says 20/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Marks of question 1'), { target: { value: '10' } })
+    fireEvent.change(screen.getByLabelText('Printed number of question 2'), { target: { value: '3(a)' } })
+    expect(screen.queryByText(/ends with 8/)).toBeNull()
+    expect(screen.getByText(/20 \/ 20 marks: the questions add up to the exam total/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Save paper \(2\)/ }))
+    const kept = onAccept.mock.calls[0][0]
+    expect(kept.map((b) => [b.label, b.marks])).toEqual([['1', 10], ['3(a)', 10]])
+  })
 })

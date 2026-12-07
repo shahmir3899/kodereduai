@@ -174,6 +174,48 @@ describe('helpers carried over from the old forms', () => {
     expect(next.items).toEqual([{ pics: { picture: 'apple', count: 3 } }, { pics: { picture: 'mango', count: 4 } }])
   })
 
+  it('replaces the row a new Count and write starts with (a count but no picture), keeping what was typed', async () => {
+    const { fromOldBlock, itemsFromPictures } = await import('../partsDocument')
+    const list = fromOldBlock({ type: 'count_write', data: { rows: [{ picture: '', count: 3 }, { picture: 'cat', count: 2 }] } }).data.parts[0]
+    expect(list.items[0]).toEqual({ pics: { picture: '', count: 3 } })
+    list.items.push({ pics: { picture: '', count: 3 }, box: { answer: '3' } })
+    const next = itemsFromPictures(list, [{ picture: 'apple' }])
+    expect(next.items).toEqual([{ pics: { picture: 'cat', count: 2 } },
+      { pics: { picture: '', count: 3 }, box: { answer: '3' } }, { pics: { picture: 'apple', count: 3 } }])
+  })
+
+  it('puts pictures by name into a row of pictures, empty places first, with ids not used elsewhere', async () => {
+    const { partWithPictures, isPictureRow, allIds } = await import('../partsDocument')
+    const row = JSON.parse(JSON.stringify(partKinds.designs.find((d) => d.id === 'name_pictures').parts[0]))
+    expect(isPictureRow(row)).toBe(true)
+    row.children[0].children[1].answer = 'Cat'
+    row.children[0].children[0].picture = 'cat'
+    row.children[2].children[1].answer = 'Star'
+    const used = new Set([...allIds([row]), 'p12'])
+    const { part } = partWithPictures(row, ['apple', 'mango', 'star'].map((picture) => ({ picture })), used)
+    expect(part.children.map((c) => c.children[0].picture)).toEqual(['cat', 'apple', 'mango', 'star'])
+    expect(part.children.map((c) => c.children[1].answer)).toEqual(['Cat', undefined, 'Star', undefined])
+    const ids = [...part.children, ...part.children.flatMap((c) => c.children)].map((p) => p.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).not.toContain('p12')
+    // Fewer pictures than empty places: the places left empty go.
+    expect(partWithPictures(partKinds.designs.find((d) => d.id === 'name_pictures').parts[0], [{ picture: 'cat' }]).part.children).toHaveLength(1)
+  })
+
+  it('puts pictures by name into items to mark, keeping answers in step and at most 12 items', async () => {
+    const { partWithPictures } = await import('../partsDocument')
+    const mark = { id: 'm', kind: 'mark_items', entries: [{ text: '' }, { text: 'Dog' }, { text: '' }], answer: [1] }
+    const next = partWithPictures(mark, [{ picture: 'cat', count: 3 }])
+    expect(next.part).toMatchObject({ entries: [{ text: 'Dog' }, { text: '', picture: 'cat' }], answer: [0] })
+    const many = partWithPictures(mark, Array.from({ length: 14 }, () => ({ picture: 'cat' })))
+    expect([many.part.entries.length, many.left]).toEqual([12, 3])
+  })
+
+  it('knows a row of sums', async () => {
+    const { isSumRow } = await import('../partsDocument')
+    expect(['number_bonds', 'column_sums', 'name_pictures'].map((id) => isSumRow(partKinds.designs.find((d) => d.id === id).parts[0]))).toEqual([true, true, false])
+  })
+
   it('turns a newly picked type into a parts question with its design', async () => {
     const { fromOldBlock } = await import('../partsDocument')
     const picked = fromOldBlock({ id: 'n', type: 'mcq', title: 'Choose the correct option.', marks: 5,

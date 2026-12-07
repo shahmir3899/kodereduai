@@ -8,6 +8,7 @@ import {
   validateClasses, validateDetails, validateSheet, withDefaultSubjects, type DateSheet, type WizardDetails,
 } from '../../services/examWizard';
 import { inventoryErrorMessage } from '../../services/inventory';
+import ExamOffDays from './ExamOffDays';
 import SegmentedTabs from '../ui/SegmentedTabs';
 import Select from '../ui/Select';
 import Input from '../ui/Input';
@@ -44,6 +45,7 @@ export default function ExamWizardScreen() {
   const [classIds, setClassIds] = useState<number[]>([]);
   const [chosen, setChosen] = useState<Record<number, number[]>>({});
   const [sheet, setSheet] = useState<DateSheet>({});
+  const [offDays, setOffDays] = useState<{ auto_off_days: boolean | null; off_after_last_paper: boolean }>({ auto_off_days: null, off_after_last_paper: false });
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof WizardDetails>(k: K, v: WizardDetails[K]) => setD((x) => ({ ...x, [k]: v }));
@@ -101,7 +103,11 @@ export default function ExamWizardScreen() {
     if (!ok) return;
     setError(null);
     try {
-      await create.mutateAsync(buildWizardPayload(d, year.id, classIds, chosen, sheet));
+      await create.mutateAsync({
+        ...buildWizardPayload(d, year.id, classIds, chosen, sheet),
+        ...(offDays.auto_off_days === null ? {} : { auto_off_days: offDays.auto_off_days }),
+        off_after_last_paper: offDays.off_after_last_paper,
+      });
       toast.success('Exams created.');
       router.back();
     } catch (e) {
@@ -189,6 +195,14 @@ export default function ExamWizardScreen() {
         </View>
       ) : null}
 
+      {step === 'review' && scheduledCount(sheet) > 0 ? (
+        <ExamOffDays
+          request={buildWizardPayload(d, year.id, classIds, chosen, sheet)}
+          auto={offDays.auto_off_days}
+          after={offDays.off_after_last_paper}
+          onChange={(p) => setOffDays((o) => ({ ...o, ...p }))}
+        />
+      ) : null}
       {step === 'review' ? (
         <Card>
           <Text style={styles.name}>{d.name}</Text>

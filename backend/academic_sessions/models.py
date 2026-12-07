@@ -143,6 +143,26 @@ class SchoolCalendarEntry(models.Model):
         blank=True,
         related_name='calendar_entries',
     )
+    session_classes = models.ManyToManyField(
+        'academic_sessions.SessionClass',
+        blank=True,
+        related_name='calendar_entries',
+        help_text="Narrows a class in `classes` to these sections only. A class with no section "
+                  "listed here is off as a whole.",
+    )
+    exam_group = models.ForeignKey(
+        'examinations.ExamGroup',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='off_day_entries',
+        help_text="Set on off days made automatically from this exam's date sheet (examinations/exam_off_days.py).",
+    )
+    is_locked = models.BooleanField(
+        default=False,
+        db_default=False,
+        help_text="An automatic off day someone edited or deleted: the exam sync leaves it alone.",
+    )
     start_date = models.DateField()
     end_date = models.DateField()
     color = models.CharField(max_length=20, blank=True, default='')

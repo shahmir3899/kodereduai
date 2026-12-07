@@ -84,18 +84,28 @@ def attendance_summaries(school_id, student_ids, start, end, class_id):
     if not (start and end and student_ids):
         return {}
     window_end = min(end, timezone.localdate())
-    off_days = build_student_off_day_set(school_id, start, window_end, class_id=class_id)
-    working_days = max((window_end - start).days + 1 - len(off_days), 0) if window_end >= start else 0
+    # Off days can belong to one section (exam breaks), so they are worked out per section.
+    from academic_sessions.models import StudentEnrollment
+    section_of = dict(StudentEnrollment.objects.filter(
+        school_id=school_id, student_id__in=student_ids, class_obj_id=class_id,
+        academic_year__start_date__lte=end, academic_year__end_date__gte=start,
+    ).values_list('student_id', 'session_class_id'))
+    off_by_section = {
+        section: build_student_off_day_set(school_id, start, window_end, class_id=class_id, session_class_id=section)
+        for section in {section_of.get(sid) for sid in student_ids}
+    }
+    span = (window_end - start).days + 1 if window_end >= start else 0
 
     statuses = {sid: {} for sid in student_ids}
     for sid, rec_date, rec_status in AttendanceRecord.objects.filter(
         school_id=school_id, student_id__in=student_ids, date__gte=start, date__lte=window_end,
     ).values_list('student_id', 'date', 'status'):
-        if rec_date not in off_days:
+        if rec_date not in off_by_section[section_of.get(sid)]:
             statuses[sid][rec_date] = rec_status
 
     result = {}
     for sid, by_date in statuses.items():
+        working_days = max(span - len(off_by_section[section_of.get(sid)]), 0)
         counts = {'PRESENT': 0, 'ABSENT': 0, 'LEAVE': 0}
         for rec_status in by_date.values():
             if rec_status in counts:

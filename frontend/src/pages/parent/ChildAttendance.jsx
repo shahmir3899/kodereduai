@@ -74,7 +74,7 @@ export default function ChildAttendance() {
   const { dateFrom, dateTo } = getDateRange(selectedYear, selectedMonth)
   const { data: dayStatusRes } = useQuery({
     queryKey: ['childCalendarDayStatus', studentId, selectedYear, selectedMonth],
-    queryFn: () => sessionsApi.getCalendarDayStatus({ date_from: dateFrom, date_to: dateTo }),
+    queryFn: () => sessionsApi.getCalendarDayStatus({ date_from: dateFrom, date_to: dateTo, student_id: studentId }),
     enabled: !!studentId,
   })
 

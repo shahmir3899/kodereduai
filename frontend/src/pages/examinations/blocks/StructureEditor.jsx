@@ -12,10 +12,11 @@ import {
 
 const inputClass = 'px-2 py-1.5 border border-gray-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-50'
 
-function newRow(type, registry, rows) {
+function newRow(type, registry, rows, kind) {
   const spec = blockSpec(registry, type)
   const same = [...rows].reverse().find((row) => row.type === type)
-  const row = { key: newId(), type, marks: same ? same.marks : 5 }
+  const row = { key: newId(), type }
+  if (kind !== 'worksheet') row.marks = same ? same.marks : 5 // worksheet questions start without marks
   if (structureLists(spec).length) row.parts = same?.parts ?? 5
   return row
 }
@@ -26,6 +27,8 @@ function newRow(type, registry, rows) {
  * in, instead of "+ Add question" and retyping heading and marks each time (docs/PAPER_BUILDER_STRUCTURE_PLAN.md).
  */
 export default function StructureEditor({ blocks, registry, partKinds = null, kind = 'paper', paperId, classId, subjectId, className = '', readOnly, onApply, onSkip }) {
+  const isWorksheet = kind === 'worksheet'
+  const noun = isWorksheet ? 'worksheet' : 'paper'
   // A question made of parts shows as its design ("Multiple choice (parts)") or as "Own design".
   const partsLabel = (row) => {
     const design = (partKinds?.designs || []).find((d) => d.id === row.design)
@@ -66,7 +69,7 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
 
   // A template or another paper replaces what is here only when nothing typed would be lost; otherwise it is added.
   const takeRows = (incoming) => {
-    const fresh = freshStructureRows(incoming)
+    const fresh = freshStructureRows(incoming).map(({ marks, ...row }) => (isWorksheet ? row : { ...row, marks }))
     const typed = rows.some((row) => row.blockId)
     setRows((prev) => (typed ? [...prev, ...fresh] : fresh))
     if (!typed || !target) setTarget(structureTotal(typed ? [...rows, ...fresh] : fresh))
@@ -99,17 +102,17 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
     <div className="bg-white border border-gray-200 rounded-lg">
       <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center gap-3 justify-between">
         <div>
-          <h3 className="text-sm font-semibold text-gray-900">Structure of the {kind === 'worksheet' ? 'worksheet' : 'paper'}</h3>
-          <p className="text-xs text-gray-500">Which questions, how many parts and marks. The questions are made at once; you fill them in next.</p>
+          <h3 className="text-sm font-semibold text-gray-900">Structure of the {noun}</h3>
+          <p className="text-xs text-gray-500">{isWorksheet ? 'Which questions and how many parts. Marks are optional.' : 'Which questions, how many parts and marks.'} The questions are made at once; you fill them in next.</p>
         </div>
-        <div className="flex items-center gap-2 text-sm">
+        {!isWorksheet && <div className="flex items-center gap-2 text-sm">
           <label htmlFor="structure-target" className="text-gray-700">Total marks</label>
           <input id="structure-target" type="number" min={0} value={target} onChange={(e) => setTarget(e.target.value)}
             disabled={readOnly} className={`${inputClass} w-20`} />
           <span role="status" className={goal && total !== goal ? 'text-amber-700' : 'text-gray-600'}>
             {goal ? (total === goal ? `${total} of ${goal}` : `${total} of ${goal}, ${goal > total ? `${goal - total} left` : `${total - goal} over`}`) : `${total} marks`}
           </span>
-        </div>
+        </div>}
       </div>
 
       {!readOnly && (templates.length > 0 || otherPapers.length > 0) && (
@@ -150,7 +153,7 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
                   <td className="px-3 py-2 text-gray-500">{index + 1}</td>
                   <td className="px-3 py-2">
                     <span className="text-gray-900">{row.type === 'custom' ? partsLabel(row) : spec?.label || row.type}</span>
-                    {row.blockId && <span className="ml-2 text-xs text-gray-400">in the paper</span>}
+                    {row.blockId && <span className="ml-2 text-xs text-gray-400">in the {noun}</span>}
                   </td>
                   <td className="px-3 py-2">
                     {list || (row.type === 'custom' && Number.isInteger(row.parts)) ? (
@@ -170,8 +173,8 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
                     ))}
                   </td>
                   <td className="px-3 py-2">
-                    <NumberBox value={row.marks} onCommit={(value) => setRow(row.key, { marks: value })}
-                      limits={{ min: 0, max: 1000, integer: false, fallback: 0 }}
+                    <NumberBox value={isWorksheet ? row.marks || undefined : row.marks} onCommit={(value) => setRow(row.key, { marks: value })}
+                      limits={{ min: 0, max: 1000, integer: false, optional: isWorksheet, fallback: 0 }} placeholder={isWorksheet ? 'none' : undefined}
                       readOnly={readOnly} className={`${inputClass} w-20`} ariaLabel={`Question ${index + 1} marks`} />
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap text-xs">
@@ -187,7 +190,7 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
               )
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-500">No questions yet. Add a row, or start from a template or another paper.</td></tr>
+              <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-500">No questions yet. {isWorksheet ? 'Add questions, or start from a template.' : 'Add a row, or start from a template or another paper.'}</td></tr>
             )}
           </tbody>
         </table>
@@ -213,7 +216,7 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
         multiple
         onAddMany={(picked) => setRows((prev) => picked.reduce((list, { type, count }) => {
           let next = list
-          for (let i = 0; i < count; i += 1) next = [...next, newRow(type, registry, next)]
+          for (let i = 0; i < count; i += 1) next = [...next, newRow(type, registry, next, kind)]
           return next
         }, prev))}
       />
@@ -227,7 +230,7 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
             </>
           )}>
           <p className="text-sm text-gray-700">
-            {pendingRemoval === 1 ? 'One question you already wrote is' : `${pendingRemoval} questions you already wrote are`} not in the structure any more and will be removed from the paper.
+            {pendingRemoval === 1 ? 'One question you already wrote is' : `${pendingRemoval} questions you already wrote are`} not in the structure any more and will be removed from the {noun}.
           </p>
         </Modal>
       )}

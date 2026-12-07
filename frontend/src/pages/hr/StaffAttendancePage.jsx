@@ -170,7 +170,7 @@ function StaffAttendanceAdminView() {
 
   const { data: selectedDayStatusRes } = useQuery({
     queryKey: ['hrSelectedDayStatus', selectedDate],
-    queryFn: () => sessionsApi.getCalendarDayStatus({ date_from: selectedDate, date_to: selectedDate }),
+    queryFn: () => sessionsApi.getCalendarDayStatus({ date_from: selectedDate, date_to: selectedDate, audience: 'staff' }),
     enabled: viewMode === 'mark' && !!selectedDate,
   })
 

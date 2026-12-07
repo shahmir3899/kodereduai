@@ -184,7 +184,8 @@ maths drawn by KaTeX from the internet at print time.
 - Bank picker lists only questions linked by curriculum topics to the chosen class (old behaviour).
 - `DiagramModeExportRenderingTests`: gone with the old exporters in Phase 7.
 - Picture library quality is mixed (old engravings, some faint); replace weak ones over time.
-- Word drawings use a system font on the server; bundle one font file before go-live.
+- Word drawings' font: done 2026-12-07. Fira Sans regular and bold (SIL Open Font License) ship in `paper_blocks/fonts/`
+  and `scene.py` uses only them for Latin text, so Render and Windows draw the same letters.
 - Page numbers in the printed PDF rely on CSS `@page` margin boxes (Android WebView >= Chrome 131); part of the phone test.
 - Before go-live: the user's phone test; commit (file by file, never `git add .`); deploy the server and the new APK
   together, then the web; on Render set `GEMINI_API_KEY` (and allow Qwen in that Groq project) and check

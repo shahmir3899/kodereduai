@@ -152,6 +152,16 @@ export function buildWizardPayload(
   };
 }
 
+type OffDay = { date: string; sections: string[] };
+export interface OffDayPreview { between: OffDay[]; after: OffDay[]; suggested: boolean }
+
+// One row per day: the sections between papers, plus those already finished when that is switched on.
+export function offDayList(p: OffDayPreview | undefined, after: boolean): OffDay[] {
+  const byDate: Record<string, string[]> = {};
+  [...(p?.between ?? []), ...(after ? p?.after ?? [] : [])].forEach((d) => { byDate[d.date] = [...(byDate[d.date] ?? []), ...d.sections]; });
+  return Object.keys(byDate).sort().map((date) => ({ date, sections: byDate[date] }));
+}
+
 // 409 from the server: some of the classes already have this kind of exam this term.
 export function conflictText(data: { detail?: string; conflicts?: Array<{ class_name: string; existing_exam: string }> } | undefined): string | null {
   if (!data?.conflicts?.length) return null;

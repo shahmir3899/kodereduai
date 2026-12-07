@@ -339,7 +339,7 @@ class AttendanceRiskService:
             affects_students=True,
             start_date__lte=date_to,
             end_date__gte=date_from,
-        ).prefetch_related('classes')
+        ).prefetch_related('classes', 'session_classes')
         if not any_year:
             # This branch's own calendar for this academic year. An earlier branch has its
             # own year record, so its calendar is matched by dates instead (any_year).
@@ -355,7 +355,11 @@ class AttendanceRiskService:
             if entry.scope == SchoolCalendarEntry.Scope.SCHOOL:
                 school_dates.update(entry_dates)
             else:
+                # A class only some sections of which are off is not off as a class.
+                narrowed = {sc.class_obj_id for sc in entry.session_classes.all()}
                 for class_obj in entry.classes.all():
+                    if class_obj.id in narrowed:
+                        continue
                     class_dates[class_obj.id].update(entry_dates)
 
         return {'school': school_dates, 'classes': class_dates}

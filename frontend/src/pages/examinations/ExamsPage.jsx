@@ -1,3 +1,4 @@
+import { OffDaySwitches } from './ExamOffDays'
 import { useState, useEffect, useMemo } from 'react'
 import Modal from '../../components/ui/Modal'
 import Field from '../../components/ui/Field'
@@ -228,6 +229,19 @@ export function DateSheetModal({ groupId, onClose: closeDateSheet, queryClient, 
     }
   }
 
+  const [savingOffDays, setSavingOffDays] = useState(false)
+  const handleOffDays = async (patch) => {
+    setSavingOffDays(true)
+    try {
+      await examinationsApi.updateExamGroup(groupId, patch)
+      await queryClient.invalidateQueries({ queryKey: ['dateSheet', groupId] })
+    } catch {
+      setListError('Failed to save the off-day setting.')
+    } finally {
+      setSavingOffDays(false)
+    }
+  }
+
   const grid = useMemo(() => buildDateSheetGrid(dsRes?.data?.subjects || []), [dsRes])
 
   // Each class's fixed pool of ExamSubject records, for the Calendar view's
@@ -387,6 +401,11 @@ export function DateSheetModal({ groupId, onClose: closeDateSheet, queryClient, 
             Download PDF
           </button>
         </div>
+        {canEdit && dsRes?.data && (
+          <div className="mt-3 rounded-lg border border-gray-200 p-3">
+            <OffDaySwitches auto={!!dsRes.data.auto_off_days} after={!!dsRes.data.off_after_last_paper} onChange={handleOffDays} disabled={savingOffDays} />
+          </div>
+        )}
 
         <div className="flex border-b border-gray-200 mt-2">
           <button

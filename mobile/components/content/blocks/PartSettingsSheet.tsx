@@ -4,7 +4,7 @@ import BottomSheet from '../../ui/BottomSheet';
 import Button from '../../ui/Button';
 import { FieldInput } from './BlockForm';
 import { CardSections, ColumnsEditor, CountingHelper, EntriesEditor, GridCellsEditor, ListItemsEditor, OptionsEditor, PictureNamesHelper, PointerEditor, TableEditor, WorkedAnswer } from './PartFields';
-import { isShapeRow, kindSpec, PUZZLE_KINDS, shufflePuzzle, type Part, type PartKinds } from '../../../services/shared/partsDocument';
+import { canNamePictures, isShapeRow, isSumRow, kindSpec, PUZZLE_KINDS, shufflePuzzle, type Part, type PartKinds } from '../../../services/shared/partsDocument';
 import { Colors, FontSize, Spacing } from '../../../constants/colors';
 
 // One part's settings, in a tall sheet opened from the parts list (user decision, Phase 3), with the same fields and
@@ -25,7 +25,30 @@ const WRITING_FIELDS: Record<string, string[]> = {
 };
 const COMMON = ['align', 'width', 'optional'];
 
-export default function PartSettingsSheet({ part, partKinds, inDesign, onChange, onClose, readOnly, direction }: {
+/** One sum of a row (number bond, column sum, long division), filled in without opening it (web: PartsEditor.jsx). */
+function SumFields({ child, number, partKinds, onChange, readOnly, direction }: {
+  child: Part; number: number; partKinds: PartKinds; onChange: (next: Part) => void; readOnly: boolean; direction: Dir;
+}) {
+  const spec = kindSpec(partKinds, child.kind);
+  return (
+    <View style={styles.sum}>
+      <Text style={styles.sumTitle}>{spec?.label ?? child.kind} {number}</Text>
+      {(spec?.fields ?? []).filter((f) => !COMMON.includes(f.name)).map((field) => (
+        <FieldInput key={field.name} field={field} value={child[field.name]} readOnly={readOnly} direction={direction} depth={1}
+          onChange={(v) => {
+            const next: Part = { ...child };
+            if (v === undefined || v === '') delete next[field.name];
+            else next[field.name] = v;
+            onChange(next);
+          }} />
+      ))}
+      {['column_sum', 'long_division'].includes(child.kind) ? <WorkedAnswer part={child} /> : null}
+    </View>
+  );
+}
+
+export default function PartSettingsSheet({ part, partKinds, inDesign, onChange, onClose, readOnly, direction, usedIds }: {
+  usedIds?: Set<string>;
   part: Part | null; partKinds: PartKinds; inDesign: boolean; readOnly: boolean; direction: Dir;
   onChange: (next: Part) => void; onClose: () => void;
 }) {
@@ -49,6 +72,13 @@ export default function PartSettingsSheet({ part, partKinds, inDesign, onChange,
         {inDesign && spec.fields.some((f) => f.content) ? (
           <Text style={styles.note}>This part is in the design of the numbered parts: what it says is filled in for each part under “Numbered parts”.</Text>
         ) : null}
+        {canNamePictures(part) && part.kind !== 'list' && !inDesign ? (
+          <PictureNamesHelper part={part} onChange={onChange} readOnly={readOnly} usedIds={usedIds} />
+        ) : null}
+        {isSumRow(part) && !inDesign ? (part.children as Part[]).map((child, index) => (
+          <SumFields key={child.id ?? index} child={child} number={index + 1} partKinds={partKinds} readOnly={readOnly} direction={direction}
+            onChange={(next) => onChange({ ...part, children: (part.children as Part[]).map((c, i) => (i === index ? next : c)) })} />
+        )) : null}
         {fields.map((field) => (
           <FieldInput key={field.name} field={field} value={part[field.name]} readOnly={readOnly} direction={direction} onChange={(v) => set(field.name, v)} />
         ))}
@@ -84,6 +114,8 @@ export default function PartSettingsSheet({ part, partKinds, inDesign, onChange,
 }
 
 const styles = StyleSheet.create({
+  sum: { borderWidth: 1, borderColor: Colors.border, borderRadius: 6, padding: Spacing.sm, gap: Spacing.xs },
+  sumTitle: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
   shuffle: { gap: Spacing.xs },
   scroll: { maxHeight: 560 },
   body: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl, gap: Spacing.sm },

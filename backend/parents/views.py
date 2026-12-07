@@ -198,7 +198,9 @@ class ChildOverviewView(APIView):
             'latest_exam': latest_exam,
             'previous_exam': previous_exam,
             'next_exam': ov.next_exam(student, academic_year_id, class_obj_id, today),
-            'today': ov.today_status(student.school_id, class_obj_id, today),
+            'today': ov.today_status(
+                student.school_id, class_obj_id, today, getattr(placement, 'session_class_id', None),
+            ),
             'pending_leave_count': ov.pending_leave_count(student),
         }
 

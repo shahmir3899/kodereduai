@@ -34,7 +34,8 @@ export default function DayDetailsModal({ dateKey, info, examNames, coverage, is
                   {entry.off_day_type ? ` · ${entry.off_day_type.replace(/_/g, ' ')}` : ''}
                 </p>
                 <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{formatDay(entry.start_date)} - {formatDay(entry.end_date)}</p>
-                <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{entry.scope === 'CLASS' ? 'Specific Classes' : 'Whole School'}</p>
+                <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{entry.scope === 'CLASS' ? (entry.class_names || []).join(', ') || 'Specific Classes' : 'Whole School'}</p>
+                {entry.exam_group_name && <p className="mt-0.5 text-xs text-indigo-600 dark:text-indigo-300">Auto, from {entry.exam_group_name}</p>}
                 {entry.description && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{entry.description}</p>}
               </div>
               {isSchoolAdmin && (

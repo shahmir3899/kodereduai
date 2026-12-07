@@ -1355,13 +1355,15 @@ class AttendanceRecordViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.R
         # Monday, an amber dot for school days nobody marked, and one "Left
         # <date>" band from the day a student withdrew/transferred -- a plain
         # "-" everywhere made those impossible to tell apart.
-        from academic_sessions.calendar_rules import build_student_off_day_set
+        from academic_sessions.calendar_rules import build_student_off_day_set, entry_covers
         from academic_sessions.leaving import DEPARTED_STATUSES
         from academic_sessions.models import SchoolCalendarEntry, StudentEnrollment
         from academic_sessions.utils import resolve_current_academic_year_id
 
         dates_in_month = [date(year, month, day) for day in range(1, last_day + 1)]
-        off_days = build_student_off_day_set(school_id, date_from, date_to, class_id=class_id)
+        off_days = build_student_off_day_set(
+            school_id, date_from, date_to, class_id=class_id, session_class_id=session_class_id,
+        )
 
         # Named holiday runs of 3+ consecutive days (e.g. Summer Vacation) get a
         # merged, labeled header block instead of a wall of identical shaded columns
@@ -1370,16 +1372,14 @@ class AttendanceRecordViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.R
         named_entries = list(SchoolCalendarEntry.objects.filter(
             school_id=school_id, is_active=True, entry_kind=SchoolCalendarEntry.EntryKind.OFF_DAY,
             affects_students=True, start_date__lte=date_to, end_date__gte=date_from,
-        ).prefetch_related('classes'))
+        ).prefetch_related('classes', 'session_classes'))
 
         def _holiday_label(d):
             names = []
             for entry in named_entries:
                 if not (entry.start_date <= d <= entry.end_date):
                     continue
-                if entry.scope == SchoolCalendarEntry.Scope.CLASS and (
-                    not class_id or class_id not in {c.id for c in entry.classes.all()}
-                ):
+                if not entry_covers(entry, class_id, session_class_id):
                     continue
                 names.append(entry.name)
             return ', '.join(names)

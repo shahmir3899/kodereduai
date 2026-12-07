@@ -99,6 +99,58 @@ def start_paper_ocr(upload_id: int) -> None:
     threading.Thread(target=_run, name=f"paper-ocr-{upload_id}", daemon=True).start()
 
 
+def start_word_paper(upload_id: int, data: bytes) -> None:
+    """Read an uploaded Word paper off the request thread, like ``start_paper_ocr``. The file travels in memory and is
+    not kept: storage links are public and the paper may not have been sat yet."""
+    import threading
+    from django.conf import settings
+    from django.db import connection
+
+    if getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
+        process_word_paper(upload_id, data)
+        return
+
+    def _run():
+        try:
+            process_word_paper(upload_id, data)
+        except Exception:
+            logger.exception('Word paper thread failed for PaperUpload %s', upload_id)
+        finally:
+            connection.close()
+
+    threading.Thread(target=_run, name=f"word-paper-{upload_id}", daemon=True).start()
+
+
+def process_word_paper(upload_id: int, data: bytes) -> None:
+    from .paper_scan_blocks import ScanError
+    from .paper_scan_docx import MSG_FAILED, scan_docx
+
+    upload = PaperUpload.objects.select_related('context_class', 'context_subject').get(id=upload_id)
+    upload.status = PaperUpload.Status.PROCESSING
+    upload.save(update_fields=['status'])
+    try:
+        result = scan_docx(data, {
+            'school_id': upload.school_id,
+            'class_name': upload.context_class.name if upload.context_class_id else None,
+            'subject_name': upload.context_subject.name if upload.context_subject_id else None,
+        })
+    except Exception as exc:
+        # Whatever went wrong, the teacher's page is polling: it must see FAILED, not wait for ever.
+        known = isinstance(exc, ScanError)
+        if not known:
+            logger.exception('Word paper %s could not be read', upload_id)
+        upload.status = PaperUpload.Status.FAILED
+        upload.error_message = str(exc) if known else MSG_FAILED
+        upload.processed_at = timezone.now()
+        upload.save(update_fields=['status', 'error_message', 'processed_at'])
+        return
+    upload.ai_extracted_json = result
+    upload.extraction_notes = f"Word file: {len(result['blocks'])} block(s) read with {result['model']}"
+    upload.status = PaperUpload.Status.EXTRACTED
+    upload.processed_at = timezone.now()
+    upload.save(update_fields=['ai_extracted_json', 'extraction_notes', 'status', 'processed_at'])
+
+
 def _scan_upload_to_blocks(upload, context):
     """Paper Builder v2: the photo becomes blocks for the block editor (see paper_scan_blocks)."""
     from .paper_scan_blocks import ScanError, scan_page

@@ -186,6 +186,8 @@ export const landingContent = {
         bullets: [
           'Weighted exam scoring with grade mapping',
           'Per-student report card generation',
+          'Exam off days added to the calendar from the date sheet',
+          'Upload Word papers and enter marks question by question',
           'Class-wise result analytics with pass/fail breakdown',
         ],
         image: '/screens/exams-desktop.webp',

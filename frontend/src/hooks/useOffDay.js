@@ -32,6 +32,9 @@ export default function useOffDay({ classId, enabled = true } = {}) {
     today,
     isOffDay: !!day?.is_off_day,
     offDayTypes,
+    // Classes off today while the rest of the school is open (exam breaks).
+    offClassIds: day?.off_class_ids || [],
+    offSectionIds: day?.off_session_class_ids || [],
     label: day?.is_off_day ? `OFF day${offDayTypes.length ? `: ${offDayTypes.join(', ')}` : ''}` : null,
     isLoading,
   }

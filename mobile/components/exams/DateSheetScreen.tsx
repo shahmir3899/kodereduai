@@ -6,6 +6,7 @@ import {
   buildDateSheetEntry, periodEdgeTrims, sortRows, subjectsInSheet, toRows, unscheduledCount, validateDateSheetEdit, type DateSheetEdit, type DateSheetRow,
 } from '../../services/examGroups';
 import { inventoryErrorMessage } from '../../services/inventory';
+import { OffDaySwitches } from './ExamOffDays';
 import Input from '../ui/Input';
 import Button from '../ui/Button';
 import DateField from '../ui/DateField';
@@ -84,6 +85,12 @@ export default function DateSheetScreen({ groupId }: { groupId: number }) {
                 </View>
               ) : null}
               {missing > 0 ? <StatusPill label={`${missing} not scheduled yet`} tone="warning" /> : <StatusPill label="Every subject has a date" tone="success" />}
+              <OffDaySwitches
+                auto={!!q.data?.auto_off_days}
+                after={!!q.data?.off_after_last_paper}
+                disabled={actions.setOffDays.isPending}
+                onChange={(p) => actions.setOffDays.mutateAsync(p).catch((e) => toast.error(inventoryErrorMessage(e, 'Could not save the off-day setting.')))}
+              />
               <Button title="Same date for one subject, all classes" size="sm" variant="outline" onPress={() => { setBulkSubject(null); setBulkDate(''); setError(null); setBulk(true); }} />
               {rows.map((r) => (
                 <TouchableOpacity key={r.examSubjectId} accessibilityRole="button" accessibilityLabel={`${r.subject}, ${r.className}. Edit date and time`} style={styles.row} onPress={() => open(r)}>

@@ -113,6 +113,7 @@ function AdminTabs() {
       <Tabs.Screen name="date-sheet" options={{ href: null, title: 'Date Sheet' }} />
       <Tabs.Screen name="exam-wizard" options={{ href: null, title: 'New Exams (several classes)' }} />
       <Tabs.Screen name="bulk-tests" options={{ href: null, title: 'Create Tests' }} />
+      <Tabs.Screen name="word-paper" options={{ href: null, title: 'Word Paper' }} />
       <Tabs.Screen name="paper-responses" options={{ href: null, title: 'Student Responses' }} />
       <Tabs.Screen name="jobs" options={{ href: null, title: 'Running Jobs' }} />
       <Tabs.Screen name="library" options={{ href: null, headerShown: false }} />

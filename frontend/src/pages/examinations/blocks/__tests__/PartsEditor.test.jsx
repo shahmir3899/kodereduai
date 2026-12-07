@@ -14,7 +14,7 @@ vi.mock('../../../../components/RichTextEditor', () => ({
 vi.mock('../PicturePicker', () => ({
   default: () => null,
   describePicture: (ref) => (ref ? { label: String(ref), image: null } : null),
-  usePictureLookups: () => ({ catalog: [], uploads: [], makers: [] }),
+  usePictureLookups: () => ({ catalog: [{ name: 'apple', en: 'Apple' }, { name: 'cat', en: 'Cat' }], uploads: [], makers: [] }),
 }))
 
 const fixture = (id) => JSON.parse(JSON.stringify(fixtures.questions.find((q) => q.id === id).block))
@@ -170,3 +170,26 @@ describe('label the picture and sums (Phase 5, batch 5b)', () => {
   })
 })
 
+
+describe('fewer clicks (findings W7)', () => {
+  const design = (id) => ({ id: 'q', type: 'custom', design: id, title: 'Q', data: { parts: JSON.parse(JSON.stringify(partKinds.designs.find((d) => d.id === id).parts)) } })
+
+  it.each([['name_pictures', (d) => d.parts[0].children.map((c) => c.children[0].picture)], ['mark_items', (d) => d.parts[0].entries.map((e) => e.picture)]])(
+    'adds pictures by name to %s', (id, pictures) => {
+      render(<Harness start={design(id)} />)
+      fireEvent.change(screen.getByLabelText('Add pictures by name'), { target: { value: 'apple, cat, zzz' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+      expect(pictures(last().data)).toEqual(['apple', 'cat'])
+      expect(screen.getByText('Not in the picture library: zzz')).toBeTruthy()
+    })
+
+  it.each(['number_bonds', 'column_sums'])('shows every sum of %s without choosing each one', (id) => {
+    render(<Harness start={design(id)} />)
+    const groups = screen.getAllByRole('group').filter((g) => /\d$/.test(g.getAttribute('aria-label') || ''))
+    expect(groups).toHaveLength(3)
+    if (id === 'number_bonds') {
+      fireEvent.change(within(groups[2]).getByLabelText(/^Whole/), { target: { value: '9' } })
+      expect(last().data.parts[0].children.map((c) => c.whole)).toEqual([undefined, undefined, '9'])
+    }
+  })
+})

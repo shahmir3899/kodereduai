@@ -194,6 +194,7 @@ flowchart TD
 
 ### `examinations.PaperUpload`
 - Stores uploaded paper image and OCR extraction lifecycle.
+- A Word paper uses the same model with an empty `image_url` (`ai_extracted_json.source = 'docx'`); the file itself is never stored.
 
 ### `examinations.Worksheet` (NEW — 2026-09)
 - `school`, `class_obj` (FKs), `subject` (FK, **nullable** — cross-subject/general worksheets allowed)
@@ -574,6 +575,14 @@ Export/review:
 - `GET /api/examinations/exam-papers/{id}/generate-pdf/`
 - `GET /api/examinations/exam-papers/{id}/generate-docx/`
 - `POST /api/examinations/exam-papers/review-questions/`
+
+Word papers and marks per question (plan: `docs/WORD_PAPER_QUESTION_MARKS_PLAN.md`):
+- `POST /api/examinations/paper-uploads/upload-docx/`: `paper_docx_reader.py` reads text, numbering, tables, equations
+  and pictures in order; `paper_scan_docx.py` sends them to Gemini in one call and compares its marks with the marks our
+  own code finds printed (a difference becomes the question's `flag`). Poll `group-status/` as for photos.
+- A block's `label` is the question number printed on the child's sheet; `flag` is dropped when the paper is saved.
+- `GET/POST /api/examinations/exam-papers/{id}/marking/` ("Use for marks entry") copies the questions into
+  `ExamSubject.marking_scheme` of one or more exams (`marking.py`).
 
 ## 4.4a Worksheets (`/academics/worksheets`) — NEW, 2026-09
 

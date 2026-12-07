@@ -22,7 +22,7 @@ import SidePanel from './calendar/SidePanel'
 import DayDetailsModal from './calendar/DayDetailsModal'
 import EntryFormModal from './calendar/EntryFormModal'
 import HolidaySuggestionsModal from './calendar/HolidaySuggestionsModal'
-import { EMPTY_FORM, getMonthMeta, isoDate } from './calendar/calendarUtils'
+import { EMPTY_FORM, entryFormClassIds, getMonthMeta, isoDate } from './calendar/calendarUtils'
 
 const VIEW_STORAGE_KEY = 'academicCalendarView'
 
@@ -309,7 +309,7 @@ export default function AcademicCalendarPage() {
       start_date: entry.start_date || '',
       end_date: entry.end_date || '',
       color: entry.color || EMPTY_FORM.color,
-      class_ids: (entry.class_ids || []).map((id) => String(id)),
+      class_ids: entryFormClassIds(entry, classSelectorScope === 'session' ? sessionClasses : null),
       affects_students: entry.affects_students !== false,
       affects_staff: entry.affects_staff !== false,
     })
@@ -443,11 +443,14 @@ export default function AcademicCalendarPage() {
       affects_students: form.entry_kind === 'OFF_DAY' ? form.affects_students : true,
       affects_staff: form.entry_kind === 'OFF_DAY' ? form.affects_staff : true,
       class_ids: form.scope === 'CLASS'
-        ? form.class_ids.map((id) => {
+        ? [...new Set(form.class_ids.map((id) => {
             const masterClassId = getResolvedMasterClassId(id, activeAcademicYear?.id, sessionClasses)
             return Number(masterClassId || id)
-          })
+          }))]
         : [],
+      ...(form.scope === 'CLASS' && classSelectorScope === 'session'
+        ? { session_class_ids: form.class_ids.map(Number) }
+        : {}),
       is_active: true,
     }
 

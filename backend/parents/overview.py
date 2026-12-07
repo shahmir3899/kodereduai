@@ -225,11 +225,11 @@ def next_exam(student, academic_year_id, class_obj_id, today):
     }
 
 
-def today_status(school_id, class_obj_id, today):
+def today_status(school_id, class_obj_id, today, session_class_id=None):
     """Is the school closed for this child's class today, and why."""
     from academic_sessions.calendar_rules import off_day_types_for_date
 
-    types = off_day_types_for_date(school_id, today, class_id=class_obj_id)
+    types = off_day_types_for_date(school_id, today, class_id=class_obj_id, session_class_id=session_class_id)
     return {'date': str(today), 'is_off_day': bool(types), 'off_day_types': list(types)}
 
 

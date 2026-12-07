@@ -14,7 +14,7 @@ export function dayCodeFor(date: Date): DayCode {
   return DAY_CODES[(date.getDay() + 6) % 7];
 }
 
-interface ScopeClass { id: number; name: string; section?: string; grade_level?: number | string; is_active?: boolean }
+interface ScopeClass { id: number; name: string; section?: string; grade_level?: number | string; is_active?: boolean; session_class_ids?: number[] | null }
 interface ScopeSessionClass {
   id?: number; class_obj?: number | null; display_name?: string; class_obj_name?: string;
   label?: string; section?: string; is_active?: boolean; grade_level?: number | string;
@@ -25,8 +25,13 @@ interface ScopeSessionClass {
 // still enforces the section on save.
 export function teacherClassOptions(myClasses: ScopeClass[], sessionClasses: ScopeSessionClass[]): ClassOption[] {
   if (myClasses.length === 0) return [];
-  const allowed = new Set(myClasses.map((c) => Number(c.id)));
-  const scoped = sessionClasses.filter((sc) => allowed.has(Number(sc.class_obj)));
+  // session_class_ids (marks entry): only these sections of the class; left out or null = all of them.
+  const allowed = new Map(myClasses.map((c) => [Number(c.id), c.session_class_ids]));
+  const scoped = sessionClasses.filter((sc) => {
+    if (!allowed.has(Number(sc.class_obj))) return false;
+    const sections = allowed.get(Number(sc.class_obj));
+    return !sections || sections.includes(Number(sc.id));
+  });
   return buildClassOptions(scoped, myClasses).options;
 }
 

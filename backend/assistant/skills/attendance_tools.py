@@ -107,8 +107,11 @@ def get_unmarked_attendance(ctx, date=None):
     day = _day(date)
     from academic_sessions.calendar_rules import is_off_day_for_date
 
-    sections = _sections_for_reads(ctx)
-    if sections and is_off_day_for_date(ctx.school_id, day, class_id=sections[0].class_obj_id):
+    all_sections = _sections_for_reads(ctx)
+    # Per section: the first section's exam break used to call the whole school off.
+    sections = [sc for sc in all_sections if not is_off_day_for_date(
+        ctx.school_id, day, class_id=sc.class_obj_id, session_class_id=sc.id)]
+    if all_sections and not sections:
         return {'date': day, 'note': 'School is off on this date.', 'not_marked': [], 'partly_marked': []}
     not_marked, partial = [], []
     for sc in sections:
@@ -188,7 +191,7 @@ def _build(ctx, payload):
     if unmarked:
         warnings.append(f'{unmarked} student(s) are left untouched.')
     from academic_sessions.calendar_rules import is_off_day_for_date
-    if is_off_day_for_date(ctx.school_id, day, class_id=sc.class_obj_id):
+    if is_off_day_for_date(ctx.school_id, day, class_id=sc.class_obj_id, session_class_id=sc.id):
         warnings.append('The school calendar marks this day as off.')
 
     new_payload = {**payload, 'entries': [{'student_id': e['student_id'], 'status': e['status'], 'was': e['was']} for e in entries]}

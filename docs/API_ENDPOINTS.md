@@ -283,6 +283,10 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 - `GRADUATE` is allowed without an existing target enrollment (terminal confirmation/update path).
 - For `REPEAT`, correction logic normalizes stale promoted targets to same-grade repeat targets and resolves the matching target-year session class where possible.
 
+### Calendar off days
+`GET /api/sessions/calendar-entries/day-status/?date_from&date_to` answers for one class (`class_id`, `session_class_id` or `student_id`; a student login uses its own class). With no class, only a whole-school off day makes `is_off_day` true. `audience=staff` asks about staff instead of students. Each day also lists `off_class_ids` and `off_session_class_ids`.
+Calendar entries accept `session_class_ids` (sections; preferred over `class_ids`). Editing or deleting an automatic entry (`exam_group` set) locks it against the exam sync.
+
 ## Examinations
 | Method | URL | Params | Description |
 |--------|-----|--------|-------------|
@@ -295,11 +299,12 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | POST | /api/examinations/exams/{id}/generate-comments/ | | Generate AI report card comments. Body: {force: bool}. force=true regenerates all |
 | GET | /api/examinations/exams/{id}/results/ | | Includes ai_comment per mark |
 | GET | /api/examinations/exams/{id}/class_summary/ | | |
-| GET/POST | /api/examinations/exam-subjects/ | exam, class_obj | |
+| GET/POST | /api/examinations/exam-subjects/ | exam, class_obj | Includes `has_marking_scheme` |
+| GET/POST/DELETE | /api/examinations/exam-subjects/{id}/marking-scheme/ | | The questions marks are entered for. POST {rows: [{key?, label, title, max}], paper?}. 400 if a question that has marks is removed or its maximum set below a given mark. Same people as marks entry |
 | GET/POST | /api/examinations/marks/ | exam_subject, student | |
-| POST | /api/examinations/marks/bulk_entry/ | | |
+| POST | /api/examinations/marks/bulk_entry/ | | Body: {exam_subject_id, marks: [{student_id, marks_obtained or question_marks {key: marks}, is_absent, remarks}]}. 200 even when rows are refused: see `errors` |
 | GET | /api/examinations/marks/by_student/ | student_id | |
-| GET | /api/examinations/marks/download_template/ | exam_subject_id | |
+| GET | /api/examinations/marks/download_template/ | exam_subject_id, by_question=1 | by_question adds one column per question |
 | GET/POST | /api/examinations/grade-scales/ | | |
 | GET | /api/examinations/exams/{id}/results/ | | Now includes `exam_type_weight` in response |
 | GET | /api/examinations/report-card/ | student_id, academic_year_id or enrollment_id, term_id | Enrollment-driven historical report card. Requires `student_id` plus either `academic_year_id` or `enrollment_id`. Returns flat `subjects` array, `grade_scales`, `calculation_mode` (simple\|weighted), and `enrollment_info` with session class vs current class context |
@@ -315,6 +320,8 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/examinations/exam-papers/{id}/coverage_stats/ | | Get coverage stats: topics tested, questions per topic, linked lessons |
 | POST | /api/examinations/exam-papers/create_from_lessons/ | | Create paper from lesson plans. Body: {lesson_plan_ids, class_id, subject_id, paper_title, instructions, total_marks, duration_minutes} |
 | GET | /api/examinations/exam-papers/{id}/generate-pdf/ | | Generate PDF of exam paper |
+| GET/POST | /api/examinations/exam-papers/{id}/marking/ | | "Use for marks entry". GET: the paper's questions and the exams it can serve. POST {rows, exam_subjects: [ids]}: saved to all of them or none |
+| POST | /api/examinations/paper-uploads/upload-docx/ | | A finished Word paper. Multipart {file (.docx, 10 MB), class_obj, subject}. Read in the background: poll `paper-uploads/group-status/?group_id=…&total_pages=1`. The file is not kept |
 | POST | /api/examinations/exam-papers/review-questions/ | | Grammar/spelling review. Body: {questions: [text1, text2]} |
 | **WORKSHEETS (NEW — 2026-09)** | | | |
 | GET/POST | /api/examinations/worksheets/ | class_obj, subject, status, tested_topics, search, is_active | List/create worksheets. No exam/total_marks/duration_minutes fields (unlike exam-papers) |
@@ -332,6 +339,10 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/examinations/student-term-assessment/roster/ | academic_year, month, session_class or class_obj | One row per enrolled student, merging in that month's existing assessment (if any) |
 | POST | /api/examinations/student-term-assessment/bulk-save/ | | Bulk upsert for a class/month. Body: {academic_year, month, session_class\|class_obj, assessments: [{student, ...rating fields, teacher_remark, principal_remark}]}. Returns {created, updated, errors, results} |
 | POST | /api/examinations/student-term-assessment/ai-remark/ | | Draft a Teacher/Principal remark from ratings. Body: {ratings: {field_label: 1-5}, remark_type: 'teacher'\|'principal'}. Returns {remark, fallback}; 400 if no ratings are set |
+
+### Automatic exam off days
+`POST /api/examinations/exam-groups/off-day-preview/` (admin): body `academic_year`, `exam_type`, `end_date`, `date_sheet`; returns `between`, `after` (lists of `{date, sections}`) and `suggested`. Saves nothing.
+`wizard-create` and `PATCH exam-groups/{id}/` accept `auto_off_days` and `off_after_last_paper`. When `wizard-create` omits `auto_off_days`, it is on unless the exam type's name is a test (monthly, weekly, test, quiz, assessment).
 
 ## LMS Topics (Curriculum Coverage)
 | Method | URL | Params | Description |

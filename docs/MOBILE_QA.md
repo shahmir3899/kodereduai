@@ -183,6 +183,53 @@ Follow the 12-step checklist in `docs/ANDROID_BACKGROUND_LOCATION.md`.
 - [ ] Maze and Dot to dot (Picture → Create, size "Full width"): both readable on the printed page.
 - [ ] Print, Word and Answer key with these questions: Word has the clues and word lists as text; the answer key shows the solved grids.
 
+## 6t. Next build: everything since the 1 December app (written 2026-12-07)
+
+The last app is `EducationAI_v1.0.0_main_87d30838_20261201-1236.apk`. Run this section on the new one, on School 37 only, plus all of **6s** (new question designs). 6p to 6r were already in the last app: run them only if you never did.
+
+**Start here (5 minutes)**
+- [ ] Install over the old app: you stay signed in, and a paper made before still opens.
+- [ ] Make a paper with one multiple-choice question; Print, Word and Answer key all open.
+
+**Photo to paper**
+- [ ] Paper Builder > Fill > from a photo: scan a clear printed page. "Check what was read" names each question ("Multiple choice · 5 parts", "Table"), never "custom".
+- [ ] Turn one question off, then Add: only the others arrive. Pictures are cut from your photo.
+- [ ] **Most important:** note the question bank's count for that subject. Add the scan, change a heading, wait for "All changes saved", change it again, wait. The bank grew once, by the number of scanned questions, and not again.
+- [ ] Two pages in one scan: a numbered question running over the page comes back as one.
+- [ ] An Urdu page into an empty paper: the paper turns right to left and the words are right.
+- [ ] A "label the picture" page: the pointers land on the drawing.
+- [ ] A dark or handwritten photo: something sensible comes back, or a plain message; the app does not crash.
+- [ ] The same on a worksheet.
+
+**Question editing**
+- [ ] Select the second of two short questions, turn on "Put next to the question before": they print side by side, each with its number and marks. The first question has no such switch.
+- [ ] Numbered parts > "Print OR between the parts": OR prints between them (Urdu: یا).
+- [ ] A fraction typed in a question: in the Word file it is a real fraction you can click into.
+- [ ] TalkBack on, "Label the picture": the picture is read out as a button.
+
+**Skill assessments** (changed 4 December)
+- [ ] Five students show at a time, in roll-number order (1, 2, 10, not 1, 10, 2).
+- [ ] "Save & Next" saves those five and moves on; go back: the marks are there. The last page says "Save".
+- [ ] Search finds a student who is on another page.
+
+**Student progress report** (new 4 December)
+- [ ] Staff: a student > Report. Parent: a child > Report. Student: More > My Report. Each shows attendance, skills, lessons and remarks.
+- [ ] Change the period: the figures change. A period with nothing saved says so.
+- [ ] Download PDF opens the share sheet.
+- [ ] A parent sees only their own children.
+
+**Word paper** (new 7 December)
+- [ ] Question Papers > Upload Word paper: the phone's file list opens and a .docx can be picked. A .doc or PDF gets a plain message.
+- [ ] Pick class, subject and an exam, then Read the paper: after about a minute the questions show with number and marks, and a line says if they add up to the exam total.
+- [ ] Switch to another app while it reads and come back: it finishes.
+- [ ] Change one number, Save paper: the builder opens on that paper. Upload a second one: the builder shows the second, not the first.
+
+**Marks by question** (new 7 December; use the exam linked above, its questions must add up to its total)
+- [ ] Marks Entry opens on By question. The keyboard's next key moves to the next question, then to the next student, and the keyboard never hides the box being typed in.
+- [ ] A mark above the maximum turns red and Next refuses. Half a student's marks: their total stays as it was.
+- [ ] Turn off the internet, type, Next: "No connection". Turn it on, Next: "Everything is saved". Reopen the subject: every mark is there.
+- [ ] Total only: change the total of a student marked by question: it warns first. Then Absent, and back.
+
 ## 7. Performance feel
 
 1. Students list with the largest class: scrolling is smooth, more rows load near the end.

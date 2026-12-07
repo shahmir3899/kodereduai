@@ -41,6 +41,9 @@ export interface Block {
   marks?: number;
   question_id?: number;
   page_number?: number;
+  /** A Word paper: the question number printed on the child's sheet, and (scan only) why its marks need checking. */
+  label?: string;
+  flag?: string;
   /** A question made of parts (type "custom"): the built-in design it started from, if any. */
   design?: string;
   /** Printed next to the question before it (two to a row). */

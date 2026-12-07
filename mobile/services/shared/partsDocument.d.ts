@@ -85,6 +85,11 @@ export function toPartsBlocks(blocks: Block[] | null | undefined): Block[];
 export function isShapeRow(part: Part | null | undefined): boolean;
 export function countingShapes(row: Part, count: unknown, gap: unknown, used: Set<string>): Part;
 export function itemPicturePart(list: Part | null | undefined): Part | null;
+export function isPictureRow(part: Part | null | undefined): boolean;
+export function isSumRow(part: Part | null | undefined): boolean;
+export function canNamePictures(part: Part | null | undefined): boolean;
+export const MAX_ENTRIES: number;
+export function partWithPictures(part: Part, found: Array<{ picture: string; count?: number }>, used?: Set<string>): { part: Part; left: number };
 export function itemsFromPictures(list: Part, found: Array<{ picture: string; count?: number }>): Part;
 
 // Items to mark, order or sort (Question Parts Phase 5).

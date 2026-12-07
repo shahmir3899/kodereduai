@@ -539,7 +539,7 @@ export function blockPictures(block) {
 
 /** Blocks read by the photo scan (Paper Builder v2) as editor blocks: fresh ids, review-only keys dropped. */
 export function scannedBlocksToBlocks(blocks) {
-  const fresh = (blocks || []).map(({ page_number: _page, question_id: _qid, id: _id, ...block }) => ({
+  const fresh = (blocks || []).map(({ page_number: _page, question_id: _qid, id: _id, flag: _flag, ...block }) => ({
     ...JSON.parse(JSON.stringify(block)),
     id: newId(),
   }))
@@ -693,14 +693,16 @@ function filledItem(field, item) {
  * came before. ``removed`` lists the questions that go; the caller asks first when one has content.
  */
 function partsItemEmpty(item) {
+  // A count alone (what a new Count and write part starts with) is not something the teacher typed.
   return !Object.entries(item || {}).some(([key, value]) => !['key', 'question_id'].includes(key)
-    && value && typeof value === 'object' && Object.values(value).some((v) => (Array.isArray(v) ? v.length : String(v ?? '').replace(/<[^>]*>/g, '').trim())))
+    && value && typeof value === 'object' && Object.entries(value).some(([name, v]) => name !== 'count' && (Array.isArray(v) ? v.length : String(v ?? '').replace(/<[^>]*>/g, '').trim())))
 }
 
 /** A parts question after its Structure row: marks, and its numbered parts grown or shrunk (empty ones only). */
 function partsFromRow(block, row, kind) {
   const next = { ...block, data: { ...(block.data || {}), parts: [...(block.data?.parts || [])] } }
   if (kind !== 'worksheet' || row.marks) next.marks = Number(row.marks) || 0
+  else delete next.marks // a worksheet question without marks prints none (a 0 would be printed)
   const first = next.data.parts[0]
   if (first?.kind === 'list' && Number.isInteger(row.parts) && row.parts >= 0) {
     const items = [...(first.items || [])]
@@ -744,6 +746,7 @@ export function applyStructure(blocks, rows, registry, kind = 'paper', options =
     let block = old && old.type === row.type ? { ...old, data: { ...(old.data || {}) } } : newBlockFor(kind, row.type, registry)
     if (old && old.type !== row.type) block.id = old.id
     if (kind !== 'worksheet' || row.marks) block.marks = Number(row.marks) || 0
+    else delete block.marks
     const generic = isDefaultTitle(block) || !block.title
     Object.entries(row.data || {}).forEach(([name, value]) => { block.data[name] = value })
     if (generic) block.title = defaultTitle(block)

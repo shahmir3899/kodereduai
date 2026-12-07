@@ -108,6 +108,8 @@ function WorksheetBuilderInner({ worksheetId }) {
   const queryClient = useQueryClient()
   const [details, setDetails] = useState(null)
   const [detailsState, setDetailsState] = useState('saved') // saved | saving | error
+  // New worksheets open on Fill; planning the structure first is optional (a button in the editor).
+  const [mode, setMode] = useState('fill')
   const savedKeyRef = useRef(null)
 
   const { data, isLoading, isError } = useQuery({
@@ -233,6 +235,7 @@ function WorksheetBuilderInner({ worksheetId }) {
           status={worksheet.status}
           save={(status) => worksheetApi.updateWorksheet(worksheetId, { status })}
           onChanged={(status) => {
+            if (status !== 'DRAFT') setMode('fill')
             queryClient.invalidateQueries({ queryKey: ['worksheet', worksheetId] })
             queryClient.invalidateQueries({ queryKey: ['worksheetsList'] })
             showSuccess(status === 'DRAFT' ? 'The worksheet is a draft again: you can change it.' : `The worksheet is now ${status === 'READY' ? 'ready' : 'published'}.`)
@@ -241,6 +244,8 @@ function WorksheetBuilderInner({ worksheetId }) {
         />
         <BlockPaperEditor
           kind="worksheet"
+          mode={readOnly ? 'fill' : mode}
+          onModeChange={setMode}
           paperId={Number(worksheetId)}
           paperTitle={details.title || worksheet.title}
           readOnly={readOnly}

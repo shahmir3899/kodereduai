@@ -13,6 +13,21 @@ import { useSessionClasses } from '../../hooks/useSessionClasses'
 import useTeacherScopedClasses from '../../hooks/useTeacherScopedClasses'
 import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
 import Spinner from '../../components/ui/Spinner'
+import { useConfirmModal } from '../../components/ConfirmModal'
+import MarkingSchemeModal from './MarkingSchemeModal'
+import QuestionMarksGrid from './QuestionMarksGrid'
+import { parseMarksSheet, questionPayload, rowsLosingQuestionMarks, rowState } from './questionMarks'
+
+// A saved mark (or none yet) as the editable part of a grid row.
+const savedFields = (m) => ({
+  marks_obtained: m && m.marks_obtained !== null ? String(m.marks_obtained) : '',
+  saved_total: m && m.marks_obtained !== null ? String(m.marks_obtained) : '',
+  question_marks: Object.fromEntries(Object.entries(m?.question_marks || {}).map(([key, value]) => [key, String(value)])),
+  has_question_marks: Object.keys(m?.question_marks || {}).length > 0,
+  is_absent: m ? m.is_absent : false,
+  remarks: m?.remarks || '',
+  dirty: false,
+})
 
 export default function MarksEntryPage() {
   const queryClient = useQueryClient()
@@ -38,7 +53,9 @@ export default function MarksEntryPage() {
     selectedClass: classFilter,
     setSelectedClass: setClassFilter,
     autoSelectFirst: true,
-    queryKey: 'myMarksEntryClasses',
+    // Class teacher or subject teacher, per year: the server lets both enter marks for what they teach.
+    queryKey: `myMarksEntryClasses-${yearFilter}`,
+    fetchClasses: () => examinationsApi.getMyMarksClasses(yearFilter ? { academic_year: yearFilter } : undefined),
   })
   const { classifyScope, isTeacherEnabled } = useTeacherScopeLookup({ academicYearId: yearFilter || undefined })
 
@@ -54,6 +71,9 @@ export default function MarksEntryPage() {
   const [saveMsg, setSaveMsg] = useState('')
   const { showSuccess, showError } = useToast()
   const [downloading, setDownloading] = useState(false)
+  const [totalOnly, setTotalOnly] = useState(false)
+  const [showScheme, setShowScheme] = useState(false)
+  const { confirm, ConfirmModalRoot } = useConfirmModal()
 
   const sortByRollNumber = (rows) => {
     const parseRoll = (value) => {
@@ -115,6 +135,16 @@ export default function MarksEntryPage() {
   const selectedExam = exams.find(e => String(e.id) === selectedExamId)
   const selectedSubject = examSubjects.find(s => s.id === parseInt(selectedSubjectId))
 
+  // Marks by question: open once the subject's questions add up to its total.
+  const { data: schemeRes, isLoading: schemeLoading } = useQuery({
+    queryKey: ['markingScheme', selectedSubjectId],
+    queryFn: () => examinationsApi.getMarkingScheme(selectedSubjectId),
+    enabled: !!selectedSubjectId && !!selectedSubject?.has_marking_scheme,
+  })
+  const scheme = selectedSubject?.has_marking_scheme ? schemeRes?.data : null
+  const schemeRows = scheme?.rows || []
+  const byQuestion = !!scheme?.ready && !totalOnly
+
   const inferSubjectIdFromExamName = (examName, subjects) => {
     const normalizedExamName = String(examName || '').toLowerCase()
     if (!normalizedExamName) return ''
@@ -142,15 +172,16 @@ export default function MarksEntryPage() {
   // section-only exam: that section only). is_active drops students who have
   // withdrawn or transferred -- marks can't be entered for them.
   const { data: classStudentsRes, isLoading: studentsLoading } = useQuery({
-    queryKey: ['classStudentsForMarks', selectedExam?.class_obj, selectedExam?.session_class, selectedExam?.academic_year],
-    queryFn: () => studentsApi.getStudents({
+    // A teacher's list depends on the subject too: the students list shows a subject teacher nobody.
+    queryKey: ['classStudentsForMarks', selectedExam?.class_obj, selectedExam?.session_class, selectedExam?.academic_year, isTeacher ? selectedSubjectId : null],
+    queryFn: () => (isTeacher ? examinationsApi.getMarksRoster(selectedSubjectId) : studentsApi.getStudents({
       ...(selectedExam?.session_class
         ? { session_class_id: selectedExam.session_class }
         : { class_id: selectedExam?.class_obj }),
       academic_year: selectedExam?.academic_year,
       is_active: true,
       page_size: 9999,
-    }),
+    })),
     enabled: !!selectedExam?.class_obj && !!selectedSubjectId,
     placeholderData: keepPreviousData,
   })
@@ -160,8 +191,7 @@ export default function MarksEntryPage() {
   // Rows come from the current roster with any saved marks filled in: building
   // it from saved marks alone kept students who had since left (and dropped
   // anyone without a saved row yet).
-  useEffect(() => {
-    if (!selectedSubjectId || marksLoading || studentsLoading) return
+  const resetRows = () => {
     if (classStudents.length > 0) {
       const saved = new Map(existingMarks.map(m => [m.student, m]))
       setMarksData(sortByRollNumber(classStudents.map(s => {
@@ -170,9 +200,7 @@ export default function MarksEntryPage() {
           student_id: s.id,
           student_name: s.name,
           student_roll: s.roll_number || '',
-          marks_obtained: m && m.marks_obtained !== null ? String(m.marks_obtained) : '',
-          is_absent: m ? m.is_absent : false,
-          remarks: m?.remarks || '',
+          ...savedFields(m),
         }
       })))
     } else if (existingMarks.length > 0) {
@@ -181,11 +209,14 @@ export default function MarksEntryPage() {
         student_id: m.student,
         student_name: m.student_name,
         student_roll: m.student_roll_number,
-        marks_obtained: m.marks_obtained !== null ? String(m.marks_obtained) : '',
-        is_absent: m.is_absent,
-        remarks: m.remarks || '',
+        ...savedFields(m),
       }))))
     }
+  }
+
+  useEffect(() => {
+    if (!selectedSubjectId || marksLoading || studentsLoading) return
+    resetRows()
   // Query responses (structurally shared, so stable until the data changes),
   // not the derived arrays, which are new on every render.
   }, [selectedSubjectId, marksRes, classStudentsRes, marksLoading, studentsLoading])
@@ -219,19 +250,67 @@ export default function MarksEntryPage() {
     setSelectedSubjectId(subjectId)
     setMarksData([])
     setSaveMsg('')
+    setTotalOnly(false)
   }
+
+  const changeMode = async (nextTotalOnly) => {
+    if (nextTotalOnly === totalOnly) return
+    if (marksData.some((m) => m.dirty)) {
+      const ok = await confirm({
+        title: 'Switch without saving?', message: 'Marks you have typed but not saved will be lost.',
+        confirmLabel: 'Switch', variant: 'danger',
+      })
+      if (!ok) return
+      resetRows()
+    }
+    setTotalOnly(nextTotalOnly)
+  }
+
+  const updateQuestionMark = (studentId, key, value) => setMarksData((prev) => prev.map((m) => (
+    m.student_id === studentId ? { ...m, dirty: true, question_marks: { ...m.question_marks, [key]: value } } : m
+  )))
+  const updateAbsent = (studentId, absent) => setMarksData((prev) => prev.map((m) => (
+    m.student_id === studentId
+      ? { ...m, dirty: true, is_absent: absent, ...(absent && { marks_obtained: '', question_marks: {} }) }
+      : m
+  )))
 
   const updateMark = (idx, field, value) => {
     setMarksData(prev => prev.map((m, i) => {
       if (i !== idx) return m
       if (field === 'is_absent' && value) {
-        return { ...m, is_absent: true, marks_obtained: '' }
+        return { ...m, dirty: true, is_absent: true, marks_obtained: '' }
       }
-      return { ...m, [field]: value }
+      return { ...m, dirty: true, [field]: value }
     }))
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (byQuestion) {
+      const wrong = marksData.find((m) => !m.is_absent && rowState(m.question_marks, schemeRows).invalid)
+      if (wrong) {
+        showError(`${wrong.student_name} has a mark that is not a number or is above the maximum.`)
+        return
+      }
+      const changed = questionPayload(marksData, schemeRows)
+      if (!changed.length) {
+        showSuccess('Nothing has changed.')
+        return
+      }
+      bulkSaveMut.mutate({ exam_subject_id: parseInt(selectedSubjectId), marks: changed })
+      return
+    }
+    const losing = rowsLosingQuestionMarks(marksData)
+    if (losing.length) {
+      const names = `${losing.slice(0, 3).map((m) => m.student_name).join(', ')}${losing.length > 3 ? '…' : ''}`
+      const ok = await confirm({
+        title: 'Remove marks by question?',
+        message: `You changed the total of ${losing.length} student${losing.length === 1 ? '' : 's'} (${names}) whose marks were entered by question. Saving keeps the new total and removes their question marks.`,
+        confirmLabel: 'Save totals',
+        variant: 'danger',
+      })
+      if (!ok) return
+    }
     const payload = {
       exam_subject_id: parseInt(selectedSubjectId),
       marks: marksData.map(m => ({
@@ -249,7 +328,7 @@ export default function MarksEntryPage() {
     if (!selectedSubjectId) return
     setDownloading(true)
     try {
-      const res = await examinationsApi.downloadMarksTemplate(selectedSubjectId)
+      const res = await examinationsApi.downloadMarksTemplate(selectedSubjectId, byQuestion)
       const blob = new Blob([res.data], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       })
@@ -285,41 +364,17 @@ export default function MarksEntryPage() {
         const XLSX = xlsxModule.default || xlsxModule
         const workbook = XLSX.read(evt.target.result, { type: 'binary' })
         const sheet = workbook.Sheets[workbook.SheetNames[0]]
-        // Read all rows starting from row 5 (1-indexed in Excel = row 5)
-        // Headers at row 4: Student ID, Roll Number, Student Name, Marks, Absent, Remarks
-        const jsonData = XLSX.utils.sheet_to_json(sheet, { range: 3 })
-
-        if (jsonData.length === 0) {
-          setSaveMsg('Error: No data rows found in the uploaded file')
-          setTimeout(() => setSaveMsg(''), 3000)
-          return
+        const { examSubjectId, keys, students: uploadedMarks } = parseMarksSheet(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' }))
+        const refuse = (message) => {
+          setSaveMsg(`Error: ${message}`)
+          setTimeout(() => setSaveMsg(''), 5000)
         }
-
-        // Map Excel columns to marksData format
-        const headers = Object.keys(jsonData[0])
-        // Find columns by index position (matching the template structure)
-        const studentIdCol = headers[0]      // Student ID
-        const rollCol = headers[1]           // Roll Number
-        const nameCol = headers[2]           // Student Name
-        const marksCol = headers[3]          // Marks
-        const absentCol = headers[4]         // Absent (Y/N)
-        const remarksCol = headers[5]        // Remarks
-
-        const uploadedMarks = jsonData
-          .filter(row => row[studentIdCol])   // Skip empty rows
-          .map(row => {
-            const absentVal = String(row[absentCol] || '').toUpperCase().trim()
-            const isAbsent = absentVal === 'Y' || absentVal === 'YES'
-            const marksVal = row[marksCol]
-            return {
-              student_id: parseInt(row[studentIdCol]),
-              student_name: String(row[nameCol] || ''),
-              student_roll: String(row[rollCol] || ''),
-              marks_obtained: isAbsent ? '' : (marksVal !== undefined && marksVal !== null && marksVal !== '' ? String(marksVal) : ''),
-              is_absent: isAbsent,
-              remarks: String(row[remarksCol] || ''),
-            }
-          })
+        if (uploadedMarks.length === 0) return refuse('No data rows found in the uploaded file')
+        if (examSubjectId && examSubjectId !== String(selectedSubjectId)) return refuse('This template is for another exam or subject')
+        if (keys.length && (!scheme?.ready || keys.some((key) => !schemeRows.some((q) => q.key === key)))) {
+          return refuse('The questions have changed since this template was downloaded. Download it again')
+        }
+        if (scheme?.ready) setTotalOnly(keys.length === 0)
 
         if (uploadedMarks.length > 0) {
           // Merge with existing marksData (update by student_id, keep new entries)
@@ -330,7 +385,8 @@ export default function MarksEntryPage() {
               if (uploaded) {
                 return {
                   ...existing,
-                  marks_obtained: uploaded.marks_obtained,
+                  dirty: true,
+                  ...(keys.length ? { question_marks: uploaded.question_marks } : { marks_obtained: uploaded.marks_obtained }),
                   is_absent: uploaded.is_absent,
                   remarks: uploaded.remarks || existing.remarks,
                 }
@@ -338,7 +394,7 @@ export default function MarksEntryPage() {
               return existing
             })))
           } else {
-            setMarksData(sortByRollNumber(uploadedMarks))
+            setMarksData(sortByRollNumber(uploadedMarks.map((m) => ({ ...savedFields(null), ...m, dirty: true }))))
           }
           setSaveMsg(`Imported ${uploadedMarks.length} rows from Excel. Review and click "Save All Marks".`)
           setTimeout(() => setSaveMsg(''), 5000)
@@ -431,6 +487,12 @@ export default function MarksEntryPage() {
             <span>Passing: <strong>{selectedSubject.passing_marks}</strong></span>
             {selectedSubject.exam_date && <span>Date: <strong>{selectedSubject.exam_date}</strong></span>}
             <div className="flex-1" />
+            <button
+              onClick={() => setShowScheme(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
+            >
+              {selectedSubject.has_marking_scheme ? 'Edit questions' : 'Set up marks by question'}
+            </button>
             {/* Template Download/Upload buttons */}
             <button
               onClick={handleDownloadTemplate}
@@ -461,6 +523,17 @@ export default function MarksEntryPage() {
           </div>
         )}
       </div>
+
+      {scheme && !scheme.ready && (
+        <p className="mb-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" role="status">
+          The questions of this paper do not add up to the exam total of {scheme.total_marks}, so marks by question are not open yet. Use Edit questions to fix it.
+        </p>
+      )}
+
+      {showScheme && selectedSubject && (
+        <MarkingSchemeModal examSubject={selectedSubject} classId={selectedExam?.class_obj} onClose={() => setShowScheme(false)} />
+      )}
+      <ConfirmModalRoot />
 
       {/* Marks Grid */}
       {!selectedSubjectId ? (
@@ -527,7 +600,7 @@ export default function MarksEntryPage() {
             </p>
           </div>
         </div>
-      ) : (marksLoading || studentsLoading) ? (
+      ) : (marksLoading || studentsLoading || schemeLoading) ? (
         <div className="text-center py-12">
           <Spinner size="md" className="mx-auto" />
         </div>
@@ -560,8 +633,21 @@ export default function MarksEntryPage() {
       ) : (
         <>
           {/* Save bar */}
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2 flex-wrap">
+              {scheme?.ready && (
+                <div className="inline-flex rounded-lg border border-gray-300 overflow-hidden text-sm" role="group" aria-label="How to enter marks">
+                  {[[false, 'By question'], [true, 'Total only']].map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={totalOnly === value}
+                      onClick={() => changeMode(value)}
+                      className={`px-3 py-1.5 ${totalOnly === value ? 'bg-primary-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                    >{label}</button>
+                  ))}
+                </div>
+              )}
               <p className="text-sm text-gray-600">{marksData.length} students</p>
               {isTeacherEnabled && (
                 <TeacherScopeBadge scope={classifyScope({ classId: selectedExam?.class_obj, subjectId: selectedSubject?.subject })} />
@@ -579,8 +665,20 @@ export default function MarksEntryPage() {
             </div>
           </div>
 
+          {byQuestion && (
+            <QuestionMarksGrid
+              key={selectedSubjectId}
+              rows={marksData}
+              scheme={schemeRows}
+              total={scheme.total_marks}
+              passing={selectedSubject?.passing_marks}
+              onMark={updateQuestionMark}
+              onAbsent={updateAbsent}
+            />
+          )}
+
           {/* Desktop Table */}
-          <div className="hidden md:block overflow-x-auto">
+          {!byQuestion && <div className="hidden md:block overflow-x-auto">
             <table className="min-w-full bg-white rounded-xl shadow-sm border border-gray-200">
               <thead>
                 <tr className="bg-gray-50 text-xs text-gray-500 uppercase">
@@ -640,10 +738,10 @@ export default function MarksEntryPage() {
                 })}
               </tbody>
             </table>
-          </div>
+          </div>}
 
           {/* Mobile Cards */}
-          <div className="md:hidden space-y-2">
+          {!byQuestion && <div className="md:hidden space-y-2">
             {marksData.map((m, idx) => (
               <div key={idx} className={`card ${m.is_absent ? 'bg-red-50/30 border-red-200' : ''}`}>
                 <div className="flex items-center justify-between mb-2">
@@ -672,7 +770,7 @@ export default function MarksEntryPage() {
                 </div>
               </div>
             ))}
-          </div>
+          </div>}
 
           {/* Bottom save */}
           <div className="flex justify-end mt-4">

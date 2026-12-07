@@ -86,7 +86,8 @@ Redirects: /attendance/upload, /attendance/review, /attendance/records, /accurac
 | /academics/exam-types | ExamTypesPage.jsx | Exam type config | GET/POST exam-types/ |
 | /academics/exams | ExamsPage.jsx | Exam management | GET/POST exams/ |
 | /assessments | AssessmentsPage.jsx | Monthly skill & behaviour assessment roster (note: top-level route, not nested under `/academics`, though it lives in the Academics sidebar group). Filters: Academic Year, Class, Month. Per-student rows: 7 skill + 5 behaviour ratings (1-5), Teacher/Principal remark textareas with an "AI Suggest" button per remark, per-row Save button, and a class-wide "Save Month" bulk-save button. Dual desktop-table/mobile-card layout (`md` breakpoint). Principal remark is view-only for teachers. | GET student-term-assessment/roster/, POST student-term-assessment/, POST student-term-assessment/bulk-save/, POST student-term-assessment/ai-remark/ |
-| /academics/marks-entry | MarksEntryPage.jsx | Marks data entry | GET exams/, exam-subjects/, marks/, students/; POST marks/bulk_entry/ |
+| /academics/marks-entry | MarksEntryPage.jsx | Marks data entry: **Total only**, or **By question** when the subject has a marking scheme that adds up to its total (`QuestionMarksGrid.jsx`; one student at a time below 768px). "Set up marks by question" / "Edit questions" opens `MarkingSchemeModal.jsx`. Excel template with a column per question | GET exams/, exam-subjects/, exam-subjects/{id}/marking-scheme/, marks/, students/; POST marks/bulk_entry/ |
+| /academics/papers/from-word | WordPaperPage.jsx | Upload a finished Word paper: class, subject, exams and file, then check question numbers and marks (`BlockScanReview word`), then a saved paper opens in the builder, linked to the chosen exams | POST paper-uploads/upload-docx/, GET paper-uploads/group-status/, POST exam-papers/ensure-draft/, {id}/autosave/, GET/POST {id}/marking/ |
 | /academics/results | ResultsPage.jsx | Results view with expandable AI report card comments. Generate/Regenerate AI Comments button | GET exams/{id}/results/, POST exams/{id}/generate-comments/ |
 | /academics/report-cards | ReportCardPage.jsx | Report cards with class filter (ClassSelector), student search, Download PDF button (school logo + marks table + grade scale). Uses reportCardExport.js | GET report-card/, GET /api/schools/current/, GET /api/classes/ |
 | /academics/grade-scale | GradeScalePage.jsx | Grade scale config | GET/POST grade-scales/ |
@@ -139,6 +140,8 @@ Redirects: /attendance/upload, /attendance/review, /attendance/records, /accurac
 | /sessions/promotion | PromotionPage.jsx | Same as /academics/promotion | |
 | /sessions/section-allocator | SectionAllocator.jsx | Auto-allocate sections | POST section-allocator/ |
 | /sessions/setup-wizard | SessionSetupWizard.jsx | New session setup | POST setup-wizard/ |
+
+**Exam off days:** `examinations/ExamOffDays.jsx` shows the off-day switches in the exam wizard's preview step (with the days it will add) and in the Date Sheet. Automatic entries read "Auto, from <exam>" on the Academic Calendar.
 
 ## Admissions
 | Route | Component | Description | API Calls |

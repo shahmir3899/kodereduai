@@ -54,6 +54,7 @@ from .serializers import (
 )
 from .tasks import recompute_question_stats
 from .overall_result import calculate_overall_pass, subject_is_pass
+from .exam_off_days import default_auto_off_days, preview_off_days, sync_exam_off_days
 from .term_periods import attendance_summaries, report_attendance_window as _report_attendance_window
 
 logger = logging.getLogger(__name__)
@@ -287,6 +288,63 @@ def _can_manage_exam_scope(request, class_id=None, subject_id=None, school_id=No
         _is_teacher_class_teacher_for_class(request, class_id, school_id=school_id)
         or _is_teacher_allowed_for_class_subject(request, class_id, subject_id, school_id=school_id)
     )
+
+
+def _marking_sections(request, exam_subject):
+    """The sections whose students this person may mark for ``exam_subject``: None for all of them, or a set of
+    session class ids. _can_manage_exam_scope works per class, so without this a subject teacher of 2-A could
+    save marks for 2-B (a section exam) or for 2-B's students (a whole-class exam).
+    """
+    if get_effective_role(request) != 'TEACHER':
+        return None
+    from academic_sessions.models import SessionClass
+    from academics.models import ClassSubject, ClassTeacherAssignment
+
+    exam = exam_subject.exam
+    # The exam's own year: sections are per year, and so are the teacher's assignments to them.
+    mine = Q(school_id=exam.school_id, teacher__user=request.user, is_active=True, class_obj_id=exam.class_obj_id) & (
+        Q(academic_year_id=exam.academic_year_id) | Q(academic_year__isnull=True)
+    )
+    sections = set(ClassTeacherAssignment.objects.filter(mine).values_list('session_class_id', flat=True)) | set(
+        ClassSubject.objects.filter(mine, subject_id=exam_subject.subject_id).values_list('session_class_id', flat=True)
+    )
+    if not sections:
+        # Allowed by another year's assignment: only for an exam that is not one section's.
+        return set() if exam.session_class_id else None
+    if None in sections:
+        return None  # assigned to the whole class
+    # A class that is not split: nothing to keep apart (its students may have no section on record).
+    split = SessionClass.objects.filter(
+        school_id=exam.school_id, academic_year_id=exam.academic_year_id, class_obj_id=exam.class_obj_id, is_active=True,
+    ).count() > 1
+    return sections if split else None
+
+
+def _check_marking_scope(request, exam_subject, school_id):
+    """Refuse anyone who may not enter marks for ``exam_subject``; returns _marking_sections()."""
+    exam = exam_subject.exam
+    if not _can_manage_exam_scope(
+        request, class_id=exam.class_obj_id, subject_id=exam_subject.subject_id, school_id=school_id,
+    ):
+        raise PermissionDenied(
+            'Only School Admin, Principal, or assigned class/subject teachers can enter marks for this exam subject.'
+        )
+    sections = _marking_sections(request, exam_subject)
+    if sections is not None and exam.session_class_id and exam.session_class_id not in sections:
+        raise PermissionDenied('You can only enter marks for the sections you teach.')
+    return sections
+
+
+def _students_in_sections(exam, sections, student_ids):
+    """Which of ``student_ids`` are in ``sections`` (None: all of them) in the exam's year."""
+    if sections is None:
+        return set(student_ids)
+    from academic_sessions.models import StudentEnrollment
+
+    return set(StudentEnrollment.objects.filter(
+        school_id=exam.school_id, academic_year_id=exam.academic_year_id,
+        session_class_id__in=sections, student_id__in=student_ids,
+    ).values_list('student_id', flat=True))
 
 
 def _class_roster(school_id, class_obj_id, academic_year_id, as_of_date=None, session_class_id=None,
@@ -822,6 +880,42 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
             qs = qs.filter(term_id=term)
         return qs
 
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        sync_exam_off_days(serializer.instance.school_id, serializer.instance.academic_year_id)
+
+    @action(detail=False, methods=['post'], url_path='off-day-preview')
+    def off_day_preview(self, request):
+        """The off days a date sheet would make, for the wizard. Saves nothing.
+
+        Body: {academic_year, end_date, date_sheet: [{class_id | session_class_id, exam_date}]}
+        """
+        from django.utils.dateparse import parse_date
+
+        def _int(value):
+            return int(value) if str(value or '').isdigit() else None
+
+        def _date(value):
+            try:
+                return parse_date(str(value or ''))
+            except ValueError:
+                return None
+
+        rows = []
+        sheet = request.data.get('date_sheet')
+        for entry in sheet if isinstance(sheet, list) else []:
+            day = _date(entry.get('exam_date')) if isinstance(entry, dict) else None
+            if day:
+                rows.append((_int(entry.get('class_id')), _int(entry.get('session_class_id')), day))
+        year_id = _int(request.data.get('academic_year'))
+        exam_type = ExamType.objects.filter(
+            school_id=_resolve_school_id(request), id=_int(request.data.get('exam_type')),
+        ).first()
+        return Response({
+            **preview_off_days(_resolve_school_id(request), year_id, rows, _date(request.data.get('end_date'))),
+            'suggested': default_auto_off_days(exam_type.name if exam_type else ''),
+        })
+
     def perform_destroy(self, instance):
         # Exam.exam_group is on_delete=SET_NULL (an exam can outlive its group,
         # e.g. after a group merge), so deleting the group alone would silently
@@ -829,8 +923,10 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         # blocking the wizard's per-class conflict check forever while no longer
         # being visible anywhere as a group. Explicitly delete them first; Exam
         # cascades (CASCADE) to ExamSubject -> StudentMark on its own.
+        school_id, year_id = instance.school_id, instance.academic_year_id
         instance.exams.all().delete()
-        instance.delete()
+        instance.delete()  # its automatic off days go with it
+        sync_exam_off_days(school_id, year_id)
 
     @action(detail=False, methods=['post'], url_path='bulk_delete')
     def bulk_delete(self, request):
@@ -845,8 +941,11 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
             return Response({'detail': 'ids must be a non-empty list.'}, status=status.HTTP_400_BAD_REQUEST)
         queryset = self.get_queryset().filter(id__in=ids)
         group_ids = list(queryset.values_list('id', flat=True))
+        years = set(queryset.values_list('school_id', 'academic_year_id'))
         Exam.objects.filter(exam_group_id__in=group_ids).delete()
         queryset.delete()
+        for school_id, year_id in years:
+            sync_exam_off_days(school_id, year_id)
         return Response({'requested_count': len(ids), 'deleted_count': len(group_ids)})
 
     @action(detail=False, methods=['post'], url_path='wizard-create')
@@ -986,9 +1085,20 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         default_passing = data.get('default_passing_marks', 33)
         fail_threshold_subjects = data.get('fail_threshold_subjects', 3)
 
+        off_day_settings = {
+            f: data[f] for f in ('auto_off_days', 'off_after_last_paper') if data.get(f) is not None
+        }
+        if not existing_group and 'auto_off_days' not in off_day_settings:
+            # A phone app from before this setting.
+            exam_type = ExamType.objects.filter(school_id=school_id, id=data['exam_type']).first()
+            off_day_settings['auto_off_days'] = default_auto_off_days(exam_type.name if exam_type else '')
+
         try:
             with transaction.atomic():
+                if existing_group and off_day_settings:
+                    ExamGroup.objects.filter(pk=existing_group.pk).update(**off_day_settings)
                 group = existing_group or ExamGroup.objects.create(
+                    **off_day_settings,
                     school_id=school_id,
                     academic_year_id=data['academic_year'],
                     term_id=data.get('term'),
@@ -1060,9 +1170,11 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 ),
             }, status=status.HTTP_400_BAD_REQUEST)
 
+        sync_exam_off_days(school_id, data['academic_year'])
         return Response({
             'group_id': group.id,
             'group_name': group.name,
+            'off_days_created': group.off_day_entries.filter(is_active=True).count(),
             'exams_created': len(created_exams),
             'subjects_created': len(all_exam_subjects),
         }, status=status.HTTP_201_CREATED)
@@ -1108,6 +1220,8 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 'group_name': group.name,
                 'start_date': group.start_date,
                 'end_date': group.end_date,
+                'auto_off_days': group.auto_off_days,
+                'off_after_last_paper': group.off_after_last_paper,
                 'subjects': list(by_subject.values()),
             })
 
@@ -1132,6 +1246,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 ).update(**update_fields)
                 updated_count += count
 
+        sync_exam_off_days(school_id, group.academic_year_id)
         return Response({'updated_count': updated_count})
 
     @action(detail=True, methods=['post'], url_path='update-date-by-subject')
@@ -1148,6 +1263,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         count = ExamSubject.objects.filter(
             exam__exam_group=group, subject_id=subject_id, school_id=school_id,
         ).update(exam_date=exam_date or None)
+        sync_exam_off_days(school_id, group.academic_year_id)
 
         return Response({'updated_count': count})
 
@@ -1636,6 +1752,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
                 status=status.HTTP_409_CONFLICT,
             )
 
+        sync_exam_off_days(school_id, preview['academic_year'])
         return Response({
             'created_count': len(created_tests),
             'created_tests': created_tests,
@@ -1645,8 +1762,13 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
             'term_name': preview['term_name'],
         }, status=status.HTTP_201_CREATED)
 
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        sync_exam_off_days(serializer.instance.school_id, serializer.instance.academic_year_id)
+
     def perform_destroy(self, instance):
         instance.delete()  # Cascades to ExamSubject → StudentMark
+        sync_exam_off_days(instance.school_id, instance.academic_year_id)
 
     @action(detail=False, methods=['post'], url_path='bulk_delete')
     def bulk_delete(self, request):
@@ -1656,7 +1778,10 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
             return Response({'detail': 'ids must be a non-empty list.'}, status=status.HTTP_400_BAD_REQUEST)
         queryset = self.get_queryset().filter(id__in=ids)
         deleted_count = queryset.count()
+        years = set(queryset.order_by().values_list('school_id', 'academic_year_id'))
         queryset.delete()  # Cascades (CASCADE) to ExamSubject -> StudentMark
+        for school_id, year_id in years:
+            sync_exam_off_days(school_id, year_id)
         return Response({'requested_count': len(ids), 'deleted_count': deleted_count})
 
     @action(detail=True, methods=['post'], url_path='publish-schedule')
@@ -2195,11 +2320,70 @@ class ExamSubjectViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
             qs = qs.filter(is_active=True)
         return qs
 
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+        self._sync_off_days(serializer.instance)
+
+    def perform_update(self, serializer):
+        super().perform_update(serializer)
+        self._sync_off_days(serializer.instance)
+
     def perform_destroy(self, instance):
         instance.delete()  # Cascades to StudentMark
+        self._sync_off_days(instance)
+
+    @staticmethod
+    def _sync_off_days(exam_subject):
+        sync_exam_off_days(exam_subject.school_id, exam_subject.exam.academic_year_id)
+
+    @action(detail=True, methods=['get'], url_path='marks-roster',
+            permission_classes=[IsAuthenticated, CanViewStudentData, HasSchoolAccess])
+    def marks_roster(self, request, pk=None):
+        """The students to enter marks for: id, name and roll number only. The students list shows a subject teacher
+        nobody (it holds whole student records, for class teachers), so Marks Entry needs its own list."""
+        exam_subject = self.get_object()
+        sections = _check_marking_scope(request, exam_subject, exam_subject.school_id)
+        students, roll_by_student = _exam_roster(exam_subject.school_id, exam_subject.exam, for_entry=True)
+        mine = _students_in_sections(exam_subject.exam, sections, [s.id for s in students])
+        return Response([
+            {'id': s.id, 'name': s.name, 'roll_number': roll_by_student.get(s.id) or ''} for s in students if s.id in mine
+        ])
+
+    @action(detail=True, methods=['get', 'post', 'delete'], url_path='marking-scheme',
+            permission_classes=[IsAuthenticated, CanViewStudentData, HasSchoolAccess])
+    def marking_scheme(self, request, pk=None):
+        """The questions marks are entered for (examinations/marking.py). POST {rows, paper?}; same people as marks entry."""
+        from . import marking
+        exam_subject = self.get_object()
+        _check_marking_scope(request, exam_subject, exam_subject.school_id)
+        if request.method != 'GET':
+            paper = None
+            try:
+                rows = marking.clean_rows(request.data.get('rows')) if request.method == 'POST' else []
+                paper_id = request.data.get('paper')
+                if rows and paper_id:
+                    paper = ExamPaper.objects.filter(
+                        pk=paper_id, school_id=exam_subject.school_id, class_obj_id=exam_subject.exam.class_obj_id,
+                        subject_id=exam_subject.subject_id,
+                    ).first() if str(paper_id).isdigit() else None
+                    if paper is None:
+                        raise marking.MarkingError('This paper is not for this class and subject.')
+                marking.save_scheme(exam_subject, rows, paper)
+            except marking.MarkingError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        rows = exam_subject.marking_scheme or []
+        return Response({
+            'exam_subject': exam_subject.id,
+            'rows': rows,
+            'paper': exam_subject.marking_paper_id,
+            'total_marks': marking.as_json(exam_subject.total_marks),
+            'ready': marking.is_ready(exam_subject),
+            # The lowest each maximum may be set to; a question listed here cannot be removed.
+            'highest': {key: marking.as_json(value) for key, value in marking.highest_marks(exam_subject).items()},
+        })
 
 
-def _save_student_marks(school_id, exam_subject, to_save, errors):
+def _save_student_marks(school_id, exam_subject, to_save, errors, existing):
     """Write a subject's marks as one upsert instead of a lookup plus update_or_create
     per student (~5 round trips each, ~0.1s apiece to the Singapore DB). Falls back to
     the row-by-row path if the batch fails, so one bad row still only reports itself.
@@ -2217,10 +2401,6 @@ def _save_student_marks(school_id, exam_subject, to_save, errors):
     ).order_by('-is_active', '-created_at'):
         enrollment_by_student.setdefault(enrollment.student_id, enrollment)
 
-    existing = set(
-        StudentMark.objects.filter(exam_subject=exam_subject, student_id__in=to_save)
-        .values_list('student_id', flat=True)
-    )
     rows = [
         StudentMark(
             school_id=school_id, exam_subject=exam_subject, student_id=sid,
@@ -2232,11 +2412,12 @@ def _save_student_marks(school_id, exam_subject, to_save, errors):
         with transaction.atomic():
             StudentMark.objects.bulk_create(
                 rows, update_conflicts=True, unique_fields=['school', 'exam_subject', 'student'],
-                update_fields=['marks_obtained', 'is_absent', 'remarks', 'entered_by', 'enrollment', 'updated_at'],
+                update_fields=['marks_obtained', 'question_marks', 'is_absent', 'remarks', 'entered_by', 'enrollment', 'updated_at'],
             )
     except Exception:
         return _save_student_marks_one_by_one(school_id, exam_subject, to_save, enrollment_by_student, errors)
-    return len(to_save) - len(existing), len(existing)
+    updated = sum(1 for sid in to_save if sid in existing)
+    return len(to_save) - updated, updated
 
 
 def _save_student_marks_one_by_one(school_id, exam_subject, to_save, enrollment_by_student, errors):
@@ -2276,16 +2457,11 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         ctx['school_id'] = _resolve_school_id(self.request)
         return ctx
 
-    def _check_exam_subject_scope(self, exam_subject, school_id):
-        if not _can_manage_exam_scope(
-            self.request,
-            class_id=exam_subject.exam.class_obj_id,
-            subject_id=exam_subject.subject_id,
-            school_id=school_id,
-        ):
-            raise PermissionDenied(
-                'Only School Admin, Principal, or assigned class/subject teachers can enter marks for this exam subject.'
-            )
+    def _check_exam_subject_scope(self, exam_subject, school_id, student=None):
+        sections = _check_marking_scope(self.request, exam_subject, school_id)
+        if student is not None and not _students_in_sections(exam_subject.exam, sections, [student.id]):
+            raise PermissionDenied('You can only enter marks for the sections you teach.')
+        return sections
 
     def _refuse_departed(self, exam_subject, student, school_id):
         if exam_subject is None or student is None:
@@ -2297,7 +2473,7 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
     def perform_create(self, serializer):
         school_id = _resolve_school_id(self.request)
         exam_subject = serializer.validated_data.get('exam_subject')
-        self._check_exam_subject_scope(exam_subject, school_id)
+        self._check_exam_subject_scope(exam_subject, school_id, serializer.validated_data.get('student'))
         self._refuse_departed(exam_subject, serializer.validated_data.get('student'), school_id)
         serializer.validated_data['entered_by'] = self.request.user
         # TenantQuerySetMixin.perform_create resolves/validates school_id and saves.
@@ -2305,16 +2481,25 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
 
     def perform_update(self, serializer):
         school_id = _resolve_school_id(self.request)
+        # The mark as it is and as it would be: changing its subject or student must not reach another teacher's.
+        self._check_exam_subject_scope(serializer.instance.exam_subject, school_id, serializer.instance.student)
         exam_subject = serializer.validated_data.get('exam_subject', serializer.instance.exam_subject)
-        self._check_exam_subject_scope(exam_subject, school_id)
+        self._check_exam_subject_scope(
+            exam_subject, school_id, serializer.validated_data.get('student', serializer.instance.student),
+        )
         self._refuse_departed(
             exam_subject, serializer.validated_data.get('student', serializer.instance.student), school_id,
         )
-        serializer.save(entered_by=self.request.user)
+        from .marking import kept_question_marks
+        old, data = serializer.instance, serializer.validated_data
+        kept = kept_question_marks(
+            old, data.get('marks_obtained', old.marks_obtained), data.get('is_absent', old.is_absent),
+        )
+        serializer.save(entered_by=self.request.user, question_marks=kept)
 
     def perform_destroy(self, instance):
         school_id = _resolve_school_id(self.request)
-        self._check_exam_subject_scope(instance.exam_subject, school_id)
+        self._check_exam_subject_scope(instance.exam_subject, school_id, instance.student)
         instance.delete()
 
     def get_queryset(self):
@@ -2370,7 +2555,10 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        self._check_exam_subject_scope(exam_subject, school_id)
+        sections = self._check_exam_subject_scope(exam_subject, school_id)
+        in_sections = _students_in_sections(
+            exam_subject.exam, sections, [e.get('student_id') for e in marks_data if e.get('student_id')],
+        )
 
         errors = []
 
@@ -2388,6 +2576,16 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
             ).values_list('id', flat=True)
         )
 
+        from . import marking
+
+        existing = {
+            m.student_id: m
+            for m in StudentMark.objects.filter(
+                exam_subject=exam_subject, student_id__in=[e.get('student_id') for e in marks_data if e.get('student_id')],
+            )
+        }
+        by_question = marking.is_ready(exam_subject)
+
         to_save = {}  # student_id -> values; a repeated student keeps the last entry
         for entry in marks_data:
             student_id = entry.get('student_id')
@@ -2395,6 +2593,9 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
             is_absent = entry.get('is_absent', False)
             remarks = entry.get('remarks', '')
 
+            if sections is not None and student_id not in in_sections:
+                errors.append({'student_id': student_id, 'error': 'You can only enter marks for the sections you teach.'})
+                continue
             if student_id in removed_ids:
                 errors.append({'student_id': student_id, 'error': 'This student has been removed; restore them first.'})
                 continue
@@ -2402,7 +2603,19 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 errors.append({'student_id': student_id, 'error': departed_errors[student_id]})
                 continue
 
-            if marks_obtained is not None:
+            old = existing.get(student_id)
+            question_marks = None
+            if entry.get('question_marks') is not None and not is_absent:
+                try:
+                    if not by_question:
+                        raise marking.MarkingError('Marks by question are not set up for this subject, or do not add up to its total.')
+                    question_marks = marking.clean_question_marks(entry['question_marks'], exam_subject.marking_scheme)
+                except marking.MarkingError as exc:
+                    errors.append({'student_id': student_id, 'error': str(exc)})
+                    continue
+                marks_obtained = marking.total_after(question_marks, exam_subject.marking_scheme, old)
+                question_marks = question_marks or None
+            elif marks_obtained is not None:
                 marks_obtained = Decimal(str(marks_obtained))
                 # bulk_create skips the serializer's range check, so enforce it here.
                 if marks_obtained < 0 or marks_obtained > exam_subject.total_marks:
@@ -2411,14 +2624,18 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                         'error': f'Marks must be between 0 and {exam_subject.total_marks}.',
                     })
                     continue
+                question_marks = marking.kept_question_marks(old, marks_obtained, is_absent)
+            else:
+                question_marks = marking.kept_question_marks(old, None, is_absent)
             to_save[student_id] = {
                 'marks_obtained': None if is_absent else marks_obtained,
+                'question_marks': question_marks,
                 'is_absent': is_absent,
                 'remarks': remarks,
                 'entered_by': request.user,
             }
 
-        created, updated = _save_student_marks(school_id, exam_subject, to_save, errors)
+        created, updated = _save_student_marks(school_id, exam_subject, to_save, errors, existing)
 
         return Response({
             'created': created,
@@ -2448,10 +2665,14 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        sections = self._check_exam_subject_scope(exam_subject, school_id)
+
         # Same roster as results: the exam's year and, for a section exam, its
         # section. This matched the Student snapshot class plus an enrollment
         # in the year in *any* class, and listed every section's students.
         students, roll_by_student = _exam_roster(school_id, exam_subject.exam, for_entry=True)
+        mine = _students_in_sections(exam_subject.exam, sections, [s.id for s in students])
+        students = [s for s in students if s.id in mine]
 
         # Also check for existing marks
         existing_marks = {
@@ -2492,7 +2713,18 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         ws.row_dimensions[3].hidden = True
 
         # Column headers
-        headers = ['Student ID', 'Roll Number', 'Student Name', f'Marks (out of {exam_subject.total_marks})', 'Absent (Y/N)', 'Remarks']
+        # by_question=1: one column per question before the marks column, which then adds them up. The hidden row 3 holds
+        # each question's key, so the upload knows the columns however the headings are edited.
+        from . import marking
+        question_rows = []
+        if request.query_params.get('by_question') in ('1', 'true') and marking.is_ready(exam_subject):
+            question_rows = exam_subject.marking_scheme
+        for col_idx, row in enumerate(question_rows, 4):
+            ws.cell(row=3, column=col_idx, value=f"question:{row['key']}")
+        marks_col = 4 + len(question_rows)
+
+        headers = ['Student ID', 'Roll Number', 'Student Name', *[f"{'Q' if row['label'][:1].isdigit() else ''}{row['label']} ({row['max']})" for row in question_rows],
+                   f'Marks (out of {exam_subject.total_marks})', 'Absent (Y/N)', 'Remarks']
         header_fill = PatternFill(start_color='4472C4', end_color='4472C4', fill_type='solid')
         header_font_white = Font(bold=True, color='FFFFFF', size=10)
         thin_border = Border(
@@ -2518,19 +2750,29 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
             name_cell.border = thin_border
             name_cell.font = Font(size=10)
 
-            marks_cell = ws.cell(row=row_idx, column=4)
-            if existing and existing.marks_obtained is not None:
+            given = (existing.question_marks if existing else None) or {}
+            for col_idx, row in enumerate(question_rows, 4):
+                question_cell = ws.cell(row=row_idx, column=col_idx, value=given.get(row['key']))
+                question_cell.border = thin_border
+                question_cell.alignment = Alignment(horizontal='center')
+
+            marks_cell = ws.cell(row=row_idx, column=marks_col)
+            if question_rows:
+                first = f"{openpyxl.utils.get_column_letter(4)}{row_idx}"
+                last = f"{openpyxl.utils.get_column_letter(marks_col - 1)}{row_idx}"
+                marks_cell.value = f'=IF(COUNT({first}:{last})={len(question_rows)},SUM({first}:{last}),"")'
+            elif existing and existing.marks_obtained is not None:
                 marks_cell.value = float(existing.marks_obtained)
             marks_cell.border = thin_border
             marks_cell.alignment = Alignment(horizontal='center')
 
-            absent_cell = ws.cell(row=row_idx, column=5)
+            absent_cell = ws.cell(row=row_idx, column=marks_col + 1)
             if existing and existing.is_absent:
                 absent_cell.value = 'Y'
             absent_cell.border = thin_border
             absent_cell.alignment = Alignment(horizontal='center')
 
-            remarks_cell = ws.cell(row=row_idx, column=6)
+            remarks_cell = ws.cell(row=row_idx, column=marks_col + 2)
             if existing and existing.remarks:
                 remarks_cell.value = existing.remarks
             remarks_cell.border = thin_border
@@ -2539,13 +2781,14 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         ws.column_dimensions['A'].width = 12
         ws.column_dimensions['B'].width = 14
         ws.column_dimensions['C'].width = 30
-        ws.column_dimensions['D'].width = 20
-        ws.column_dimensions['E'].width = 14
-        ws.column_dimensions['F'].width = 25
+        for col_idx, width in enumerate([*[10] * len(question_rows), 20, 14, 25], 4):
+            ws.column_dimensions[openpyxl.utils.get_column_letter(col_idx)].width = width
+        if question_rows:
+            ws.freeze_panes = 'D5'
 
         # Lock student ID and name columns (read-only visual cue)
         lock_fill = PatternFill(start_color='F2F2F2', end_color='F2F2F2', fill_type='solid')
-        for row_idx in range(5, 5 + students.count()):
+        for row_idx in range(5, 5 + len(students)):
             ws.cell(row=row_idx, column=1).fill = lock_fill
             ws.cell(row=row_idx, column=2).fill = lock_fill
             ws.cell(row=row_idx, column=3).fill = lock_fill
@@ -2565,6 +2808,38 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         )
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response
+
+    @action(detail=False, methods=['get'], url_path='my-classes')
+    def my_classes(self, request):
+        """The classes a teacher enters marks for: class teacher of, or teaches a subject in. ``session_class_ids``
+        are the sections, or null for the whole class. Not lesson-plans/my_classes: that one needs the LMS module."""
+        from academic_sessions.utils import get_session_class_label_map, resolve_current_academic_year_id
+        from academics.models import ClassSubject, ClassTeacherAssignment
+        from students.models import Class
+
+        if get_effective_role(request) != 'TEACHER':
+            return Response([])
+        school_id = _resolve_school_id(request)
+        year_id = request.query_params.get('academic_year')
+        if year_id and not year_id.isdigit():
+            raise ValidationError({'academic_year': 'Must be a number.'})
+        year_id = year_id or resolve_current_academic_year_id(school_id)
+        mine = Q(school_id=school_id, teacher__user=request.user, is_active=True)
+        if year_id:
+            mine &= Q(academic_year_id=year_id) | Q(academic_year__isnull=True)
+        sections = {}
+        for model in (ClassTeacherAssignment, ClassSubject):
+            for class_id, section_id in model.objects.filter(mine).values_list('class_obj_id', 'session_class_id'):
+                sections.setdefault(class_id, set()).add(section_id)
+        classes = list(Class.objects.filter(id__in=sections, is_active=True).order_by('grade_level', 'section', 'name'))
+        labels = get_session_class_label_map(school_id, year_id, [c.id for c in classes])
+        return Response([{
+            'id': c.id,
+            'name': labels[c.id]['name'] if labels.get(c.id) else c.name,
+            'section': labels[c.id]['section'] if labels.get(c.id) else c.section,
+            'grade_level': c.grade_level,
+            'session_class_ids': None if None in sections[c.id] else sorted(sections[c.id]),
+        } for c in classes])
 
     @action(detail=False, methods=['get'])
     def by_student(self, request):
@@ -4611,13 +4886,63 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
             raise PermissionDenied('Only School Admin, Principal, or assigned class teachers can create or edit exam papers.')
         return school_id
 
+    @action(detail=True, methods=['get', 'post'], url_path='marking')
+    def marking(self, request, pk=None):
+        """Use this paper for marks entry (examinations/marking.py). GET: its questions and the exams it can serve.
+        POST {rows, exam_subjects: [ids]}: saved to all of them or none."""
+        from academic_sessions.models import AcademicYear
+        from . import marking
+        paper = self.get_object()
+        school_id = self._validate_paper_manage_scope(paper.class_obj, paper.subject)
+        # Every exam of this class and subject: sections (2-A, 2-B) have separate exams but sit the same paper.
+        targets = ExamSubject.objects.filter(
+            school_id=school_id, subject_id=paper.subject_id, exam__class_obj_id=paper.class_obj_id, is_active=True,
+            exam__is_active=True,
+        ).select_related('exam', 'exam__session_class').order_by('-exam__start_date', '-exam_id')
+        year_id = paper.exam.academic_year_id if paper.exam_id else (
+            AcademicYear.objects.filter(school_id=school_id, is_current=True).values_list('id', flat=True).first())
+        if year_id:
+            targets = targets.filter(exam__academic_year_id=year_id)
+
+        if request.method == 'POST':
+            ids = request.data.get('exam_subjects')
+            if not isinstance(ids, list) or not ids:
+                return Response({'detail': 'Choose at least one exam.'}, status=status.HTTP_400_BAD_REQUEST)
+            ids = {str(i) for i in ids}
+            chosen = [target for target in targets if str(target.id) in ids]
+            if len(chosen) != len(ids):
+                return Response({'detail': 'An exam was not found for this class and subject.'}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                rows = marking.clean_rows(request.data.get('rows'))
+                with transaction.atomic():
+                    for target in chosen:
+                        marking.save_scheme(target, rows, paper)
+            except marking.MarkingError as exc:
+                return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            'paper': paper.id,
+            'exam': paper.exam_id,
+            'rows': marking.rows_from_paper(paper),
+            'targets': [{
+                'exam_subject': target.id,
+                'exam': target.exam_id,
+                'exam_name': target.exam.name,
+                'section': target.exam.session_class.label if target.exam.session_class_id else '',
+                'total_marks': marking.as_json(target.total_marks),
+                'paper': target.marking_paper_id,
+                'rows': target.marking_scheme or [],
+                'ready': marking.is_ready(target),
+            } for target in targets],
+        })
+
     @action(detail=True, methods=['get'], url_path='source-pages')
     def source_pages(self, request, pk=None):
         """The scanned photos a paper was built from, in page order (only for papers
         created from an image capture). get_object() is school-scoped, so another
         school's paper id is a 404."""
         exam_paper = self.get_object()
-        uploads = exam_paper.uploads.order_by('group_id', 'page_number', 'id')
+        uploads = exam_paper.uploads.exclude(image_url='').order_by('group_id', 'page_number', 'id')  # '' = a Word file
         return Response([
             {'upload_id': u.id, 'page_number': u.page_number, 'image_url': u.image_url}
             for u in uploads
@@ -5104,6 +5429,49 @@ class PaperUploadViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 {'detail': 'Could not upload the image. Please try again.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @action(detail=False, methods=['post'], url_path='upload-docx')
+    def upload_docx(self, request):
+        """A finished Word paper (.docx). Read in the background; poll group-status with total_pages=1."""
+        import uuid as uuid_lib
+        from academics.models import Subject
+        from students.models import Class
+        from .paper_docx_reader import MAX_FILE_BYTES, MSG_NOT_DOCX, MSG_TOO_BIG, DocxError, read_docx
+
+        school_id = _resolve_school_id(request)
+        if not school_id:
+            return Response({'detail': 'School ID is required'}, status=status.HTTP_400_BAD_REQUEST)
+        word_file = request.FILES.get('file')
+        if word_file is None or not word_file.name.lower().endswith('.docx'):
+            return Response({'detail': MSG_NOT_DOCX}, status=status.HTTP_400_BAD_REQUEST)
+        if word_file.size > MAX_FILE_BYTES:
+            return Response({'detail': MSG_TOO_BIG}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            class_id, subject_id = int(request.data.get('class_obj')), int(request.data.get('subject'))
+        except (TypeError, ValueError):
+            return Response({'detail': 'Choose the class and the subject.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not (Class.objects.filter(id=class_id, school_id=school_id).exists()
+                and Subject.objects.filter(id=subject_id, school_id=school_id).exists()):
+            return Response({'detail': 'The class or subject was not found.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not _can_manage_exam_scope(request, class_id=class_id, subject_id=subject_id, school_id=school_id):
+            raise PermissionDenied('Only School Admin, Principal, or assigned class teachers can upload exam papers.')
+
+        # A file that can never be read is refused now, not after a wait.
+        data = word_file.read()
+        try:
+            read_docx(data)
+        except DocxError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        upload = PaperUpload.objects.create(
+            school_id=school_id, uploaded_by=request.user, image_url='', group_id=uuid_lib.uuid4(), page_number=1,
+            context_class_id=class_id, context_subject_id=subject_id, status=PaperUpload.Status.PENDING,
+            ai_extracted_json={'scan_mode': 'blocks', 'source': 'docx'},
+        )
+        from .tasks import start_word_paper
+        start_word_paper(upload.id, data)
+        upload.refresh_from_db()
+        return Response(PaperUploadSerializer(upload).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=['get'], url_path='group-status')
     def group_status(self, request):

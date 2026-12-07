@@ -8,6 +8,8 @@ export interface MarkRow {
   marks: string;
   isAbsent: boolean;
   remarks: string;
+  // Marks per question as typed, by question key; left out when there are none (services/questionMarks.ts).
+  questions?: Record<string, string>;
 }
 
 export interface RosterStudent { id: number; name: string; roll_number?: string | null }
@@ -16,10 +18,11 @@ export interface SavedMark {
   student_name?: string;
   student_roll_number?: string | null;
   marks_obtained: number | string | null;
+  question_marks?: Record<string, number | string> | null;
   is_absent: boolean;
   remarks?: string | null;
 }
-export interface ExamSubjectLite { id: number; subject: number; subject_name: string; total_marks: number | string; passing_marks: number | string }
+export interface ExamSubjectLite { id: number; subject: number; subject_name: string; total_marks: number | string; passing_marks: number | string; has_marking_scheme?: boolean }
 export interface ExamLite { id: number; name: string; class_obj: number; session_class?: number | null; academic_year: number }
 
 // Numeric roll first (ascending), then text rolls, and students with no roll last.
@@ -41,6 +44,9 @@ export function sortByRoll<T extends { roll: string }>(rows: T[]): T[] {
 
 const markText = (m: SavedMark | undefined) => (m && m.marks_obtained !== null && m.marks_obtained !== undefined ? String(m.marks_obtained) : '');
 
+const questionText = (m: SavedMark | undefined) => (m?.question_marks && Object.keys(m.question_marks).length > 0
+  ? { questions: Object.fromEntries(Object.entries(m.question_marks).map(([k, v]) => [k, String(v)])) } : {});
+
 // Rows come from the current roster with any saved marks filled in. Building them from saved
 // marks alone kept students who had since left and dropped anyone without a saved row yet.
 // With no roster at all (a legacy class without enrolments) the saved marks are the rows.
@@ -56,6 +62,7 @@ export function buildMarkRows(roster: RosterStudent[], saved: SavedMark[]): Mark
         marks: markText(m),
         isAbsent: m ? m.is_absent : false,
         remarks: m?.remarks || '',
+        ...questionText(m),
       };
     }));
   }
@@ -66,6 +73,7 @@ export function buildMarkRows(roster: RosterStudent[], saved: SavedMark[]): Mark
     marks: markText(m),
     isAbsent: m.is_absent,
     remarks: m.remarks || '',
+    ...questionText(m),
   })));
 }
 
@@ -75,7 +83,7 @@ export function setMarks(rows: MarkRow[], studentId: number, marks: string): Mar
 
 // Marking absent clears the mark; unmarking leaves it blank to be typed again.
 export function setAbsent(rows: MarkRow[], studentId: number, isAbsent: boolean): MarkRow[] {
-  return rows.map((r) => (r.studentId === studentId ? { ...r, isAbsent, marks: isAbsent ? '' : r.marks } : r));
+  return rows.map((r) => (r.studentId === studentId ? { ...r, isAbsent, marks: isAbsent ? '' : r.marks, questions: isAbsent ? undefined : r.questions } : r));
 }
 
 export function setRemarks(rows: MarkRow[], studentId: number, remarks: string): MarkRow[] {
@@ -121,12 +129,18 @@ export function summarize(rows: MarkRow[], passing: number) {
   return { entered, absent, failing, missing: rows.length - entered - absent };
 }
 
+// A box typed into and emptied again is the same as one never touched.
+const questionsKey = (r: MarkRow) => JSON.stringify(Object.entries(r.questions ?? {}).filter(([, v]) => v.trim() !== '').sort(([a], [b]) => a.localeCompare(b)));
+
+export const rowChanged = (r: MarkRow, b: MarkRow): boolean =>
+  b.marks !== r.marks || b.isAbsent !== r.isAbsent || b.remarks !== r.remarks || questionsKey(b) !== questionsKey(r);
+
 export function isDirty(rows: MarkRow[], baseline: MarkRow[]): boolean {
   if (rows.length !== baseline.length) return true;
   const was = new Map(baseline.map((r) => [r.studentId, r]));
   return rows.some((r) => {
     const b = was.get(r.studentId);
-    return !b || b.marks !== r.marks || b.isAbsent !== r.isAbsent || b.remarks !== r.remarks;
+    return !b || rowChanged(r, b);
   });
 }
 

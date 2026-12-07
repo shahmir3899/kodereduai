@@ -8,7 +8,7 @@ import { FieldInput } from './BlockForm';
 import {
   ENTRY_KINDS, entriesMove, entriesRemove, entriesSetAnswer,
   LABEL_PICTURE_SIZES, addPointer, pointerNumbers, removePointer, setPointer, workedDivision, workedSum,
-  addItem, allIds, countingShapes, freshId, itemFields, itemPicturePart, itemsFromPictures, matchOf, moveItem, removeItem, setColumnCount, setItemValue, setMatch,
+  addItem, allIds, countingShapes, freshId, itemFields, canNamePictures, partWithPictures, MAX_ENTRIES, matchOf, moveItem, removeItem, setColumnCount, setItemValue, setMatch,
   tableAddColumn, tableAddRow, tableRemoveColumn, tableRemoveRow, type Part, type PartKinds,
 } from '../../../services/shared/partsDocument';
 import { richSummary, thumbUrl } from '../../../services/blockPaper';
@@ -177,7 +177,7 @@ export function EntriesEditor({ part, onChange, readOnly, direction }: { part: P
         </View>
       ))}
       {part.kind === 'mark_items' ? <Text style={styles.help}>The switch marks the right items, for the answer key.</Text> : null}
-      {!readOnly && entries.length < 12 ? <Button title="Add item" size="sm" variant="outline" onPress={() => onChange({ ...part, entries: [...entries, { text: '' }] })} /> : null}
+      {!readOnly && entries.length < MAX_ENTRIES ? <Button title="Add item" size="sm" variant="outline" onPress={() => onChange({ ...part, entries: [...entries, { text: '' }] })} /> : null}
     </View>
   );
 }
@@ -499,24 +499,36 @@ export function CountingHelper({ part, onChange, readOnly }: { part: Part; onCha
   );
 }
 
-/** Type picture names ("apple, mango 4, star") to make one numbered part per picture (the old picture names box). */
-export function PictureNamesHelper({ part, onChange, readOnly }: { part: Part; onChange: (p: Part) => void; readOnly: boolean }) {
+const NAMES_WORDS: Record<string, { title: string; example: string; help: string }> = {
+  list: { title: 'Add parts by picture name', example: 'apple, mango 4, star', help: 'One part per picture; a number after a name is how many are drawn. Empty parts are replaced.' },
+  row: { title: 'Add pictures by name', example: 'apple, mango, star', help: 'One picture per name. Empty places are filled first.' },
+  mark_items: { title: 'Add pictures by name', example: 'apple, mango, star', help: 'One item per picture. Empty items are replaced.' },
+};
+
+/** Type picture names instead of opening the picker once per picture: numbered parts, a row of pictures or items to
+ * mark (web: PartFields.jsx). ``usedIds``: the part ids of the whole question. */
+export function PictureNamesHelper({ part, onChange, readOnly, usedIds }: { part: Part; onChange: (p: Part) => void; readOnly: boolean; usedIds?: Set<string> }) {
   const { catalog } = usePictureLookups();
   const [text, setText] = useState('');
   const [unknown, setUnknown] = useState<string[]>([]);
-  if (readOnly || !itemPicturePart(part)) return null;
+  const [left, setLeft] = useState(0);
+  if (readOnly || !canNamePictures(part)) return null;
+  const words = NAMES_WORDS[part.kind];
   const apply = () => {
     const { found, unknown: missing } = picturesFromNames(text, catalog);
     setUnknown(missing);
-    if (found.length) { onChange(itemsFromPictures(part, found)); setText(''); }
+    const next = partWithPictures(part, found, usedIds);
+    setLeft(next.left);
+    if (found.length) { onChange(next.part); setText(''); }
   };
   return (
     <View style={styles.card}>
-      <Text style={styles.label}>Add parts by picture name</Text>
-      <TextInput style={styles.box} value={text} onChangeText={setText} placeholder="apple, mango 4, star" accessibilityLabel="Picture names" onSubmitEditing={apply} />
+      <Text style={styles.label}>{words.title}</Text>
+      <TextInput style={styles.box} value={text} onChangeText={setText} placeholder={words.example} accessibilityLabel="Picture names" onSubmitEditing={apply} />
       <Button title="Add" size="sm" variant="outline" disabled={!text.trim()} onPress={apply} />
-      <Text style={styles.help}>One part per picture; a number after a name is how many are drawn. Empty parts are replaced.</Text>
+      <Text style={styles.help}>{words.help}</Text>
       {unknown.length ? <Text style={styles.warn}>Not in the picture library: {unknown.join(', ')}</Text> : null}
+      {left > 0 ? <Text style={styles.warn}>{left} not added: at most {MAX_ENTRIES} items.</Text> : null}
     </View>
   );
 }

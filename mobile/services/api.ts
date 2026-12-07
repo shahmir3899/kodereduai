@@ -867,6 +867,11 @@ export const examinationsApi = {
     api.get('/api/examinations/exam-subjects/', { params }),
   getMarks: (params?: Record<string, unknown>) =>
     api.get('/api/examinations/marks/', { params }),
+  // Marks per question: {rows, total_marks, ready}. Only for those who may enter the marks.
+  getMarkingScheme: (examSubjectId: number) => api.get(`/api/examinations/exam-subjects/${examSubjectId}/marking-scheme/`),
+  // Teachers: the classes and sections they teach, and the students to mark (subject teachers too).
+  getMyMarksClasses: (params?: Record<string, unknown>) => api.get('/api/examinations/marks/my-classes/', { params }),
+  getMarksRoster: (examSubjectId: number) => api.get(`/api/examinations/exam-subjects/${examSubjectId}/marks-roster/`),
   // 200 even when it skips rows it rejects: check `errors` in the body.
   bulkEntryMarks: (data: Record<string, unknown>) =>
     api.post('/api/examinations/marks/bulk_entry/', data),
@@ -876,7 +881,7 @@ export const examinationsApi = {
   bulkDeleteExams: (ids: number[]) => api.post('/api/examinations/exams/bulk_delete/', { ids }),
   bulkDeleteExamGroups: (ids: number[]) => api.post('/api/examinations/exam-groups/bulk_delete/', { ids }),
   // Shrinks the group's exam period from either edge (the web date sheet's remove-row on the first or last day).
-  updateExamGroup: (id: number, data: { start_date?: string; end_date?: string }) => api.patch(`/api/examinations/exam-groups/${id}/`, data),
+  updateExamGroup: (id: number, data: { start_date?: string; end_date?: string; auto_off_days?: boolean; off_after_last_paper?: boolean }) => api.patch(`/api/examinations/exam-groups/${id}/`, data),
   // One exam's subjects: marks and dates (edit), a subject added from the class, or one removed with its marks.
   createExamSubject: (data: object) => api.post('/api/examinations/exam-subjects/', data),
   updateExamSubject: (id: number, data: object) => api.patch(`/api/examinations/exam-subjects/${id}/`, data),
@@ -903,6 +908,7 @@ export const examinationsApi = {
   unpublishExamResults: (id: number) => api.post(`/api/examinations/exams/${id}/unpublish-results/`),
   // Exam creation (admin and principal): one exam per whole class; the date sheet wizard stays on the web.
   // Several classes at once with their date sheet, in one transaction (409 lists classes that already have it).
+  previewExamOffDays: (data: object) => api.post('/api/examinations/exam-groups/off-day-preview/', data),
   wizardCreateExamGroup: (data: object) => api.post('/api/examinations/exam-groups/wizard-create/', data),
   createExam: (data: object) => api.post('/api/examinations/exams/', data),
   updateExam: (id: number, data: object) => api.patch(`/api/examinations/exams/${id}/`, data),
@@ -927,6 +933,11 @@ export const examinationsApi = {
   // Photo scan (block editor): every page goes up with mode=blocks and is read in the background; poll group-status.
   // Pages after the first send the group_id the first page returned. Papers and worksheets share the contract.
   uploadPaperImage: (form: FormData) => api.post('/api/examinations/paper-uploads/upload-image/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }),
+  // A finished Word paper; poll getPaperGroupStatus(group_id, 1) for its questions.
+  uploadWordPaper: (form: FormData) => api.post('/api/examinations/paper-uploads/upload-docx/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }),
+  // A paper's questions for marks entry: GET its rows, POST {rows, exam_subjects}.
+  getPaperMarking: (id: number) => api.get(`/api/examinations/exam-papers/${id}/marking/`),
+  savePaperMarking: (id: number, data: object) => api.post(`/api/examinations/exam-papers/${id}/marking/`, data),
   confirmPaperUpload: (id: number, data: object) => api.post(`/api/examinations/paper-uploads/${id}/confirm/`, data),
   // Progress of a paper whose page count was declared up front; once every page is read it also carries the joined paper.
   getPaperGroupStatus: (groupId: string, totalPages: number) => api.get('/api/examinations/paper-uploads/group-status/', { params: { group_id: groupId, total_pages: totalPages }, timeout: 30000 }),

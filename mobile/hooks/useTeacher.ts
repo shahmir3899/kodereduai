@@ -5,7 +5,7 @@ import { scopedKey } from '../services/queryRules';
 import { notificationsOf } from '../services/manager';
 import { listOf } from '../services/academicYear';
 import { teacherClassOptions, type TimetableEntry } from '../services/teacher';
-import { countOf, sectionParams, weekRange, type WeekPlan, type Assignment, type ExamLite, type SectionProgress } from '../services/teacherDashboard';
+import { countOf, isAssignmentOff, sectionParams, weekRange, type WeekPlan, type Assignment, type ExamLite, type SectionProgress } from '../services/teacherDashboard';
 import { todayString } from '../services/attendanceEntry';
 import { buildScopeLookup, resolveScope } from '../services/teacherScope';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,13 +17,19 @@ export const fetchMyAttendanceClasses = async () =>
     (await attendanceApi.getMyClasses()).data,
   );
 
+const fetchMyMarksClasses = async (yearId: number | null) =>
+  listOf<{ id: number; name: string; section?: string; grade_level?: number | string; session_class_ids?: number[] | null }>(
+    (await examinationsApi.getMyMarksClasses(yearId ? { academic_year: yearId } : undefined)).data,
+  );
+
 // Sections this teacher may mark attendance for, in the active academic year or another one
-// (report cards can look back at a past year).
-export function useTeacherClassOptions(yearIdOverride?: number | null, enabled = true) {
+// (report cards can look back at a past year). `marks`: the sections they enter marks for instead, which adds the ones
+// they only teach a subject in.
+export function useTeacherClassOptions(yearIdOverride?: number | null, enabled = true, marks = false) {
   const year = useAcademicYear();
   const yearId = yearIdOverride ?? year.current?.id ?? null;
   const sessionClasses = useSessionClasses(yearId);
-  const mine = useScopedQuery('myAttendanceClasses', [yearId], fetchMyAttendanceClasses, { enabled: enabled && !year.isLoading });
+  const mine = useScopedQuery(marks ? 'myMarksClasses' : 'myAttendanceClasses', [yearId], () => (marks ? fetchMyMarksClasses(yearId) : fetchMyAttendanceClasses()), { enabled: enabled && !year.isLoading });
 
   const options = useMemo(
     () => teacherClassOptions(mine.data ?? [], (sessionClasses.data ?? []) as never[]),
@@ -82,11 +88,13 @@ export function useOffDayToday(enabled = true) {
   const today = todayString();
   const q = useScopedQuery('offDay', [today], async () => {
     const res = await sessionsApi.getCalendarDayStatus({ date_from: today, date_to: today });
-    return (res.data?.days?.[today] ?? null) as { is_off_day?: boolean; off_day_types?: string[] } | null;
+    return (res.data?.days?.[today] ?? null) as { is_off_day?: boolean; off_day_types?: string[]; off_class_ids?: number[]; off_session_class_ids?: number[] } | null;
   }, { enabled, staleTime: 5 * 60_000 });
   const types = q.data?.off_day_types ?? [];
   return {
     isOffDay: !!q.data?.is_off_day,
+    // One class off (an exam break) while the school is open.
+    isClassOff: (a: Assignment) => isAssignmentOff(a, q.data),
     label: q.data?.is_off_day ? `OFF day${types.length ? `: ${types.join(', ')}` : ''}` : null,
   };
 }

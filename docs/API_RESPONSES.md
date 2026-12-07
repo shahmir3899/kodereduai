@@ -1645,11 +1645,34 @@ _(No exam data in current schools — expected fields from serializers)_
 {
   "results": [
     {
-      "id": 0, "school": 0, "exam": 0, "exam_name": "",
+      "id": 0, "school": 0, "exam": 0, "exam_name": "", "has_marking_scheme": false,
       "subject": 0, "subject_name": "", "subject_code": "",
       "total_marks": 0, "passing_marks": 0, "exam_date": null,
       "is_active": true, "created_at": "", "updated_at": ""
     }
+  ]
+}
+```
+
+### GET /api/examinations/exam-subjects/{id}/marking-scheme/
+`highest` holds the highest mark given so far per question: that question cannot be removed or get a lower maximum.
+```json
+{
+  "exam_subject": 0,
+  "rows": [{ "key": "38531f76d1231", "label": "1", "title": "Fill in the blanks.", "max": 5 }],
+  "paper": 56, "total_marks": 50, "ready": true,
+  "highest": { "38531f76d1231": 4.5 }
+}
+```
+
+### GET /api/examinations/exam-papers/{id}/marking/
+```json
+{
+  "paper": 56, "exam": 497,
+  "rows": [{ "key": "38531f76d1231", "label": "1", "title": "Fill in the blanks.", "max": 5 }],
+  "targets": [
+    { "exam_subject": 1239, "exam": 497, "exam_name": "2nd Term Exam", "section": "", "total_marks": 50,
+      "paper": 56, "rows": [], "ready": false }
   ]
 }
 ```
@@ -1662,7 +1685,7 @@ _(No exam data in current schools — expected fields from serializers)_
       "id": 0, "school": 0, "exam_subject": 0,
       "student": 0, "student_name": "", "student_roll_number": "",
       "subject_name": "", "total_marks": 0, "passing_marks": 0,
-      "marks_obtained": "0.00", "is_absent": false, "remarks": "",
+      "marks_obtained": "0.00", "question_marks": null, "is_absent": false, "remarks": "",
       "ai_comment": "",
       "percentage": 0.0, "is_pass": true,
       "created_at": "", "updated_at": ""

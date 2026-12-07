@@ -72,11 +72,12 @@ export default function ManualAttendanceScreen({ classOptions, initialClassId }:
 
   // Fresh on every open: attendance must never come from a minute-old cache.
   const live = { staleTime: 0 };
-  const dayStatus = useScopedQuery('manualDayStatus', [date, option?.classObj ?? null, yearId], async () => {
+  const dayStatus = useScopedQuery('manualDayStatus', [date, option?.id ?? null, option?.classObj ?? null, yearId], async () => {
     const res = await sessionsApi.getCalendarDayStatus({
       date_from: date,
       date_to: date,
       class_id: option?.classObj || undefined,
+      session_class_id: option?.isSession ? option.id : undefined,
       academic_year: yearId || undefined,
     });
     return (res.data?.days?.[date] ?? null) as { is_off_day?: boolean; off_day_types?: string[] } | null;

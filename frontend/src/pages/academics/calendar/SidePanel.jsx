@@ -46,7 +46,8 @@ export default function SidePanel({ terms, entries, entriesLoading, examGroups, 
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{entry.name}</p>
                       <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{formatDay(entry.start_date)} - {formatDay(entry.end_date)}</p>
-                      <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{entry.scope === 'CLASS' ? 'Class Specific' : 'Whole School'}</p>
+                      <p className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">{entry.scope === 'CLASS' ? (entry.class_names || []).join(', ') || 'Class Specific' : 'Whole School'}</p>
+                      {entry.exam_group_name && <p className="mt-0.5 text-xs text-indigo-600 dark:text-indigo-300">Auto, from {entry.exam_group_name}</p>}
                     </div>
                   </div>
                   {isSchoolAdmin && (

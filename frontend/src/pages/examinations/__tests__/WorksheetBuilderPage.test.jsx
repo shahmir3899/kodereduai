@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import WorksheetBuilderPage from '../WorksheetBuilderPage'
 import { renderWithProviders } from '../../../test/utils'
@@ -8,6 +8,7 @@ const editorProps = vi.fn()
 const mockGetWorksheet = vi.fn()
 const mockAutosave = vi.fn()
 const mockConfirm = vi.fn()
+const mockUpdate = vi.fn()
 let params = { worksheetId: '7' }
 
 vi.mock('react-router-dom', async (importOriginal) => {
@@ -29,6 +30,7 @@ vi.mock('../../../services/api', () => ({
     getWorksheet: (...a) => mockGetWorksheet(...a),
     autosaveDraft: (...a) => mockAutosave(...a),
     ensureDraft: vi.fn(),
+    updateWorksheet: (...a) => mockUpdate(...a),
   },
   questionPaperApi: { confirmPaperUpload: (...a) => mockConfirm(...a) },
 }))
@@ -84,6 +86,36 @@ describe('WorksheetBuilderPage (block editor)', () => {
     editorProps.mock.calls.at(-1)[0].onCapturedPaper({ uploadIds: [11, 12], blocks: [{ type: 'mcq' }] })
     expect(mockConfirm).toHaveBeenCalledWith(11, { worksheet_id: 7, confirmed_data: { blocks: [{ type: 'mcq' }] } })
     expect(mockConfirm).toHaveBeenCalledWith(12, expect.objectContaining({ worksheet_id: 7 }))
+  })
+
+  it('opens on Fill, and can switch to Structure and back', async () => {
+    mockGetWorksheet.mockResolvedValue(sheet())
+    renderWithProviders(<WorksheetBuilderPage />)
+    await screen.findByTestId('block-editor')
+    const props = () => editorProps.mock.calls.at(-1)[0]
+    expect(props().mode).toBe('fill')
+    act(() => props().onModeChange('structure'))
+    expect(props().mode).toBe('structure')
+  })
+
+  it('keeps a locked worksheet on Fill', async () => {
+    mockGetWorksheet.mockResolvedValue(sheet({ status: 'READY' }))
+    renderWithProviders(<WorksheetBuilderPage />)
+    await screen.findByTestId('block-editor')
+    act(() => editorProps.mock.calls.at(-1)[0].onModeChange('structure'))
+    expect(editorProps.mock.calls.at(-1)[0].mode).toBe('fill')
+  })
+
+  it('lists which questions are still to fill when Ready is refused', async () => {
+    mockGetWorksheet.mockResolvedValue(sheet())
+    mockUpdate.mockRejectedValue({ response: { data: { status: ['Some questions are still to fill.', 'Still to fill: Question 2: part 1: Picture'] } } })
+    renderWithProviders(<WorksheetBuilderPage />)
+    await userEvent.selectOptions(await screen.findByLabelText('Status'), 'READY')
+    const notice = await screen.findByRole('alert')
+    expect(notice.textContent).toContain('Question 2: part 1: Picture')
+    expect(notice.textContent).not.toContain('Still to fill:')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('needs a subject to create a new worksheet', () => {

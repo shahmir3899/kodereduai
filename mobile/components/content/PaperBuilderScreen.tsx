@@ -7,7 +7,7 @@ import { useClassSubjectOptions, useSectionPicker } from '../../hooks/useSection
 import { usePaper, usePaperActions, usePaperCoverage, usePaperExams, usePaperLessons } from '../../hooks/usePapers';
 import { useSubjectsList } from '../../hooks/useManager';
 import { emptyPaperForm, isLockedStatus, PAPER_STATUSES, paperToForm, validateSetup, type PaperForm } from '../../services/paperBuilder';
-import { blockSetupPayload, emptyClassMessage } from '../../services/blockPaper';
+import { blockSetupPayload, emptyClassMessage, stillToFillFromStatus } from '../../services/blockPaper';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Block } from '../../services/shared/blockDocument';
 import {
@@ -21,6 +21,7 @@ import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
 import { useToast } from '../ui/Toast';
 import BlockPaperEditor from './blocks/BlockPaperEditor';
+import ToFillNotice from './blocks/ToFillNotice';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 
 // The paper builder, as on the web since Paper Builder v2 (docs/PAPER_BUILDER_V2_PLAN.md, Phase 6): Setup (class,
@@ -28,8 +29,14 @@ import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors'
 // and marks, made at once) and Fill questions (written on the paper), both the block editor
 // (blocks/BlockPaperEditor.tsx, docs/PAPER_BUILDER_STRUCTURE_PLAN.md). An old paper opens in the editor converted to blocks and is saved in the new form
 // only once something in it changes. Total marks are the sum of the blocks.
+// The tabs keep this screen alive, so without the key a second paper opened showing (and saving to) the first one.
+// `fresh` is set by "+ New paper": otherwise it would reopen the last new paper.
 export default function PaperBuilderScreen() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, fresh } = useLocalSearchParams<{ id?: string; fresh?: string }>();
+  return <PaperBuilder key={id ?? fresh ?? 'new'} id={id} />;
+}
+
+function PaperBuilder({ id }: { id?: string }) {
   const routeId = id ? Number(id) : null;
   const toast = useToast();
   const actions = usePaperActions();
@@ -44,6 +51,7 @@ export default function PaperBuilderScreen() {
   const [form, setForm] = useState<PaperForm>(emptyPaperForm());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [toFill, setToFill] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(!routeId);
   // A saved paper opens on Fill questions; a new one on Setup, then Structure.
   const [step, setStep] = useState<1 | 2 | 3>(routeId ? 3 : 1);
@@ -133,10 +141,13 @@ export default function PaperBuilderScreen() {
         await actions.update.mutateAsync({ id: target, data: { status: form.status } });
         setSavedStatus(form.status);
       }
+      setToFill([]);
       toast.success('Paper saved.');
       await coverage.refetch();
     } catch (e) {
-      setError(inventoryErrorMessage(e));
+      const left = stillToFillFromStatus(e);
+      setToFill(left ?? []);
+      if (!left) setError(inventoryErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -237,6 +248,7 @@ export default function PaperBuilderScreen() {
             </View>
           ) : null}
 
+          <ToFillNotice title="Not ready yet: fill these first." lines={toFill} onClose={() => setToFill([])} />
           <Select label="Status" value={form.status} onChange={(v) => set('status', v)} options={statusOptions} />
           {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
           <Button title="Next: Structure" onPress={goBuild} loading={busy} disabled={busy} />

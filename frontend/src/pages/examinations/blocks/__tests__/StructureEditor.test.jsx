@@ -75,6 +75,25 @@ describe('StructureEditor', () => {
   })
 })
 
+describe('a worksheet', () => {
+  it('makes questions without marks, from a template too, and lets marks be typed or cleared', () => {
+    const onApply = vi.fn()
+    const marked = { id: 'o', type: 'oral', title: 'Say it', marks: 3, data: { items: [{ text: 'One' }] } }
+    renderStructure({ onApply, kind: 'worksheet', blocks: [marked] })
+    expect(screen.queryByLabelText('Total marks')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Play Group: Mathematics' }))
+    expect(screen.getByLabelText('Question 1 marks').value).toBe('3')
+    expect(screen.getByLabelText('Question 2 marks').value).toBe('')
+    fireEvent.change(screen.getByLabelText('Question 3 marks'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('Question 1 marks'), { target: { value: '' } })
+    fireEvent.blur(screen.getByLabelText('Question 1 marks'))
+    fireEvent.click(screen.getByRole('button', { name: 'Make the questions' }))
+    const blocks = onApply.mock.lastCall[0]
+    expect(blocks.map((b) => b.marks)).toEqual([undefined, undefined, 4, undefined])
+    expect('marks' in blocks[1]).toBe(false)
+  })
+})
+
 describe('TypePicker in Structure', () => {
   it('adds several rows at once, early-years groups first for Play Group', () => {
     renderStructure({ className: 'Play Group' })

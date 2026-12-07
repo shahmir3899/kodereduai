@@ -14,6 +14,7 @@ import TypePicker from './TypePicker'
 import BlockForm, { PaperDirectionContext } from './BlockForm'
 import PartsEditor from './PartsEditor'
 import SaveDesignDialog from './SaveDesignDialog'
+import { ToFillNotice } from './StatusBar'
 import {
   duplicatePartsBlock, fromOldBlock, isPartsBlock, mergePartsSavedIds, newPartsBlock, partsBlockSummary, partsStillToFill, toPartsBlocks, withPartsKeys,
 } from './partsDocument'
@@ -401,18 +402,7 @@ export default function BlockPaperEditor({
         </div>
       </div>
 
-      {notPrinted.length > 0 && (
-        <div className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-medium">Not printed yet: fill these first.</p>
-            <button type="button" onClick={() => setNotPrinted([])} className="text-xs text-amber-800 hover:underline">Close</button>
-          </div>
-          <ul className="list-disc pl-5 mt-1">
-            {notPrinted.slice(0, 8).map((line) => <li key={line}>{line.replace(/^Still to fill: /, '')}</li>)}
-            {notPrinted.length > 8 && <li>and {notPrinted.length - 8} more</li>}
-          </ul>
-        </div>
-      )}
+      <ToFillNotice title="Not printed yet: fill these first." lines={notPrinted} onClose={() => setNotPrinted([])} />
 
       {generalProblems.length > 0 && (
         <ul className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 list-disc pl-6">

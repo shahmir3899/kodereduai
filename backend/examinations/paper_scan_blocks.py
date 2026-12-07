@@ -189,7 +189,9 @@ def _parse_json(content: str) -> Dict[str, Any]:
     start, end = text.find('{'), text.rfind('}')
     if start < 0 or end <= start:
         raise ValueError('no JSON object in the reply')
-    data = json.loads(text[start:end + 1])
+    # strict=False: Gemini copies tabs from a Word file straight into its strings, which strict JSON refuses, and one
+    # tab made the whole paper unreadable (2026-12-07).
+    data = json.loads(text[start:end + 1], strict=False)
     if not isinstance(data, dict):
         raise ValueError('the reply is not an object')
     return data
@@ -229,19 +231,27 @@ def call_groq(image_url: str, prompt: str) -> Dict[str, Any]:
 
 
 def call_gemini(image_url: str, prompt: str, image_bytes: Optional[bytes] = None) -> Dict[str, Any]:
+    if not getattr(settings, 'GEMINI_API_KEY', ''):
+        raise ScanError('The Gemini scan is not set up on this server.')
+    image_bytes = image_bytes if image_bytes is not None else _download(image_url)
+    return ask_gemini([_gemini_picture(image_bytes), {'text': prompt}])
+
+
+def _gemini_picture(jpeg: bytes) -> Dict[str, Any]:
+    return {'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(jpeg).decode('ascii')}}
+
+
+def ask_gemini(content: List[Dict[str, Any]], timeout: int = 120) -> Dict[str, Any]:
+    """One Gemini call with any mix of pictures and text -> its JSON reply, plus ``_usage``."""
     model = getattr(settings, 'PAPER_SCAN_GEMINI_MODEL', '')
     key = getattr(settings, 'GEMINI_API_KEY', '')
     if not key:
         raise ScanError('The Gemini scan is not set up on this server.')
-    image_bytes = image_bytes if image_bytes is not None else _download(image_url)
     # The key goes in a header, not the address, so it never lands in request logs.
-    response = _post_with_retry(GEMINI_URL.format(model=model), timeout=120, headers={
+    response = _post_with_retry(GEMINI_URL.format(model=model), timeout=timeout, headers={
         'x-goog-api-key': key, 'Content-Type': 'application/json',
     }, json={
-        'contents': [{'parts': [
-            {'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(image_bytes).decode('ascii')}},
-            {'text': prompt},
-        ]}],
+        'contents': [{'parts': content}],
         'generationConfig': {'temperature': 0.1, 'responseMimeType': 'application/json'},
     })
     _raise_for(response, f'Gemini {model}')
@@ -523,7 +533,8 @@ def rich_text(text: str) -> str:
 
 def _unwrap_math(text: str) -> str:
     """Plain-text fields cannot hold equations: keep what was inside the dollars, with LaTeX signs made plain."""
-    return _bare_signs(_DOLLAR_MATH.sub(lambda match: match.group(1).strip(), text))
+    plain = _DOLLAR_MATH.sub(lambda match: match.group(1).strip(), text)
+    return _bare_signs(re.sub(r'\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}', r'\1/\2', plain))
 
 
 def _to_int(value: Any) -> Optional[int]:

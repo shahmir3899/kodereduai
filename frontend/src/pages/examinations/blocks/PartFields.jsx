@@ -6,7 +6,7 @@ import { FieldInput } from './BlockForm'
 import {
   ENTRY_KINDS, entriesMove, entriesRemove, entriesSetAnswer,
   LABEL_PICTURE_SIZES, addPointer, pointerNumbers, removePointer, setPointer, workedDivision, workedSum,
-  addItem, allIds, countingShapes, freshId, itemFields, itemPicturePart, itemsFromPictures, matchOf, moveItem, removeItem, setColumnCount, setItemValue, setMatch,
+  addItem, allIds, countingShapes, freshId, itemFields, canNamePictures, partWithPictures, MAX_ENTRIES, matchOf, moveItem, removeItem, setColumnCount, setItemValue, setMatch,
   tableAddColumn, tableAddRow, tableRemoveColumn, tableRemoveRow,
 } from './partsDocument'
 
@@ -192,7 +192,7 @@ export function EntriesEditor({ part, onChange, readOnly }) {
             value={entry?.picture} onChange={(picture) => setEntry(i, { picture: picture || undefined })} />
         </div>
       ))}
-      {!readOnly && entries.length < 12 && (
+      {!readOnly && entries.length < MAX_ENTRIES && (
         <Button type="button" size="sm" variant="secondary" onClick={() => onChange({ ...part, entries: [...entries, { text: '' }] })}>Add item</Button>
       )}
     </div>
@@ -535,28 +535,40 @@ export function CountingHelper({ part, onChange, readOnly }) {
   )
 }
 
-/** Type picture names ("apple, mango 4, star") to make one numbered part per picture (the old picture names box). */
-export function PictureNamesHelper({ part, onChange, readOnly }) {
+const NAMES_WORDS = {
+  list: { title: 'Add parts by picture name', example: 'apple, mango 4, star', help: 'One part per picture; a number after a name is how many are drawn. Empty parts are replaced.' },
+  row: { title: 'Add pictures by name', example: 'apple, mango, star', help: 'One picture per name. Empty places are filled first.' },
+  mark_items: { title: 'Add pictures by name', example: 'apple, mango, star', help: 'One item per picture. Empty items are replaced.' },
+}
+
+/** Type picture names ("apple, mango 4, star") instead of opening the picker once per picture: numbered parts, a row
+ * of pictures (Name the pictures) or items to mark. ``usedIds``: the part ids of the whole question. */
+export function PictureNamesHelper({ part, onChange, readOnly, usedIds }) {
   const { catalog } = usePictureLookups()
   const [text, setText] = useState('')
   const [unknown, setUnknown] = useState([])
-  if (readOnly || !itemPicturePart(part)) return null
+  const [left, setLeft] = useState(0)
+  if (readOnly || !canNamePictures(part)) return null
+  const words = NAMES_WORDS[part.kind]
   const apply = () => {
     const { found, unknown: missing } = picturesFromNames(text, catalog)
     setUnknown(missing)
-    if (found.length) { onChange(itemsFromPictures(part, found)); setText('') }
+    const next = partWithPictures(part, found, usedIds)
+    setLeft(next.left)
+    if (found.length) { onChange(next.part); setText('') }
   }
   return (
     <div className="border border-gray-200 rounded-lg p-2 space-y-2 bg-gray-50">
-      <label className="block text-sm font-medium text-gray-700" htmlFor={`names-${part.id}`}>Add parts by picture name</label>
+      <label className="block text-sm font-medium text-gray-700" htmlFor={`names-${part.id}`}>{words.title}</label>
       <div className="flex gap-2">
-        <input id={`names-${part.id}`} value={text} onChange={(e) => setText(e.target.value)} placeholder="apple, mango 4, star"
+        <input id={`names-${part.id}`} value={text} onChange={(e) => setText(e.target.value)} placeholder={words.example}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply() } }}
           className="flex-1 min-w-0 border border-gray-300 rounded px-2 py-1 text-sm" />
         <Button type="button" size="sm" variant="secondary" disabled={!text.trim()} onClick={apply}>Add</Button>
       </div>
-      <span className="block text-xs text-gray-500">One part per picture; a number after a name is how many are drawn. Empty parts are replaced.</span>
+      <span className="block text-xs text-gray-500">{words.help}</span>
       {unknown.length > 0 && <span className="block text-xs text-amber-700">Not in the picture library: {unknown.join(', ')}</span>}
+      {left > 0 && <span className="block text-xs text-amber-700">{left} not added: at most {MAX_ENTRIES} items.</span>}
     </div>
   )
 }

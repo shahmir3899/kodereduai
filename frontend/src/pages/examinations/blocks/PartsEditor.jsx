@@ -9,7 +9,7 @@ import {
   PointerEditor, TableEditor, WorkedAnswer,
 } from './PartFields'
 import {
-  allIds, childLists, isShapeRow, duplicatePart, getAt, insertPart, kindSpec, movePart, movePartTo, newPart, removePart, updateAt,
+  allIds, canNamePictures, childLists, isShapeRow, isSumRow, duplicatePart, getAt, insertPart, kindSpec, movePart, movePartTo, newPart, removePart, updateAt,
   PUZZLE_KINDS, shufflePuzzle,
 } from './partsDocument'
 
@@ -49,7 +49,7 @@ function coerce(field, value) {
   return field.choices.find((choice) => String(choice) === String(value)) ?? value
 }
 
-function PartSettings({ part, partKinds, onChange, readOnly, inDesign }) {
+function PartSettings({ part, partKinds, onChange, readOnly, inDesign, usedIds }) {
   const spec = kindSpec(partKinds, part?.kind)
   if (!part || !spec) return null
   const own = OWN_FIELDS[part.kind] || []
@@ -73,6 +73,14 @@ function PartSettings({ part, partKinds, onChange, readOnly, inDesign }) {
           This part is in the design of the numbered parts: what it says is filled in for each part under “Numbered parts”.
         </p>
       )}
+      {/* The names box and a row of sums come first: they are what the teacher came to fill in. */}
+      {canNamePictures(part) && part.kind !== 'list' && !inDesign && (
+        <PictureNamesHelper part={part} onChange={onChange} readOnly={readOnly} usedIds={usedIds} />
+      )}
+      {isSumRow(part) && !inDesign && part.children.map((child, index) => (
+        <SumFields key={child.id || index} child={child} number={index + 1} partKinds={partKinds} readOnly={readOnly}
+          onChange={(next) => onChange({ ...part, children: part.children.map((c, i) => (i === index ? next : c)) })} />
+      ))}
       {fields.map((field) => (
         <FieldInput key={field.name} field={field} value={part[field.name]} readOnly={readOnly}
           onChange={(value) => set(field.name, coerce(field, value))} />
@@ -113,6 +121,27 @@ function PartSettings({ part, partKinds, onChange, readOnly, inDesign }) {
         </details>
       )}
     </div>
+  )
+}
+
+/** One sum of a row (number bond, column sum, long division), filled in without choosing it first. */
+function SumFields({ child, number, partKinds, onChange, readOnly }) {
+  const spec = kindSpec(partKinds, child.kind)
+  const name = `${spec?.label || child.kind} ${number}`
+  const set = (field, value) => {
+    const next = { ...child }
+    if (value === undefined || value === '') delete next[field.name]
+    else next[field.name] = coerce(field, value)
+    onChange(next)
+  }
+  return (
+    <fieldset className="border border-gray-200 rounded-lg p-3 space-y-2 min-w-0" aria-label={name}>
+      <legend className="px-1 text-sm font-semibold text-gray-700">{name}</legend>
+      {(spec?.fields || []).filter((field) => !['align', 'width', 'optional'].includes(field.name)).map((field) => (
+        <FieldInput key={field.name} compact field={field} value={child[field.name]} readOnly={readOnly} onChange={(value) => set(field, value)} />
+      ))}
+      {['column_sum', 'long_division'].includes(child.kind) && <WorkedAnswer part={child} />}
+    </fieldset>
   )
 }
 
@@ -199,6 +228,7 @@ export default function PartsEditor({ block, partKinds, onChange, readOnly = fal
             partKinds={partKinds}
             readOnly={readOnly}
             inDesign={selectedPath.includes('template')}
+            usedIds={allIds(parts)}
             onChange={(next) => onChange(updateAt(block, selectedPath, () => next))}
           />
         </div>

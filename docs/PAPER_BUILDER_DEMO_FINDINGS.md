@@ -155,3 +155,39 @@ Batch B, fewer clicks:
   forced IPv4 with a sitecustomize.py on PYTHONPATH for the take.
 - App, small: the form column is sticky and taller than the screen (its top sits 143 px above the window when the
   page is scrolled to the bottom), so the top of a long form is cut off until the page scrolls back up.
+
+## Worksheets and Word paper videos (2026-12-07)
+Videos: `docs/media/paper-demo/worksheets-maths-english.en.mp4` and `upload-word-paper.en.mp4`.
+
+### Bugs
+- **W1 (fixed, uncommitted): a Word paper could fail with "We could not read this Word file".** Class 3 Maths failed:
+  Gemini copied a tab from the file into its JSON reply, and the strict JSON reader refused the whole paper. Fixed in
+  `_parse_json` (`paper_scan_blocks.py`, also used by the photo scan), with a test in `test_paper_docx.py`.
+- **W2 (open): Count and write keeps its empty first row when pictures are added by name.** The box says "Empty parts are
+  replaced", but the starting row already holds `count: 3`, so `itemsFromPictures` (`partsDocument.js`) counts it as filled.
+  The worksheet then cannot be set to Ready. Way round: remove the row (the video does this).
+
+### Could be better
+- **W3: "Some questions are still to fill" does not say which.** Setting Ready shows only that message; the server already
+  knows the question and the part (`document_to_fill`).
+- **W4: subject teachers cannot use By question.** Upload Word paper lists classes a teacher teaches a subject in; Marks Entry
+  lists only classes where they are class teacher. A subject teacher can link a paper and then not find the class. May be
+  intended: needs a decision.
+- **W5: worksheets have no Structure step.** Papers do; on a worksheet questions are added one at a time.
+- **W6: a saved Word paper opens on Paper Setup**, so the teacher does not see the questions until pressing Fill questions.
+- **W7: many clicks for pictures.** Name the pictures and Circle, tick or colour need one picker per picture; only numbered
+  parts have the type-the-names box. Number bonds and Column sums need a click on each part before typing.
+
+### Failed runs and why
+| What failed | Reason | What was done |
+|---|---|---|
+| First rehearsal, at login | The web server had only just started | Ran it again |
+| Maths worksheet, set Ready (400) | W2: empty Count and write row | The video removes the row |
+| First Word upload | W1: tab in the Gemini reply | Fixed; the same saved reply now reads (1 real Gemini call used) |
+| First recording, last step: "browser connection is closed" | Windows was in standby from 7:40 to 7:55 PM (system log) | Keep the PC awake while recording |
+| Next rehearsal, found signed out at Q2 | Standby again at 8:10 PM; the run froze and the app signs out after 30 idle minutes | Same |
+| First recording was too long (about 11 minutes, an estimate) | Full pace, retyped headings, and partly the standby | Faster pace, ready-made headings kept |
+| Word rehearsal, marks entry window | Script scrolled a window that does not scroll | Removed the scroll |
+| Word rehearsal, Marks Entry | W4: teacher was not the class teacher of Class 3 | Added in the scratch data |
+
+Earlier takes' failures are in "Notes for the demo tooling" and "Re-record with the Structure step" above.

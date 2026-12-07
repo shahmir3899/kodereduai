@@ -66,6 +66,15 @@ class ExamGroup(models.Model):
     description = models.TextField(blank=True)
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
+    # db_default: the migration reaches the live database before the code that knows these columns.
+    auto_off_days = models.BooleanField(
+        default=False, db_default=False,
+        help_text="Mark a section off on the days between its papers (examinations/exam_off_days.py).",
+    )
+    off_after_last_paper = models.BooleanField(
+        default=False, db_default=False,
+        help_text="With auto_off_days: also off from a section's last paper to the end of the exam.",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -227,6 +236,12 @@ class ExamSubject(models.Model):
     exam_date = models.DateField(null=True, blank=True)
     start_time = models.TimeField(null=True, blank=True)
     end_time = models.TimeField(null=True, blank=True)
+    # Marks per question (examinations/marking.py). A copy of the paper's questions, [{key, label, title, max}], so a
+    # later edit of the paper cannot disturb marks already given. Null: only totals are entered.
+    marking_paper = models.ForeignKey(
+        'ExamPaper', on_delete=models.SET_NULL, null=True, blank=True, related_name='marked_exam_subjects',
+    )
+    marking_scheme = models.JSONField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -304,6 +319,8 @@ class StudentMark(models.Model):
         blank=True,
         help_text="Null means not entered yet",
     )
+    # {question key: marks}, see ExamSubject.marking_scheme. marks_obtained stays the one total everything reads.
+    question_marks = models.JSONField(null=True, blank=True)
     # Who last entered this mark. Information only (the performance report scores the subject
     # teacher); null for marks entered before this column existed.
     entered_by = models.ForeignKey(

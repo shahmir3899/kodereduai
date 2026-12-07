@@ -28,7 +28,8 @@ from .paper_blocks import parts as parts_mod
 # Header settings a teacher can change per paper; everything else in the header comes from the paper.
 HEADER_OPTIONS = {'marks_table', 'show_time_marks', 'sign_label', 'exam_title', 'show_logo', 'header_style'}
 # beside: printed next to the question before it (docs/PAPER_BUILDER_GAPS_PLAN.md, Gap 2).
-BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id', 'design', 'beside'}
+# label: the question number printed on an uploaded Word paper (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md).
+BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id', 'design', 'beside', 'label'}
 
 TYPE_TO_BLOCK = {
     'MCQ': 'mcq', 'TRUE_FALSE': 'true_false', 'FILL_BLANK': 'fill_blank', 'SHORT': 'short_answer',
@@ -122,6 +123,9 @@ def normalize_document(document: Dict[str, Any]) -> Dict[str, Any]:
             block.pop('design', None)
         if block.get('beside') is not True:
             block.pop('beside', None)
+        label = block.pop('label', None)
+        if isinstance(label, str) and label.strip() and block['type'] not in LAYOUT_BLOCKS:
+            block['label'] = label.strip()[:12]
         blocks.append(block)
     # A "beside" that cannot print (first question, after a heading, a third in a row) is dropped, so the editors
     # never show a ticked box that does nothing.

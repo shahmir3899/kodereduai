@@ -252,11 +252,16 @@ class ExamSubjectSerializer(serializers.ModelSerializer):
     subject_name = serializers.CharField(source='subject.name', read_only=True)
     subject_code = serializers.CharField(source='subject.code', read_only=True)
     exam_name = serializers.CharField(source='exam.name', read_only=True)
+    # Not the questions themselves: this list is open to more people than may see an unsat paper.
+    has_marking_scheme = serializers.SerializerMethodField()
+
+    def get_has_marking_scheme(self, obj):
+        return bool(obj.marking_scheme)
 
     class Meta:
         model = ExamSubject
         fields = [
-            'id', 'school', 'exam', 'exam_name',
+            'id', 'school', 'exam', 'exam_name', 'has_marking_scheme',
             'subject', 'subject_name', 'subject_code',
             'total_marks', 'passing_marks', 'exam_date', 'start_time', 'end_time',
             'is_active', 'created_at', 'updated_at',
@@ -315,11 +320,11 @@ class StudentMarkSerializer(serializers.ModelSerializer):
             'id', 'school', 'exam_subject', 'student', 'enrollment',
             'student_name', 'student_roll_number',
             'subject_name', 'total_marks', 'passing_marks',
-            'marks_obtained', 'is_absent', 'remarks',
+            'marks_obtained', 'question_marks', 'is_absent', 'remarks',
             'percentage', 'is_pass',
             'created_at', 'updated_at',
         ]
-        read_only_fields = ['id', 'school', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'school', 'question_marks', 'created_at', 'updated_at']
 
     def get_student_roll_number(self, obj):
         from academic_sessions.roster import placement_roll
@@ -386,7 +391,7 @@ class StudentMarkBulkEntrySerializer(serializers.Serializer):
     exam_subject_id = serializers.IntegerField()
     marks = serializers.ListField(
         child=serializers.DictField(),
-        help_text="List of {student_id, marks_obtained, is_absent, remarks}",
+        help_text="List of {student_id, marks_obtained or question_marks {key: marks}, is_absent, remarks}",
     )
 
 
@@ -446,7 +451,7 @@ class ExamGroupSerializer(serializers.ModelSerializer):
             'id', 'school', 'academic_year', 'academic_year_name',
             'term', 'term_name', 'exam_type', 'exam_type_name', 'exam_type_weight',
             'name', 'description', 'start_date', 'end_date',
-            'classes_count', 'exams',
+            'classes_count', 'exams', 'auto_off_days', 'off_after_last_paper',
             'is_active', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'school', 'created_at', 'updated_at']
@@ -455,7 +460,8 @@ class ExamGroupSerializer(serializers.ModelSerializer):
 class ExamGroupCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamGroup
-        fields = ['academic_year', 'term', 'exam_type', 'name', 'description', 'start_date', 'end_date']
+        fields = ['academic_year', 'term', 'exam_type', 'name', 'description', 'start_date', 'end_date',
+                  'auto_off_days', 'off_after_last_paper']
 
     def validate(self, data):
         # Fall back to the existing instance's values for fields a partial_update
@@ -538,6 +544,8 @@ class ExamGroupWizardCreateSerializer(serializers.Serializer):
         default=list,
         help_text="List of {class_id | session_class_id, subject_id, exam_date, start_time, end_time} entries",
     )
+    auto_off_days = serializers.BooleanField(required=False, allow_null=True, default=None)
+    off_after_last_paper = serializers.BooleanField(required=False, allow_null=True, default=None)
 
     def validate(self, data):
         if not data.get('class_ids') and not data.get('session_class_ids'):

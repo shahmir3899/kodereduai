@@ -1083,6 +1083,10 @@
             {
               "type": "warning_box",
               "text": "Attendance cannot be saved on off days (see Chapter 3)."
+            },
+            {
+              "type": "body_text",
+              "text": "Entries marked 'Auto, from ...' were added from an exam's date sheet. If you edit or delete one, your change is kept."
             }
           ],
           "roles": [
@@ -1202,6 +1206,10 @@
             },
             {
               "type": "body_text",
+              "text": "The preview lists the off days that will be added to the Academic Calendar: each class is off on the days between its papers. Untick the box if classes should come in on those days."
+            },
+            {
+              "type": "body_text",
               "text": "A new exam starts as Scheduled. You move it forward as marks are entered and results are published."
             }
           ],
@@ -1231,6 +1239,16 @@
               "type": "step",
               "number": 3,
               "text": "Click 'Save All Marks'. You can come back and edit until the results are published."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Marks by question (optional): click 'Set up marks by question' and take the questions from a paper. You can add rows such as Oral. When the questions add up to the exam total, choose 'By question' and type a mark for each question; the total is added up for you."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "A student's total changes only when every question has a mark, so type 0 for a question not answered. With 'Total only' you type just the total, as before; changing it removes that student's question marks, and you are asked first."
             }
           ],
           "video": "ch6-step-4-enter-marks"
@@ -1474,6 +1492,16 @@
               "type": "step",
               "number": 12,
               "text": "Print, download Word or the answer key once nothing is left to fill. All papers are listed under 'Question Papers' as Draft, Ready or Published."
+            },
+            {
+              "type": "step",
+              "number": 13,
+              "text": "A paper you already have in Word: open 'Question Papers' and click 'Upload Word paper'. Choose the class, subject, exams and the .docx file, then 'Read the paper' (about a minute). Check each question's number and marks, then 'Save paper'. For pages that are mostly pictures, use the photo scan instead."
+            },
+            {
+              "type": "step",
+              "number": 14,
+              "text": "Marks by question: exams chosen while uploading a Word paper are linked to it. For any other paper, open it and click 'Use for marks entry', then tick its exams."
             }
           ],
           "video": "ch6-question-paper-builder-and-question-papers"
