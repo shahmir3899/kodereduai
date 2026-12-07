@@ -692,6 +692,12 @@ GROQ_VISION_MODEL = os.getenv('GROQ_VISION_MODEL', 'llama-3.2-11b-vision-preview
 # 2026-11-16 after testing both on the Play Group papers). Set PAPER_SCAN_FALLBACK='' for no fallback.
 PAPER_SCAN_PROVIDER = os.getenv('PAPER_SCAN_PROVIDER', 'gemini')  # 'gemini' or 'groq'
 PAPER_SCAN_FALLBACK = os.getenv('PAPER_SCAN_FALLBACK', 'groq')
+# Question Parts Phase 7: 'parts' asks the main provider for questions made of parts; 'blocks' goes back to the old
+# block types (one setting, no deploy, if the parts scan reads real papers worse). Groq always uses the old blocks.
+PAPER_SCAN_SHAPE = os.getenv('PAPER_SCAN_SHAPE', 'parts')
+# 'crop' (default): a picture on the photo is cut out; a library picture is used only when no box can be cut.
+# 'library': a library picture with the same name wins (the pre-Phase-7 rule).
+PAPER_SCAN_PICTURES = os.getenv('PAPER_SCAN_PICTURES', 'crop')
 PAPER_SCAN_GROQ_MODEL = os.getenv('PAPER_SCAN_GROQ_MODEL', 'qwen/qwen3.8-27b')
 PAPER_SCAN_GROQ_MAX_TOKENS = int(os.getenv('PAPER_SCAN_GROQ_MAX_TOKENS', '1000'))
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')

@@ -4,6 +4,7 @@ import { questionPaperApi } from '../../../services/api'
 import PaperPageViewer from '../PaperPageViewer'
 import { describePicture, usePictureLookups } from './PicturePicker'
 import { blockPictures, blockSpec, isQuestionBlock } from './blockDocument'
+import { isPartsBlock, scannedLabel } from './partsDocument'
 
 /**
  * What the photo scan read (Paper Builder v2), beside the photo: one card per block with its kind,
@@ -19,6 +20,12 @@ export default function BlockScanReview({ result, pages = [], onAccept, onStartO
     staleTime: 60 * 60 * 1000,
   })
   const registry = registryRes?.data || null
+  const { data: partKindsRes } = useQuery({
+    queryKey: ['paperPartKinds'],
+    queryFn: () => questionPaperApi.getPartKinds(),
+    staleTime: 60 * 60 * 1000,
+  })
+  const partKinds = partKindsRes?.data || null
   const lookups = usePictureLookups()
   const blocks = useMemo(() => result?.blocks || [], [result])
   const [skipped, setSkipped] = useState(() => new Set())
@@ -96,7 +103,7 @@ export default function BlockScanReview({ result, pages = [], onAccept, onStartO
                   />
                   <div className="flex-1 min-w-0">
                     <p className="text-xs text-gray-500">
-                      {isQuestion ? `Q${number} · ` : ''}{spec?.label || block.type}
+                      {isQuestion ? `Q${number} · ` : ''}{isPartsBlock(block) ? scannedLabel(block, partKinds) : spec?.label || block.type}
                       {block.page_number && pages.length > 1 ? ` · page ${block.page_number}` : ''}
                     </p>
                     <p className="text-sm text-gray-900 break-words">{block.title || <em className="text-gray-400">No instruction read</em>}</p>

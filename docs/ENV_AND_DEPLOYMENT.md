@@ -341,3 +341,9 @@ npx expo start
 
 Built with EAS, not Render. Build env comes from the profiles in `mobile/eas.json` (`EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_APP_ENV`, `EXPO_PUBLIC_ALLOW_INSECURE_HTTP`). Optional crash reporting: set `EXPO_PUBLIC_SENTRY_DSN` as an EAS env var for the build (never in a tracked file). No OTA updates in v1. Release steps and the Play checklist: `docs/MOBILE.md`.
 
+## Paper photo scan (Question Parts Phase 7)
+| Variable | Default | What it does |
+|---|---|---|
+| `GEMINI_API_KEY` | none | Main scan service. Without it the Groq fallback is used, with the old question types. |
+| `PAPER_SCAN_SHAPE` | `parts` | `blocks` puts Gemini back on the old question types. |
+| `PAPER_SCAN_PICTURES` | `crop` | `library` prefers a library picture over one cut from the photo. |

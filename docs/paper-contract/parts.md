@@ -309,6 +309,13 @@ saves, but does not print) and the preview names it. Urdu puzzles show one lette
 Urdu paper. Makers: `maze` (`size` 5-15, `seed`, `start`, `end`, `solution`) and `dot_to_dot` (`shape` one of 12
 outlines, `step` 1 / 2 / 5 / 10, `start`, `lines`). Samples: TW12-TW16.
 
+### Scan reply (Phase 7)
+The photo scan (`paper_scan_parts.py`) asks for `{"header": {...}, "questions": [{"title", "marks", "design"?, "parts"}]}`
+with the parts above. A title with no parts is a section heading. A picture is one of: a box on the photo
+(`{"crop": [ymin, xmin, ymax, xmax], "label"}`, 0-1000), a maker (`{"make": "clock", ...}`), or a library name. The
+cleaner drops unknown kinds and bad settings with a note, and works out `design` when it is not given (the question bank
+needs it to file numbered parts one by one).
+
 ## 5. How each part prints
 | Part | HTML (preview and PDF) | Word |
 |---|---|---|

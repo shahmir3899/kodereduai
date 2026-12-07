@@ -210,7 +210,7 @@ export function PointerEditor({ part, onChange, readOnly }: { part: Part; onChan
       <Text style={styles.help}>
         {picked === null ? 'Tap the picture to add a pointer. Tap a dot to move it.' : `Tap the picture where pointer ${numbers[picked]} should go.`}
       </Text>
-      <Pressable accessibilityLabel="Picture: tap to add a pointer" disabled={readOnly}
+      <Pressable accessibilityRole="button" accessibilityLabel="Picture: tap to add a pointer" disabled={readOnly}
         onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
         onPress={(e) => {
           // A phone gives the tap's place in the box (locationX); the web build gives the click's (offsetX).

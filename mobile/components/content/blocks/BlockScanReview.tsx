@@ -3,7 +3,7 @@ import { StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import Button from '../../ui/Button';
 import PaperPhotoViewer from '../PaperPhotoViewer';
-import { usePictureLookups } from '../../../hooks/useBlockPaper';
+import { usePartKinds, usePictureLookups } from '../../../hooks/useBlockPaper';
 import { blockPictures, isQuestionBlock, type Block, type Registry } from '../../../services/shared/blockDocument';
 import { describePicture } from '../../../services/shared/pictureRefs';
 import { keptBlocks, marksCheck, scanCardLine, scanMarks, scanSummary, thumbUrl, type BlockScanResult } from '../../../services/blockPaper';
@@ -18,6 +18,7 @@ export default function BlockScanReview({ result, photos, registry, busy, onAcce
   onAccept: (blocks: Block[]) => void; onStartOver: () => void;
 }) {
   const lookups = usePictureLookups();
+  const { data: partKinds } = usePartKinds();
   const blocks = useMemo(() => result.blocks ?? [], [result]);
   const [skipped, setSkipped] = useState<number[]>([]);
   const [viewer, setViewer] = useState<number | null>(null);
@@ -40,7 +41,7 @@ export default function BlockScanReview({ result, photos, registry, busy, onAcce
         if (isQuestion) number += 1;
         const included = !skipped.includes(index);
         const pictures = blockPictures(block).slice(0, 8).map((ref) => describePicture(ref, lookups));
-        const line = scanCardLine(block, isQuestion ? number : null, registry, photos.length);
+        const line = scanCardLine(block, isQuestion ? number : null, registry, photos.length, partKinds);
         return (
           <View key={`${block.id ?? 'b'}-${index}`} style={[styles.card, !included && styles.off]}>
             <View style={styles.row}>

@@ -509,6 +509,13 @@ export function partsBlockSummary(block, partKinds) {
   return count != null ? `${name} · ${count} part${count === 1 ? '' : 's'}` : name
 }
 
+/** A scanned parts question in the review list: its design ("Multiple choice · 4 parts"), else what it is made of. */
+export function scannedLabel(block, partKinds) {
+  if ((partKinds?.designs || []).some((d) => d.id === block?.design)) return partsBlockSummary(block, partKinds)
+  const first = (block?.data?.parts || [])[0]
+  return (first && kindSpec(partKinds, first.kind)?.label) || 'Question'
+}
+
 function emptyValue(value) {
   if (value === undefined || value === null) return true
   if (typeof value === 'string') return !value.replace(/<[^>]*>/g, '').trim()
@@ -810,7 +817,9 @@ export function fromOldBlock(block) {
 
 /** Every question of a list as parts (what the bank picker, the scan and a captured paper give the editors). */
 export function toPartsBlocks(blocks) {
-  return (blocks || []).map(fromOldBlock)
+  // A scan sends questions made of parts (Phase 7) whose numbered parts have no keys yet; without them a save could
+  // not match each part to its bank question and would add it to the bank again.
+  return withPartsKeys({ blocks: (blocks || []).map(fromOldBlock) }).blocks
 }
 
 // ---------------------------------------------------------------- helpers carried over from the old forms (Phase 4)

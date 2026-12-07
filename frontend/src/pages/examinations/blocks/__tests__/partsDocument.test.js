@@ -5,7 +5,7 @@ import {
   entriesMove, entriesRemove, entriesSetAnswer, addPointer, pointerNumbers, removePointer, setPointer, workedDivision, workedSum,
   allIds, canPlace, duplicatePart, getAt, insertPart, itemFields, matchOf, movePart, newPart, newPartsBlock, outline,
   partsBlockSummary, partsStillToFill, removePart, resolveItem, setColumnCount, setItemValue, setMatch, stripContent,
-  tableAddColumn, tableAddRow, tableRemoveColumn, tableRemoveRow, kindSpec, partSummary, PUZZLE_KINDS, shufflePuzzle,
+  tableAddColumn, tableAddRow, tableRemoveColumn, tableRemoveRow, kindSpec, partSummary, PUZZLE_KINDS, shufflePuzzle, toPartsBlocks,
 } from '../partsDocument'
 
 // The fields the server serves for the kinds these tests use (GET paper-parts/, trimmed).
@@ -149,7 +149,10 @@ describe('old question types as parts (Phase 4)', () => {
     const heading = { id: 'h', type: 'section_heading', title: 'A' }
     expect(fromOldBlock(heading)).toBe(heading)
     const parts = fixture('TS01')
-    expect(toPartsBlocks([heading, parts])).toEqual([heading, parts])
+    // Only the numbered parts' hidden keys are added (see "from a photo" below).
+    const [sameHeading, sameParts] = toPartsBlocks([heading, parts])
+    expect(sameHeading).toEqual(heading)
+    expect(JSON.parse(JSON.stringify(sameParts, (name, value) => (name === 'key' ? undefined : value)))).toEqual(parts)
   })
 })
 
@@ -275,3 +278,13 @@ describe('label the picture and sums (Phase 5, batch 5b)', () => {
   })
 })
 
+
+describe('questions made of parts from a photo (Phase 7)', () => {
+  it('gives numbered parts keys, so a save can match their bank questions', () => {
+    const scanned = [{ id: 's', type: 'custom', title: 'Q', data: { parts: [
+      { id: 'l', kind: 'list', template: [{ id: 'q', kind: 'text' }], items: [{ q: { text: 'a' } }, { q: { text: 'b' } }] }] } }]
+    const keys = toPartsBlocks(scanned)[0].data.parts[0].items.map((item) => item.key)
+    expect(keys.every(Boolean)).toBe(true)
+    expect(new Set(keys).size).toBe(2)
+  })
+})

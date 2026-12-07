@@ -217,6 +217,11 @@ describe('photo scan review', () => {
       .toBe('3 questions read from 2 pages. Pictures: 3 from the library, 1 cut from the photo. Untick anything that is wrong; you can fix the rest in the editor.');
     expect(scanCardLine(read[2], 2, registry, 2)).toBe('Q2 · Multiple choice · page 2');
     expect(scanCardLine(read[0], null, registry, 1)).toBe('Section heading');
+    // Questions made of parts (Phase 7): named by their design, or by what they are made of.
+    const kinds = { kinds: [{ kind: 'table', label: 'Table', fields: [] }], designs: [{ id: 'mcq', label: 'Multiple choice' }] } as any;
+    const mcq = { id: 'm', type: 'custom', design: 'mcq', data: { parts: [{ id: 'l', kind: 'list', items: [{}, {}] }] } } as Block;
+    expect(scanCardLine(mcq, 1, registry, 1, kinds)).toBe('Q1 · Multiple choice · 2 parts');
+    expect(scanCardLine({ id: 't', type: 'custom', data: { parts: [{ id: 't', kind: 'table' }] } } as Block, 2, registry, 1, kinds)).toBe('Q2 · Table');
   });
 
   it('opens the block review only for a finished block scan', () => {

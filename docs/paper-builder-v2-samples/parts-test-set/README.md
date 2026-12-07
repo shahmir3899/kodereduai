@@ -69,3 +69,10 @@ coins (TW11), word search (TW12, Urdu TW14), crossword (TW13), cut and paste (TW
 - A1 grid: cells with **printed starts** (TS12, TS13).
 - C2 blanks: **dotted** style (TS27).
 - Hand-drawn pictures (TS29, TS34) are what the Phase 7 scan must crop rather than match.
+
+## Scan results (Phase 7)
+`DJANGO_SETTINGS_MODULE=config.settings_test python manage.py scan_test_set --out <folder> --label <name>` (from
+`backend/`, needs `GEMINI_API_KEY`; saves nothing to storage or the database). `--replies <folder>/replies` re-cleans a
+saved run with no AI call. Run 2 (2026-12-06), judged against the photos: 38 of 44 questions need no edit (86%), 6 a
+small edit, after the pointer fix; 7,811 tokens a page. Only 20 of the 35 questions have expected answers in `parts-fixtures.json`, and
+those are shortened, so the command's automatic score is only a guide.

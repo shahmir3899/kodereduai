@@ -181,9 +181,15 @@ class TestPictures:
         assert 200 < cut.width < 260 and 280 < cut.height < 340   # 20% of 1000 x 1400 plus a small margin
         assert pictures.crops == 1
 
-    def test_library_wins_over_a_crop(self, stored):
-        assert _resolver().resolve({'crop': [100, 100, 300, 300], 'label': 'apples'}) == 'apple'
-        assert not stored
+    def test_a_crop_wins_over_the_library_unless_set_otherwise(self, settings, stored):
+        # Phase 7 run 1 (user decision 6): the drawing cut from the photo is used; the library is the fallback.
+        picture = _resolver().resolve({'crop': [100, 100, 300, 300], 'label': 'apples'})
+        assert picture['url'].startswith(STORAGE) and len(stored) == 1
+        settings.PAPER_SCAN_PICTURES = 'library'
+        assert _resolver().resolve({'crop': [100, 100, 300, 300], 'label': 'apples'}) == 'apple' and len(stored) == 1
+
+    def test_a_bad_box_falls_back_to_the_library(self, stored):
+        assert _resolver().resolve({'crop': [0, 0, 1000, 1000], 'label': 'apples'}) == 'apple' and not stored
 
     @pytest.mark.parametrize('box', [[0, 0, 1000, 1000], [5, 5, 6, 6], [300, 300, 100, 100], 'top', [1, 2]])
     def test_bad_boxes_keep_the_name_as_an_empty_box(self, stored, box):

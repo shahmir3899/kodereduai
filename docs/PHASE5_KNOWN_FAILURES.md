@@ -434,4 +434,4 @@ Paper Builder / parts tests all pass. Failures not listed above, none in code to
 Web (`npm run test:run`): 1602 passed, 3 failed; all 3 (`PartsEditor.test.jsx` x2, `ExamWizard.test.jsx` x1) pass when
 run alone, so they time out under the full run's load.
 Phone (`npx jest`): 1810 passed, 1 failed: `touchableA11y.test.ts` flags `PartFields.tsx` (the "Label the picture"
-tap area from Phase 5b has no `accessibilityRole`). One-line fix, waiting for the user's OK.
+tap area from Phase 5b had no `accessibilityRole`). **Fixed 2026-12-06** (user approved): `accessibilityRole="button"`.

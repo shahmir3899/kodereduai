@@ -26,6 +26,7 @@ from .paper_blocks.pictures import _catalog
 from .paper_blocks.registry import BLOCK_TYPES, LAYOUT_BLOCKS, MAX_ITEMS, validate_block
 from .paper_blocks.urdu import ARABIC_SCRIPT, URDU_LETTERS
 from .paper_ocr_processor import MSG_AI_BUSY, MSG_GENERIC_FAILURE, _describe_http_error
+from .paper_scan_parts import SHAPE_BLOCKS, SHAPE_PARTS, build_parts_prompt, joinable as joinable_parts
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +222,10 @@ def call_groq(image_url: str, prompt: str) -> Dict[str, Any]:
     _raise_for(response, f'Groq {model}')
     result = response.json()
     record_external('examinations.paper_scan_blocks', result)
-    return _parse_json(result['choices'][0]['message']['content'])
+    parsed = _parse_json(result['choices'][0]['message']['content'])
+    usage = result.get('usage') or {}
+    parsed['_usage'] = {'prompt_tokens': usage.get('prompt_tokens'), 'output_tokens': usage.get('completion_tokens')}
+    return parsed
 
 
 def call_gemini(image_url: str, prompt: str, image_bytes: Optional[bytes] = None) -> Dict[str, Any]:
@@ -243,7 +247,10 @@ def call_gemini(image_url: str, prompt: str, image_bytes: Optional[bytes] = None
     _raise_for(response, f'Gemini {model}')
     result = response.json()
     parts = (((result.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])
-    return _parse_json(''.join(part.get('text', '') for part in parts))
+    parsed = _parse_json(''.join(part.get('text', '') for part in parts))
+    usage = result.get('usageMetadata') or {}
+    parsed['_usage'] = {'prompt_tokens': usage.get('promptTokenCount'), 'output_tokens': usage.get('candidatesTokenCount')}
+    return parsed
 
 
 # ---------------------------------------------------------------------------
@@ -433,12 +440,18 @@ class _PictureResolver:
             return value
         if isinstance(value, dict):
             label = str(value.get('label') or value.get('name') or '').strip()[:60]
-            # A library match beats a crop: the library drawing prints sharper than a phone photo.
+            crop_first = str(getattr(settings, 'PAPER_SCAN_PICTURES', 'crop') or 'crop').lower() != 'library'
+            if crop_first:
+                # The drawing itself, cut from the photo (Phase 7 run 1: library guesses were wrong 9 times in 21, a
+                # crop was always the right drawing). The library is the fallback when no box can be cut.
+                url = self._crop(value.get('crop') or value.get('box'))
+                if url:
+                    return {'url': url}
             named = match_library(value.get('name')) or match_library(label)
             if named:
                 self.matched += 1
                 return named
-            url = self._crop(value.get('crop') or value.get('box'))
+            url = None if crop_first else self._crop(value.get('crop') or value.get('box'))
             if url:
                 return {'url': url}
             self.missing.append(label or 'picture')
@@ -471,9 +484,29 @@ def _equation_html(latex: str) -> str:
             f'data-type="inlineMath">${escape(latex, quote=False)}$</span>')
 
 
+# A safety net: a LaTeX sign a model writes without the $...$ around it would print as code, so it becomes the plain sign.
+_BARE_LATEX = [
+    (re.compile(r'\^\s*\{?\s*\\circ\s*\}?'), '°'), (re.compile(r'\\times\b'), '×'), (re.compile(r'\\div\b'), '÷'),
+    (re.compile(r'\\cdot\b'), '·'), (re.compile(r'\\pm\b'), '±'), (re.compile(r'\\(?:leq|le)\b'), '≤'),
+    (re.compile(r'\\(?:geq|ge)\b'), '≥'), (re.compile(r'\\(?:neq|ne)\b'), '≠'), (re.compile(r'\\circ\b'), '°'),
+    (re.compile(r'\^\s*\{\s*\\text\s*\{([^{}]*)\}\s*\}'), r'\1'), (re.compile(r'\\text\s*\{([^{}]*)\}'), r'\1'),
+]
+_DOLLAR_PIECE = re.compile(r'(\$[^$\n]{1,300}\$)')
+
+
+def _bare_signs(text: str) -> str:
+    """LaTeX signs outside $...$ made plain; what is inside $...$ is left for the equation."""
+    pieces = _DOLLAR_PIECE.split(text)
+    for index in range(0, len(pieces), 2):
+        for pattern, sign in _BARE_LATEX:
+            pieces[index] = pattern.sub(sign, pieces[index])
+    return ''.join(pieces)
+
+
 def rich_text(text: str) -> str:
     """The model's plain text for a rich-text field, as editor HTML: the text escaped (a "5 < 7" must not
     read as a tag) and each $...$ turned into an equation, or back into plain text when it is only a number."""
+    text = _bare_signs(text)
     out, last = [], 0
     for match in _DOLLAR_MATH.finditer(text):
         out.append(escape(text[last:match.start()], quote=False))
@@ -489,8 +522,8 @@ def rich_text(text: str) -> str:
 
 
 def _unwrap_math(text: str) -> str:
-    """Plain-text fields cannot hold equations: keep what was inside the dollars."""
-    return _DOLLAR_MATH.sub(lambda match: match.group(1).strip(), text)
+    """Plain-text fields cannot hold equations: keep what was inside the dollars, with LaTeX signs made plain."""
+    return _bare_signs(_DOLLAR_MATH.sub(lambda match: match.group(1).strip(), text))
 
 
 def _to_int(value: Any) -> Optional[int]:
@@ -673,8 +706,13 @@ def text_direction(header: Dict[str, Any], blocks: List[Dict[str, Any]]) -> str:
     """'rtl' when most letters on the page are Urdu (Arabic script). Judged from what was read, so an
     English paper with a few Urdu words, or an Islamiyat paper written in English, stays left to right.
     Picture names are left out: they are English library names on every paper."""
+    from .paper_blocks.parts import COMMON_FIELDS, PART_KINDS
+    # A parts tree also holds settings ("kind": "table", "style": "plain"): English words that are not on the page.
+    settings_keys = {'kind', 'design'} | {f['name'] for spec in PART_KINDS.values() for f in spec['fields'] + COMMON_FIELDS
+                                          if f['kind'] == 'choice'}
+
     def texts(value, key=None):
-        if key in ('picture', 'id', 'type') or isinstance(value, bool):
+        if key in ('picture', 'id', 'type') or key in settings_keys or isinstance(value, bool):
             return
         if isinstance(value, str):
             yield value
@@ -685,18 +723,31 @@ def text_direction(header: Dict[str, Any], blocks: List[Dict[str, Any]]) -> str:
             for v in value:
                 yield from texts(v)
     # Rich text carries tags (<p>, data-latex) whose Latin letters are not the paper's words.
-    joined = re.sub(r'<[^>]*>', ' ', ' '.join(texts([header, blocks])))
-    urdu, latin = len(ARABIC_SCRIPT.findall(joined)), len(_LATIN_LETTER.findall(joined))
+    def counts(value):
+        joined = re.sub(r'<[^>]*>', ' ', ' '.join(texts(value)))
+        return len(ARABIC_SCRIPT.findall(joined)), len(_LATIN_LETTER.findall(joined))
+    # The questions decide: a school's name is often English on its Urdu papers too (Phase 7 test set, page 6).
+    urdu, latin = counts(blocks)
+    if not urdu and not latin:
+        urdu, latin = counts(header)
     return 'rtl' if urdu > latin else 'ltr'
 
 
 def clean_result(raw: Dict[str, Any], pictures: _PictureResolver) -> Dict[str, Any]:
     from .paper_document import check_document
+    from .paper_scan_parts import clean_parts_block, is_parts_reply
     blocks, notes = [], []
-    raw_blocks = raw.get('blocks') if isinstance(raw.get('blocks'), list) else []
+    raw_blocks = raw.get('questions') if isinstance(raw.get('questions'), list) else raw.get('blocks')
+    raw_blocks = raw_blocks if isinstance(raw_blocks, list) else []
     for index, raw_block in enumerate(raw_blocks[:100], start=1):
         try:
-            blocks.append(clean_block(raw_block, pictures))
+            if is_parts_reply(raw_block):
+                block, part_notes = clean_parts_block(raw_block, pictures)
+                blocks.append(block)
+                title = str(block.get('title') or '').strip()
+                notes.extend(f"Question {index}{' (' + title[:60] + ')' if title else ''}: {note}." for note in part_notes)
+            else:
+                blocks.append(clean_block(raw_block, pictures))
         except ValueError as exc:
             title = str((raw_block or {}).get('title') or '').strip() if isinstance(raw_block, dict) else ''
             notes.append(f"Question {index}{' (' + title[:60] + ')' if title else ''} was left out: {exc}.")
@@ -749,6 +800,15 @@ def _read_with(provider: str, image_url: str, prompt: str, image_bytes: Optional
         raise ScanError(MSG_AI_BUSY)
 
 
+def prompt_shape(provider: str) -> str:
+    """'parts' (Phase 7) or 'blocks' (the old types) for this provider. PAPER_SCAN_SHAPE='blocks' puts every
+    provider back on the old prompt without a deploy (user decision 3); Groq always uses it."""
+    if provider == 'groq':
+        return SHAPE_BLOCKS
+    shape = str(getattr(settings, 'PAPER_SCAN_SHAPE', SHAPE_PARTS) or SHAPE_PARTS).strip().lower()
+    return shape if shape in (SHAPE_PARTS, SHAPE_BLOCKS) else SHAPE_PARTS
+
+
 def scan_providers() -> List[str]:
     """The main provider, then the fallback (user decision 2026-11-16: Gemini, then Groq Qwen). Gemini read
     the Play Group test papers with no fixes needed; Qwen needed about six on English, so it is only used
@@ -769,9 +829,9 @@ def scan_page(image_url: str, context: Optional[Dict[str, Any]] = None, provider
     problem, and a second service would not see more."""
     context = context or {}
     providers = [provider.lower()] if provider else scan_providers()
-    prompt = build_prompt(context, vision_text(image_url, context))
-    image_bytes = None
-    if 'gemini' in providers:
+    ocr_text = vision_text(image_url, context)
+    image_bytes = context.get('image_bytes')
+    if 'gemini' in providers and image_bytes is None:
         # Gemini needs the photo's bytes; fetched once here so a fallback's picture crops reuse them.
         try:
             image_bytes = _download(image_url)
@@ -779,6 +839,8 @@ def scan_page(image_url: str, context: Optional[Dict[str, Any]] = None, provider
             logger.warning('Paper scan: could not fetch the photo', exc_info=True)
     failure: Optional[ScanError] = None
     for index, name in enumerate(providers):
+        shape = prompt_shape(name)
+        prompt = build_parts_prompt(context, ocr_text) if shape == SHAPE_PARTS else build_prompt(context, ocr_text)
         try:
             raw, model, image_bytes = _read_with(name, image_url, prompt, image_bytes)
         except ScanError as exc:
@@ -786,10 +848,15 @@ def scan_page(image_url: str, context: Optional[Dict[str, Any]] = None, provider
             if index + 1 < len(providers):
                 logger.warning('Paper scan: %s failed, trying %s', name, providers[index + 1])
             continue
-        result = clean_result(raw, _PictureResolver(image_url, context.get('school_id'), image_bytes))
+        usage = raw.pop('_usage', None) if isinstance(raw, dict) else None
+        if isinstance(context.get('raw_replies'), list):
+            # The test-set run (scan_test_set) keeps each raw reply, so it can be cleaned again with no new AI call.
+            context['raw_replies'].append(json.loads(json.dumps(raw)))
+        resolver = context.get('picture_resolver') or _PictureResolver(image_url, context.get('school_id'), image_bytes)
+        result = clean_result(raw, resolver)
         if not result['blocks']:
             raise ScanError(MSG_NO_BLOCKS)
-        result.update(provider=name, model=model)
+        result.update(provider=name, model=model, shape=shape, usage=usage)
         if index:
             result['fallback_from'] = providers[0]
         return result
@@ -799,6 +866,8 @@ def scan_page(image_url: str, context: Optional[Dict[str, Any]] = None, provider
 def _joinable(previous: Dict[str, Any], block: Dict[str, Any]) -> bool:
     """A text question that runs over a page break comes back as two blocks of the same kind; the
     second one has no title or repeats the first one's."""
+    if previous.get('type') == 'custom' or block.get('type') == 'custom':
+        return False
     if previous.get('type') != block.get('type') or BLOCK_TYPES[block['type']]['kind'] != 'text':
         return False
     if 'items' not in (previous.get('data') or {}) or 'items' not in (block.get('data') or {}):
@@ -818,6 +887,14 @@ def merge_pages(pages: List[Dict[str, Any]]) -> Dict[str, Any]:
             header.setdefault(key, value)
         for index, block in enumerate(page.get('blocks') or []):
             block = dict(block, page_number=number)
+            if index == 0 and blocks and joinable_parts(blocks[-1], block):
+                previous = blocks[-1]
+                head, tail = previous['data']['parts'][0], block['data']['parts'][0]
+                merged = dict(head, items=((head.get('items') or []) + (tail.get('items') or []))[:MAX_ITEMS])
+                previous['data'] = dict(previous['data'], parts=[merged])
+                if block.get('marks') is not None:
+                    previous['marks'] = (previous.get('marks') or 0) + block['marks']
+                continue
             if index == 0 and blocks and _joinable(blocks[-1], block):
                 previous = blocks[-1]
                 merged_items = (previous['data']['items'] + block['data']['items'])[:MAX_ITEMS]

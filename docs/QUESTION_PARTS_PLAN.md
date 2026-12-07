@@ -9,7 +9,10 @@ old papers are **converted** with `convert_old_type_papers`, after deploy. Next 
 
 Update (2026-12-02): Phases 0-5 committed (f684fbc2; the 5c library pictures added 2026-12-02, uncommitted). Phase 6
 (Wave 3: 11 kinds, 4 makers, 12 designs, samples TW01-TW16) built, uncommitted: `QUESTION_PARTS_PHASE6.md`. Old
-papers are still to be converted after the deploy. Next = Phase 7 (photo to paper).
+papers are still to be converted after the deploy.
+
+Update (2026-12-07): Phase 7 (photo to paper) built, uncommitted: `QUESTION_PARTS_PHASE7.md`. 86% of test-set questions
+need no edit, about 7,800 tokens a page.
 
 ## User decisions (2026-11-28)
 1. **Old saved papers are deleted, not converted.** There are few. Papers and worksheets built on the old 20 types

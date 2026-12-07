@@ -426,6 +426,10 @@ autosave rather than on a timer.
   small number that the answer key uses. Puzzles are placed by the server from the words and a `seed` (same input,
   same grid; the editors' Shuffle adds 1); words that cannot be placed make the part still to fill and the preview
   names them. New makers: angle, coins and notes, maze, dot to dot. Key and cut-and-paste parts stay text in Word.
+- Photo to paper (Phase 7, `docs/QUESTION_PARTS_PHASE7.md`): Gemini is asked for questions made of parts
+  (`paper_scan_parts.py`, prompt built from `PART_KINDS`, makers and library names); Groq, the fallback, keeps the old
+  block prompt. `PAPER_SCAN_SHAPE=blocks` puts Gemini back on it too; `PAPER_SCAN_PICTURES=library` prefers library
+  pictures over ones cut from the photo. Each scan result carries its `usage` (tokens).
 - Diagram Mode images: `paper_export_layout.py`'s shared render item carries
   `question_image_url` and a per-option `option_images` dict through to both
   generators. Neither ReportLab's `Image` nor python-docx's `add_picture` can take a

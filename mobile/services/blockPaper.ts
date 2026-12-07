@@ -4,6 +4,7 @@
 // autosave, picture thumbnails, the photo-scan review and printing choices. Mirrors the web's
 // frontend/src/pages/examinations/blocks/{BlockPaperEditor,BlockForm,PicturePicker,BlockScanReview}.jsx.
 import { blockSpec, isQuestionBlock, type Block, type FieldSpec, type Registry } from './shared/blockDocument';
+import { isPartsBlock, scannedLabel, type PartKinds } from './shared/partsDocument';
 import type { PaperForm } from './paperBuilder';
 
 export const SAVE_DELAY_MS = 1200;
@@ -228,8 +229,9 @@ export function scanSummary(result: BlockScanResult, pageCount: number): string 
 }
 
 /** "Q3 · Count and write · page 2" for one review card (headings are not numbered). */
-export function scanCardLine(block: Block, number: number | null, registry: Registry | null | undefined, pageCount: number): string {
-  const label = blockSpec(registry, block.type)?.label ?? block.type;
+export function scanCardLine(block: Block, number: number | null, registry: Registry | null | undefined, pageCount: number,
+  partKinds?: PartKinds | null): string {
+  const label = isPartsBlock(block) ? scannedLabel(block, partKinds) : blockSpec(registry, block.type)?.label ?? block.type;
   const page = block.page_number && pageCount > 1 ? ` · page ${block.page_number}` : '';
   return `${number ? `Q${number} · ` : ''}${label}${page}`;
 }

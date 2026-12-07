@@ -91,6 +91,8 @@ export function itemsFromPictures(list: Part, found: Array<{ picture: string; co
 export const ENTRY_KINDS: string[];
 // Puzzles (Phase 6, batch 6c): the server places the words from `seed`; Shuffle gives a new seed.
 export const PUZZLE_KINDS: string[];
+/** A scanned parts question in the review list (Phase 7). */
+export function scannedLabel(block: Block, partKinds: PartKinds | null | undefined): string;
 export function shufflePuzzle(part: Part): Part;
 export function entriesRemove(part: Part, index: number): Part;
 export function entriesMove(part: Part, index: number, step: number): Part;

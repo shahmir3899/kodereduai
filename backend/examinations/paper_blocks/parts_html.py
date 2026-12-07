@@ -34,6 +34,7 @@ PARTS_CSS = """
 .prow.grid { display: grid; }
 .prow.grid.centre { display: flex; justify-content: center; }
 .prow > .pcell { min-width: 0; }
+.prow > .pcell.grow { flex: 1 1 40mm; }
 .pcell.al-center { text-align: center; } .pcell.al-end { margin-inline-start: auto; text-align: end; }
 .pdraw { display: inline-block; max-width: 100%; vertical-align: middle; }
 .pdraw svg { display: block; width: 100%; height: auto; }
@@ -215,6 +216,10 @@ def _list(part, ctx) -> str:
 
 def _cell(child: Dict[str, Any], ctx: Ctx) -> str:
     classes = ['pcell']
+    # A whole-line answer next to text ("198 ________") takes the rest of the row: on its own the cell has no width,
+    # so a 100% line would print as nothing (found by the Phase 7 test-set run, page 10).
+    if child.get('kind') == 'answer_line' and child.get('length') == 'full' or child.get('kind') == 'writing':
+        classes.append('grow')
     if child.get('align') in ('center', 'end'):
         classes.append(f'al-{child["align"]}')
     style = f' style="flex:0 0 {child["width"]}%;max-width:{child["width"]}%"' if isinstance(child.get('width'), int) else ''

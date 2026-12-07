@@ -10,6 +10,10 @@ vi.mock('../../../../services/api', () => ({
       { type: 'writing_grid', kind: 'activity', label: 'Writing grid', fields: [] },
       { type: 'section_heading', kind: 'layout', label: 'Section heading', fields: [] },
     ] } }),
+    getPartKinds: () => Promise.resolve({ data: {
+      kinds: [{ kind: 'table', label: 'Table', fields: [] }],
+      designs: [{ id: 'mcq', label: 'Multiple choice' }, { id: 'venn_sort', label: 'Venn diagram' }],
+    } }),
   },
 }))
 vi.mock('../PicturePicker', () => ({
@@ -54,6 +58,18 @@ describe('BlockScanReview', () => {
     expect(screen.getByAltText('apple')).toHaveAttribute('src', '/lib/apple.png')
     expect(screen.getByTitle(/Not found/)).toHaveTextContent('robot')
     expect(screen.getByText(/15 \/ 15 marks/)).toBeInTheDocument()
+  })
+
+  it('names questions made of parts by their design, or by what they are made of', async () => {
+    const part = (id, design, parts) => ({ id, type: 'custom', design, title: id, marks: 1, data: { parts } })
+    renderReview({ result: { blocks: [
+      part('m', 'mcq', [{ id: 'l', kind: 'list', items: [{}, {}, {}, {}] }]),
+      part('v', 'venn_sort', [{ id: 'v', kind: 'venn' }]),
+      part('t', undefined, [{ id: 't', kind: 'table' }]),
+    ] } })
+    expect(await screen.findByText('Q1 · Multiple choice · 4 parts')).toBeInTheDocument()
+    expect(screen.getByText('Q2 · Venn diagram')).toBeInTheDocument()
+    expect(screen.getByText('Q3 · Table')).toBeInTheDocument()
   })
 
   it('adds only the ticked blocks', async () => {
