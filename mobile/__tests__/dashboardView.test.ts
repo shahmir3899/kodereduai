@@ -1,4 +1,4 @@
-import { attendanceSegments, dayHero, feeBreakdown, money } from '../services/dashboardView';
+import { attendanceSegments, dayHero, feeBreakdown, money, offClassesLine } from '../services/dashboardView';
 import { shouldShowYearChip, unreadLabel } from '../services/headerView';
 
 const att = { total_students: 200, present_count: 150, leave_count: 10, absent_count: 20, not_marked_count: 20 };
@@ -15,6 +15,18 @@ describe('attendanceSegments', () => {
     expect(attendanceSegments({ total_students: 0 } as never).every((x) => x.pct === 0 && x.count === 0)).toBe(true);
     expect(attendanceSegments({ total_students: 10, present_count: 5 } as never)[1].count).toBe(0);
     expect(attendanceSegments(null).every((x) => Number.isFinite(x.pct))).toBe(true);
+  });
+});
+
+describe('classes off', () => {
+  const some = { ...att, expected_count: 160, off_count: 40, off_classes: [{ reason: 'Exam Break', classes: ['Class 1', 'Class 2'] }] };
+  it('measures against the students whose class has school', () => {
+    expect(attendanceSegments({ ...some, present_count: 80 } as never)[0].pct).toBe(50);
+    expect(offClassesLine(some)).toBe('Class 1, Class 2 (Exam Break)');
+    expect(offClassesLine(att)).toBeNull();
+  });
+  it('says so when every class is off', () => {
+    expect(dayHero({ isOffDay: false, allOff: true, rate: null, present: 0, total: 0 })).toEqual({ tone: 'gray', title: 'All classes are off' });
   });
 });
 

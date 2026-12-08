@@ -4,9 +4,9 @@ import { Image } from 'expo-image';
 import Button from '../../ui/Button';
 import PaperPhotoViewer from '../PaperPhotoViewer';
 import { usePartKinds, usePictureLookups } from '../../../hooks/useBlockPaper';
-import { blockPictures, isQuestionBlock, type Block, type Registry } from '../../../services/shared/blockDocument';
+import { blockPictures, isQuestionBlock, numbersLookWrong, type Block, type Registry } from '../../../services/shared/blockDocument';
 import { describePicture } from '../../../services/shared/pictureRefs';
-import { keptBlocks, marksCheck, scanCardLine, scanMarkFromText, scanMarks, scanSummary, thumbUrl, wordSummary, type BlockScanResult } from '../../../services/blockPaper';
+import { AI_OFF, keptBlocks, marksCheck, scanCardLine, scanMarkFromText, scanMarks, scanSummary, thumbUrl, wordSummary, type BlockScanResult } from '../../../services/blockPaper';
 import type { PagePhoto } from '../../../services/paperPages';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../../constants/colors';
 
@@ -15,9 +15,9 @@ import { Colors, FontSize, Spacing, BorderRadius } from '../../../constants/colo
 // the editor afterwards, where the preview is.
 // word: the questions came from a Word file. There is no photo, so the number printed on the child's sheet and the marks
 // are fixed here, and the total is checked against examTotal (the exam subject's).
-export default function BlockScanReview({ result, photos, registry, busy, word = false, examTotal = null, onAccept, onStartOver }: {
+export default function BlockScanReview({ result, photos, registry, busy, word = false, examTotal = null, onAccept, onStartOver, onReadWithAI, aiOff = false }: {
   result: BlockScanResult; photos: PagePhoto[]; registry: Registry | null; busy?: boolean; word?: boolean; examTotal?: number | null;
-  onAccept: (blocks: Block[]) => void; onStartOver: () => void;
+  onAccept: (blocks: Block[]) => void; onStartOver: () => void; onReadWithAI?: () => void; aiOff?: boolean;
 }) {
   const lookups = usePictureLookups();
   const { data: partKinds } = usePartKinds();
@@ -38,6 +38,15 @@ export default function BlockScanReview({ result, photos, registry, busy, word =
   const kept = keptBlocks(blocks, skipped);
   const check = marksCheck(scanMarks(kept, registry), examTotal || result.header?.total_marks, word, examTotal ? 'exam' : 'paper');
   const notes = result.notes ?? [];
+  const wrongNumbers = word && numbersLookWrong(kept.filter((b) => isQuestionBlock(b, registry)).map((b) => b.label));
+  const renumber = () => {
+    let count = 0;
+    blocks.forEach((block, index) => {
+      if (skipped.includes(index) || !isQuestionBlock(block, registry)) return;
+      count += 1;
+      edit(index, { label: String(count) });
+    });
+  };
   let number = 0;
   return (
     <View style={styles.gap}>
@@ -46,6 +55,12 @@ export default function BlockScanReview({ result, photos, registry, busy, word =
         <View style={styles.notes} accessibilityRole="summary">
           <Text style={styles.noteTitle}>Check these:</Text>
           {notes.map((n) => <Text key={n} style={styles.noteText}>• {n}</Text>)}
+        </View>
+      ) : null}
+      {wrongNumbers ? (
+        <View style={styles.notes}>
+          <Text style={styles.noteText}>The question numbers repeat or skip. Renumber them if the printed paper will be made from here.</Text>
+          <Button title="Renumber 1, 2, 3" size="sm" variant="outline" onPress={renumber} />
         </View>
       ) : null}
       {photos.length > 0 ? <Button title="View the photo" size="sm" variant="outline" onPress={() => setViewer(photos[0].page_number)} /> : null}
@@ -98,6 +113,8 @@ export default function BlockScanReview({ result, photos, registry, busy, word =
       })}
       {check ? <Text style={[styles.check, check.ok ? styles.ok : styles.warn]}>{check.text}</Text> : null}
       <Button title={word ? `Save paper (${kept.length})` : `Add ${kept.length} to the paper`} onPress={() => onAccept(kept)} disabled={kept.length === 0 || busy} loading={busy} />
+      {onReadWithAI ? <Button title="Read with AI" variant="ghost" size="sm" onPress={onReadWithAI} disabled={busy || aiOff} /> : null}
+      {onReadWithAI && aiOff ? <Text style={styles.aiOff}>{AI_OFF}</Text> : null}
       <Button title={word ? 'Choose another file' : 'Start over'} variant="ghost" size="sm" onPress={onStartOver} />
       <PaperPhotoViewer visible={viewer !== null} photos={photos} page={viewer ?? 1} box={null}
         onPageChange={(page) => setViewer(page)} onClose={() => setViewer(null)} />
@@ -125,6 +142,7 @@ const styles = StyleSheet.create({
   noteTitle: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.warningText },
   noteText: { fontSize: FontSize.sm, color: Colors.warningText },
   check: { fontSize: FontSize.sm, borderRadius: BorderRadius.sm, padding: Spacing.sm },
+  aiOff: { fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center' },
   ok: { backgroundColor: Colors.successLight, color: Colors.text },
   warn: { backgroundColor: Colors.warningLight, color: Colors.warningText },
 });

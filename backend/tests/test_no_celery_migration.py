@@ -188,27 +188,13 @@ class TestTaskFunctionsDirectCall:
 class TestSignalHandlersViaCallTask:
     """Signal handlers now use call_task() which respects CELERY_FORCE_SYNC."""
 
-    def test_queue_question_embedding_uses_call_task(self):
-        """examinations.signals queue_question_embedding should call call_task, not .delay()."""
-        called_with = []
-
-        def fake_call_task(fn, *args, **kwargs):
-            called_with.append((fn.__name__, args))
-
-        with patch('examinations.signals.call_task', side_effect=fake_call_task):
-            # Manually trigger the signal handler
-            from examinations.signals import queue_question_embedding
-            mock_instance = MagicMock()
-            mock_instance.id = 55
-            queue_question_embedding(
-                sender=MagicMock(),
-                instance=mock_instance,
-                created=True,
-                update_fields=None,
-            )
-        # The handler should have called call_task(embed_question, 55)
-        assert any('embed_question' in str(c) for c in called_with), \
-            f'Expected embed_question call, got: {called_with}'
+    def test_question_embedding_needs_no_task(self):
+        """Worked out while the question is saved: production has no worker to do it later."""
+        from examinations.models import Question
+        from examinations.signals import set_question_embedding
+        question = Question(question_text='What is two plus two?')
+        set_question_embedding(sender=Question, instance=question)
+        assert any(question.embedding)
 
     def test_queue_content_block_embedding_uses_call_task(self):
         """lms.signals queue_content_block_embedding should call call_task, not .delay()."""

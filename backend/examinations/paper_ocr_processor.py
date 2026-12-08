@@ -48,6 +48,7 @@ def _mask_provider_ids(text: str) -> str:
 # Shown to users in place of raw provider errors (which can carry account ids,
 # billing links and model names). The raw text stays in the server log.
 MSG_AI_BUSY = "The AI service is busy right now. Please try again in a minute."
+MSG_AI_OFF = "The paper reading service is not available right now. Please tell your school's system administrator."
 MSG_GENERIC_FAILURE = "We could not process this photo. Please try again with a clearer photo."
 
 

@@ -61,9 +61,10 @@ export function resolveErrorMessage(error: unknown): string {
 // The numbers on the attendance hub. Nothing is shown when a number is unknown or the day is off, so
 // the hub never claims something it does not know.
 export const hubLine = {
-  today(d: { is_off_day?: boolean; not_marked_count?: number; total_students?: number } | null | undefined): string | null {
+  today(d: { is_off_day?: boolean; not_marked_count?: number; total_students?: number; expected_count?: number; off_count?: number } | null | undefined): string | null {
     if (!d || d.total_students == null) return null;
     if (d.is_off_day) return 'Today is an off day';
+    if ((d.off_count ?? 0) > 0 && d.expected_count === 0) return 'All classes are off today';
     const n = d.not_marked_count ?? 0;
     return n === 0 ? 'Everyone is marked today' : `${n} student${n === 1 ? '' : 's'} not marked today`;
   },

@@ -19,7 +19,7 @@ const TITLES: Record<string, string> = {
   inbox: 'Notifications',
   register: 'Attendance Record', results: 'Results', assessments: 'Assessments', 'exam-schedule': 'Exam Schedule',
   'report-cards': 'Report Cards', fees: 'Collect Payments', leave: 'My Leave', 'my-attendance': 'My Attendance',
-  classes: 'My Classes', 'lesson-plans': 'Lesson Plans', questions: 'Question Bank', papers: 'Question Papers', 'paper-builder': 'Paper Builder', worksheets: 'Worksheets', 'worksheet-builder': 'Worksheet', inventory: 'My Inventory', coverage: 'Curriculum Coverage', 'my-performance': 'My Performance', 'paper-responses': 'Student Responses', 'word-paper': 'Word Paper',
+  classes: 'My Classes', 'lesson-plans': 'Lesson Plans', questions: 'Question Bank', papers: 'Question Papers', 'paper-builder': 'Paper Builder', worksheets: 'Worksheets', 'worksheet-builder': 'Worksheet', inventory: 'My Inventory', coverage: 'Curriculum Coverage', 'my-performance': 'My Performance', 'paper-responses': 'Student Responses', 'word-paper': 'Upload Paper',
 };
 
 export default function TeacherLayout() {

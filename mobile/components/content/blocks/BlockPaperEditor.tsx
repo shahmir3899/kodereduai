@@ -365,6 +365,12 @@ export default function BlockPaperEditor({ kind = 'paper', paperId, title, readO
               <Switch value={headerSwitchOn(header, 'show_time_marks', kind)} disabled={readOnly} onValueChange={(v) => setHeader('show_time_marks', v)}
                 accessibilityLabel={isWorksheet ? 'Total marks line' : 'Time and total marks line'} />
             </View>
+            {!isWorksheet && headerSwitchOn(header, 'show_time_marks', kind) ? (
+              <View style={styles.row}>
+                <Text style={[styles.flex, styles.label]}>Print the time</Text>
+                <Switch value={header.hide_time !== true} disabled={readOnly} onValueChange={(v) => setHeader('hide_time', !v)} accessibilityLabel="Print the time" />
+              </View>
+            ) : null}
             {!isWorksheet ? (
               <Input label="Signature label" value={header.sign_label ?? 'Teacher’s Sign'} editable={!readOnly} onChangeText={(v) => setHeader('sign_label', v)} />
             ) : null}

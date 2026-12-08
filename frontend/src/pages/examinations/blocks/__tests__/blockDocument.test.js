@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   bankAddedMessage,
+  numbersLookWrong,
   numberFromText,
   bankQuestionsToBlocks,
   isLostActivity,
@@ -400,4 +401,11 @@ describe('picking a question type', () => {
     expect(found.map((g) => [g.id, g.types.map((t) => t.type)])).toEqual([['objective', ['matching']]])
     expect(pickerGroups(reg, { search: 'count' })[0].types[0].type).toBe('count_write')
   })
+})
+
+describe('numbersLookWrong', () => {
+  it.each([
+    [['1', '2', '3'], false], [['1', '2(a)', '2(b)', '3'], false], [['۱', '۲'], false], [[], false],
+    [['1', '1', '3'], true], [['1', '3'], true], [['1', 'b'], true], [['1', undefined], true],
+  ])('%j is %s', (labels, wrong) => expect(numbersLookWrong(labels)).toBe(wrong))
 })

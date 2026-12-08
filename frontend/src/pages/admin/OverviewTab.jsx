@@ -1,6 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import Badge from '../../components/ui/Badge'
+import Button from '../../components/ui/Button'
 import { TONE } from '../../components/ui/statusTones'
-import { schoolsApi } from '../../services/api'
+import { questionPaperApi, schoolsApi } from '../../services/api'
 import { RecordCard, CardGrid } from '../../components/cards'
 import { Empty, OpenSchoolLink, QueryError, TH, TableSkeleton } from './adminShared'
 
@@ -36,6 +38,8 @@ export default function OverviewTab() {
         </div>
         <p className="text-xs text-gray-400 mt-2">vs. {pStats.previous_period_schools || 0} schools / {pStats.previous_period_users || 0} users in the prior 30 days</p>
       </div>
+
+      <PaperAiCard />
 
       {/* Demo Funnel — credential emails sent (landing page) vs. actual demo-school
           logins. Tier 1 only: shared demo credentials mean a login can't be tied
@@ -108,6 +112,30 @@ export default function OverviewTab() {
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+// The paper reading AI (Gemini) is prepaid: after Google refuses it, "Read with AI" is grey for an hour in every school.
+function PaperAiCard() {
+  const queryClient = useQueryClient()
+  const status = useQuery({ queryKey: ['paperAiStatus'], queryFn: () => questionPaperApi.getPaperAiStatus() })
+  const check = useMutation({
+    mutationFn: () => questionPaperApi.checkPaperAi(),
+    onSuccess: (res) => queryClient.setQueryData(['paperAiStatus'], res),
+  })
+  const available = status.data?.data?.available
+  const detail = check.isError ? 'The check did not work. Please try again.' : check.data?.data?.detail
+  return (
+    <div className="card mb-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-base font-semibold text-gray-900">Paper reading AI</h3>
+        {available !== undefined && <Badge colors={available ? TONE.success : TONE.danger}>{available ? 'On' : 'Off'}</Badge>}
+        <Button size="sm" variant="secondary" className="ml-auto" disabled={check.isPending} onClick={() => check.mutate()}>
+          {check.isPending ? 'Checking...' : 'Check now'}
+        </Button>
+      </div>
+      <p className="text-sm text-gray-500 mt-2" role="status">{detail || 'After a Gemini top-up, check here to turn "Read with AI" back on at once.'}</p>
     </div>
   )
 }

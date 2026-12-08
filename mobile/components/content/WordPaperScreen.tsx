@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { useRouter, type Href } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +11,7 @@ import { useBlockRegistry } from '../../hooks/useBlockPaper';
 import { usePersonaBase } from '../../hooks/usePersonaBase';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { useClassSubjectOptions, useSectionPicker } from '../../hooks/useSectionPicker';
-import { emptyClassMessage, wordFileProblem, type BlockScanResult } from '../../services/blockPaper';
+import { AI_OFF, emptyClassMessage, wordFileProblem, type BlockScanResult } from '../../services/blockPaper';
 import { appendFile } from '../../services/formFile';
 import { inventoryErrorMessage } from '../../services/inventory';
 import { blockReviewFrom, POLL_MS, type GroupStatus } from '../../services/paperPages';
@@ -31,7 +31,7 @@ const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 interface ExamSubjectRow { id: number; exam: number; exam_name: string; subject: number; total_marks: number | string }
 interface WordFile { uri: string; name: string }
 
-// Upload a finished Word paper, as on the web's WordPaperPage (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md): class, subject,
+// Upload a finished Word or PDF paper, as on the web's WordPaperPage (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md): class, subject,
 // exams and the file -> the server reads its questions and marks -> check them -> a saved paper, opened in the builder.
 export default function WordPaperScreen() {
   const router = useRouter();
@@ -49,6 +49,7 @@ export default function WordPaperScreen() {
   const [typedTitle, setTypedTitle] = useState<string | null>(null); // null = follow "Exam - Class - Subject"
   const [file, setFile] = useState<WordFile | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
+  const [freeGroupId, setFreeGroupId] = useState<string | null>(null); // the reading without AI, kept in case the AI cannot read the file
   // The draft made by a save that then failed: a retry fills it instead of leaving an empty paper behind.
   const [draftId, setDraftId] = useState<number | null>(null);
 
@@ -78,11 +79,13 @@ export default function WordPaperScreen() {
     refetchOnReconnect: false,
   });
   const page = groupId ? status.data?.pages?.[0] : undefined;
+  const isWord = /\.docx$/i.test(file?.name ?? '');
   const review = groupId ? blockReviewFrom(status.data) : null;
-  const failed = page?.status === 'FAILED' ? page.error_message || 'This Word file could not be read.' : null;
+  const failed = page?.status === 'FAILED' ? page.error_message || 'This file could not be read.' : null;
 
   const startAgain = () => {
     setGroupId(null);
+    setFreeGroupId(null);
     setFile(null);
     setDraftId(null); // the class or exam may change too
   };
@@ -95,20 +98,34 @@ export default function WordPaperScreen() {
     const asset = result.assets[0];
     const problem = wordFileProblem(asset.name, asset.size);
     if (problem) toast.error(problem);
-    else setFile({ uri: asset.uri, name: asset.name });
+    else {
+      setFile({ uri: asset.uri, name: asset.name });
+      setGroupId(null); // what is said about the last file
+    }
   };
 
+  // Unknown (an older server) counts as on.
+  const aiQ = useScopedQuery('paperAiStatus', [], async () => (await examinationsApi.getPaperAiStatus()).data as { available?: boolean }, { staleTime: 0, refetchInterval: 5 * 60 * 1000 });
+  const aiOff = aiQ.data?.available === false;
+  const recheckAi = aiQ.refetch;
+
   const upload = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (ai: boolean) => {
       const form = new FormData();
-      await appendFile(form, 'file', { uri: file!.uri, name: file!.name, type: DOCX });
+      await appendFile(form, 'file', { uri: file!.uri, name: file!.name, type: /\.pdf$/i.test(file!.name) ? 'application/pdf' : DOCX });
       form.append('class_obj', String(classId));
       form.append('subject', String(subjectId));
+      if (ai) form.append('ai', '1'); // without it the server reads a Word file or an English PDF by its own rules
       return (await examinationsApi.uploadWordPaper(form)).data as { group_id: string };
     },
-    onMutate: () => setGroupId(null),
-    onSuccess: (d) => setGroupId(d.group_id),
-    onError: (e) => toast.error(inventoryErrorMessage(e, 'The file could not be uploaded. Please try again.')),
+    onSuccess: (d, ai) => {
+      setFreeGroupId(ai ? groupId : null);
+      setGroupId(d.group_id);
+    },
+    onError: (e) => {
+      toast.error(inventoryErrorMessage(e, 'The file could not be uploaded. Please try again.'));
+      recheckAi();
+    },
   });
 
   const save = useMutation({
@@ -118,13 +135,17 @@ export default function WordPaperScreen() {
         const minutes = Number(result.header?.duration_minutes);
         id = ((await examinationsApi.ensurePaperDraft({
           class_obj: classId, subject: subjectId, paper_title: title.trim(),
-          ...(chosen.length > 0 ? { exam: chosen[0].exam } : {}),
+          ...(chosen.length > 0 ? { exam: chosen[0].exam, exam_subject: chosen[0].id } : {}),
           ...(minutes > 0 ? { duration_minutes: Math.round(minutes) } : {}),
         })).data as { id: number }).id;
         setDraftId(id);
       }
       const blocks = toPartsBlocks(capturedPaperToBlocks({ blocks: kept }));
-      await examinationsApi.savePaperDocument(id, { direction: result.direction || 'ltr', header: {}, blocks });
+      await examinationsApi.savePaperDocument(id, {
+        direction: result.direction || 'ltr',
+        header: Number(result.header?.duration_minutes) > 0 ? {} : { hide_time: true }, // no time on the file: do not print the default
+        blocks,
+      });
       // Only links the upload to the paper; the paper itself is already saved.
       if (page?.upload_id) await examinationsApi.confirmPaperUpload(page.upload_id, { exam_paper_id: id, confirmed_data: { blocks: kept } }).catch(() => undefined);
       let markingError = '';
@@ -153,28 +174,49 @@ export default function WordPaperScreen() {
     onError: (e) => toast.error(inventoryErrorMessage(e, 'The paper could not be saved. Please try again.')),
   });
 
+  const readWithAI = () => Alert.alert('Read with AI?', 'The paper is read again from the file, so changes made on this screen are lost. It takes about a minute.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Read with AI', onPress: () => upload.mutate(true) },
+  ]);
+
+  const resetUpload = upload.reset;
+  useEffect(() => {
+    if (failed) recheckAi();
+  }, [failed, recheckAi]);
+  // The AI could not read it: go back to the reading there was.
+  useEffect(() => {
+    if (!failed || !freeGroupId) return;
+    toast.error(failed);
+    setGroupId(freeGroupId);
+    setFreeGroupId(null);
+    resetUpload(); // so "Read with AI" can be tried again
+  }, [failed, freeGroupId, toast, resetUpload]);
+
   const reading = upload.isPending || (!!groupId && !review && !failed);
   const ready = !!classId && !!subjectId && !!title.trim() && !!file;
 
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {review ? (
+        {review && !reading ? (
           <>
             <Text style={styles.name}>{title}</Text>
             <BlockScanReview key={groupId} word result={review.result} photos={[]} registry={registry ?? null} examTotal={examTotal} busy={save.isPending}
-              onAccept={(kept) => save.mutate({ kept, result: review.result })} onStartOver={startAgain} />
+              onAccept={(kept) => save.mutate({ kept, result: review.result })} onStartOver={startAgain}
+              aiOff={aiOff} onReadWithAI={page?.free ? readWithAI : undefined} />
           </>
         ) : reading ? (
           <View style={styles.reading} accessibilityLiveRegion="polite">
             <ActivityIndicator color={Colors.primary} size="large" />
             <Text style={styles.name}>Reading {file?.name}</Text>
-            <Text style={styles.sub}>This takes about a minute. Please keep the app open.</Text>
+            <Text style={styles.sub}>{upload.variables ? 'This takes about a minute.' : isWord ? 'This takes a few seconds.' : 'This can take a minute.'} Please keep the app open.</Text>
             {status.isError ? <Button title="Check again" variant="outline" size="sm" onPress={() => status.refetch()} /> : null}
           </View>
         ) : (
           <>
             {failed ? <Text style={styles.error} accessibilityRole="alert">{failed}</Text> : null}
+            {failed && page?.free ? <Button title="Read with AI" variant="outline" disabled={!ready || aiOff} onPress={() => upload.mutate(true)} /> : null}
+            {failed && page?.free && aiOff ? <Text style={styles.sub}>{AI_OFF}</Text> : null}
             <Select label="Class" searchable value={classPick} options={picker.options} placeholder={picker.isLoading ? 'Loading classes...' : 'Choose a class'}
               onChange={(v) => { setClassPick(v); setSubjectId(null); setTargetIds([]); }} />
             {!picker.isLoading && picker.options.length === 0 ? <Text style={styles.sub}>{emptyClassMessage(persona)}</Text> : null}
@@ -186,10 +228,10 @@ export default function WordPaperScreen() {
               placeholder={!subjectId ? 'Choose the class and subject first' : examsQ.isLoading ? 'Loading exams...' : targets.length === 0 ? 'No exam has this subject yet' : 'Choose exams'}
               hint="Marks of the chosen exams can then be entered question by question." />
             <Input label="Paper title" value={title} maxLength={250} onChangeText={(v) => setTypedTitle(v || null)} />
-            <Button title={file ? 'Choose another Word file' : 'Choose the Word file'} variant="outline" onPress={pickFile} />
-            <Text style={styles.sub}>{file ? file.name : 'A .docx file, 10 MB at most. The file itself is not kept; only its questions and pictures are.'}</Text>
-            <Text style={styles.sub}>Best for typed papers. If the pages are mostly pictures or drawings, the photo scan in the Paper Builder works better.</Text>
-            <Button title="Read the paper" onPress={() => upload.mutate()} disabled={!ready} />
+            <Button title={file ? 'Choose another file' : 'Choose the Word or PDF file'} variant="outline" onPress={pickFile} />
+            <Text style={styles.sub}>{file ? file.name : 'A .docx or .pdf file, 10 MB and 15 PDF pages at most. The file itself is not kept; only its questions and pictures are.'}</Text>
+            <Text style={styles.sub}>If you have both, upload the Word file: its wording is copied exactly. A PDF in Urdu, or a scanned one, is read by AI, so proofread it.</Text>
+            <Button title="Read the paper" onPress={() => upload.mutate(false)} disabled={!ready} />
           </>
         )}
       </ScrollView>

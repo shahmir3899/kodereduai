@@ -3,7 +3,7 @@
 Nothing here has been run on a phone yet. It needs a **new APK** (new native modules `expo-audio` and `expo-speech`, microphone permission) and the server with Aura on.
 
 ## Turn it on
-- Build with `EXPO_PUBLIC_ASSISTANT_ENABLED=true` (add it to the `preview` env in `eas.json`, or export it for a local build). Without it the app shows no Aura button, like the web's dark default.
+- Any build has Aura on (the default in `services/assistantFlag.ts`); no build setting is needed.
 - The server decides the rest: `GET /api/assistant/capabilities/` must return agents for the signed-in user, otherwise the button stays hidden.
 - Test school: 37 (`SEED_TEST_School_Alpha`), admin `SEED_TEST_admin`.
 

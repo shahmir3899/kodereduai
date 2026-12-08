@@ -15,12 +15,14 @@ describe('rates', () => {
   it('rounds the attendance rate and caps it at 100', () => {
     expect(attendanceRate(att())).toBe(90);
     expect(attendanceRate(att({ present_count: 250 }))).toBe(100);
+    expect(attendanceRate(att({ expected_count: 100, off_count: 100, present_count: 70 }))).toBe(70);
   });
 
   it('has no attendance rate on an OFF day, with no students, or when the section failed', () => {
     expect(attendanceRate(att({ is_off_day: true }))).toBeNull();
     expect(attendanceRate(att({ total_students: 0 }))).toBeNull();
     expect(attendanceRate(null)).toBeNull();
+    expect(attendanceRate(att({ expected_count: 0, off_count: 200, present_count: 0 }))).toBeNull();
   });
 
   it('computes staff present against active staff', () => {

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from ..html_sanitize import sanitize_for_docx, sanitize_for_html
 from . import parts_scenes
-from .parts import list_items
+from .parts import list_items, table_cells
 from .scene import to_svg
 from .text_blocks import BLANK, URDU_LETTERS, _lines_html, _picture_img, _urdu, part_label
 
@@ -49,6 +49,9 @@ span.ppic.full svg { width: 100%; height: auto; }
 .pcols.keyed td { border-bottom: 1px solid #e2e8f0; }
 .pcols td b.k { display: inline-block; min-width: 6mm; }
 .pcols td.mid { text-align: center; }
+/* The dot to draw a line from sits beside the words or picture, not under it. */
+.pcols.dotted td > .ptext, .pcols.dotted td > .ppic { display: inline-block; vertical-align: middle; }
+.pcols.dotted .ptext p { margin: 0; }
 .pbox { display: inline-block; border: 1.4px solid #1f2937; padding: 1mm 2.5mm; min-width: 9mm; text-align: center; }
 .pbox.dashed { border-style: dashed; border-color: #64748b; }
 .pdot { display: inline-block; width: 2.2mm; height: 2.2mm; border-radius: 50%; background: #1f2937; vertical-align: middle;
@@ -310,11 +313,11 @@ def _columns(part, ctx) -> str:
     head = ''
     if headings:
         head = '<tr>' + ''.join(f'<th>{escape(h)}</th>' for h in (headings + [''] * count)[:count]) + '</tr>'
-    return f'<table class="pcols{" keyed" if keyed else ""}">{head}{"".join(body)}</table>'
+    return f'<table class="pcols{" keyed" if keyed else ""}{" dotted" if dots else ""}">{head}{"".join(body)}</table>'
 
 
 def _table(part, ctx) -> str:
-    rows = [r for r in part.get('cells') or [] if isinstance(r, list)]
+    rows = table_cells(part)
     widths = [w for w in part.get('widths') or [] if isinstance(w, int)]
     cols = max([len(r) for r in rows] + [1])
     colgroup = ''.join(f'<col style="width:{w}%">' for w in widths[:cols]) if widths else ''

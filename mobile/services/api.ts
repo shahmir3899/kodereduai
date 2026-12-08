@@ -670,6 +670,11 @@ export const hrApi = {
     api.get('/api/hr/attendance/', { params }),
   getAttendanceSummary: (params?: Record<string, unknown>) =>
     api.get('/api/hr/attendance/summary/', { params }),
+  // A whole month day by day with the change from the month before, and the same as a PDF.
+  getStaffAttendanceMonth: (params: Record<string, unknown>) =>
+    api.get('/api/hr/attendance/month/', { params }),
+  exportStaffAttendanceMonth: (params: Record<string, unknown>) =>
+    api.get('/api/hr/attendance/month_export/', { params, responseType: 'arraybuffer', timeout: 60000 }),
   // Admin and principal mark the whole day in one call; the server turns an OFF day into On leave.
   bulkMarkAttendance: (data: Record<string, unknown>) =>
     api.post('/api/hr/attendance/bulk_mark/', data),
@@ -939,6 +944,8 @@ export const examinationsApi = {
   getPaperMarking: (id: number) => api.get(`/api/examinations/exam-papers/${id}/marking/`),
   savePaperMarking: (id: number, data: object) => api.post(`/api/examinations/exam-papers/${id}/marking/`, data),
   confirmPaperUpload: (id: number, data: object) => api.post(`/api/examinations/paper-uploads/${id}/confirm/`, data),
+  // Whether "Read with AI" can be used (the server remembers that Google refused it).
+  getPaperAiStatus: () => api.get('/api/examinations/paper-uploads/ai-status/'),
   // Progress of a paper whose page count was declared up front; once every page is read it also carries the joined paper.
   getPaperGroupStatus: (groupId: string, totalPages: number) => api.get('/api/examinations/paper-uploads/group-status/', { params: { group_id: groupId, total_pages: totalPages }, timeout: 30000 }),
   // Search by meaning (needs a class), and subject tags on a question (add_tag, with remove). Same calls as the web.

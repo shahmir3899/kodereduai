@@ -8,6 +8,10 @@ export interface AttendanceSection {
   is_off_day: boolean;
   off_day_types?: string[];
   total_students: number;
+  // Students whose class has school that day; absent from a server older than class off days.
+  expected_count?: number;
+  off_count?: number;
+  off_classes?: Array<{ reason: string; classes: string[] }>;
   present_count: number;
   absent_count: number;
   leave_count: number;
@@ -52,9 +56,18 @@ export function currentTermName(terms: Array<{ name?: string; start_date?: strin
   return t?.name ?? null;
 }
 
+export function expectedStudents(a: Partial<AttendanceSection> | null | undefined): number {
+  return a?.expected_count ?? a?.total_students ?? 0;
+}
+
+// Every class off one by one. Not the same as is_off_day: staff may still be working.
+export function allClassesOff(a: Partial<AttendanceSection> | null | undefined): boolean {
+  return (a?.off_count ?? 0) > 0 && expectedStudents(a) === 0;
+}
+
 export function attendanceRate(a: AttendanceSection | null | undefined): number | null {
-  if (!a || a.is_off_day || !(a.total_students > 0)) return null;
-  return Math.min(100, Math.round((a.present_count / a.total_students) * 100));
+  if (!a || a.is_off_day || !(expectedStudents(a) > 0)) return null;
+  return Math.min(100, Math.round((a.present_count / expectedStudents(a)) * 100));
 }
 
 export function staffPresentPct(hr: HrSection | null | undefined, isOffDay: boolean): number | null {

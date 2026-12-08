@@ -162,12 +162,17 @@ def _split_run(run, rtl: bool) -> None:
 def apply_urdu(doc, rtl: bool) -> None:
     """``rtl``: the whole paper reads right to left. Otherwise only Urdu pieces of an English paper are
     marked, so they still join and use the Urdu font."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
     defaults = doc.styles.element.find(_qn('w:docDefaults'))
     if defaults is not None:
         r_pr = _child(_child(defaults, 'w:rPrDefault'), 'w:rPr')
         _child(r_pr, 'w:rFonts').set(_qn('w:cs'), URDU_FONT)
         _child(r_pr, 'w:lang').set(_qn('w:bidi'), 'ur-PK')
     for paragraph in list(_paragraphs(doc)):
+        # A centred English line (school name, exam title) reads left to right on an Urdu paper too; marked
+        # right to left, the title's raised "nd" run moved to the far end ("Term Exam nd2").
+        if rtl and paragraph.alignment == WD_ALIGN_PARAGRAPH.CENTER and latin_stretches(paragraph.text)                 and not ARABIC_SCRIPT.search(paragraph.text):
+            continue
         if rtl:
             _child(paragraph._p.get_or_add_pPr(), 'w:bidi')
         for run in list(paragraph.runs):

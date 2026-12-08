@@ -126,7 +126,7 @@ export default function PapersScreen() {
       )}
       <View style={styles.actions}>
         <Button title="+ New paper" size="sm" onPress={() => open()} />
-        <Button title="Upload Word paper" size="sm" variant="outline" onPress={() => router.push(`${base}/word-paper` as Href)} />
+        <Button title="Upload paper" size="sm" variant="outline" onPress={() => router.push(`${base}/word-paper` as Href)} />
         <Button title={selecting ? 'Done selecting' : 'Select'} size="sm" variant="outline" onPress={() => { setSelecting((v) => !v); setSelected([]); }} />
       </View>
       {selecting ? (

@@ -196,6 +196,9 @@ export function pictureFileProblem(mime: string | null | undefined, size: number
 
 // ------------------------------------------------------------------ photo scan review
 
+/** Shown under a grey "Read with AI". */
+export const AI_OFF = 'AI reading is not available right now.';
+
 export interface BlockScanResult {
   scan_mode?: string;
   blocks?: Block[];
@@ -230,7 +233,7 @@ export function scanSummary(result: BlockScanResult, pageCount: number): string 
 
 /** The first line of a Word paper's review. */
 export function wordSummary(count: number): string {
-  return `${count} question${count === 1 ? '' : 's'} read from the Word file. Check each question number and its marks. Switch off anything that is wrong; you can fix the wording in the editor.`;
+  return `${count} question${count === 1 ? '' : 's'} read from the file. Check each question number and its marks. Switch off anything that is wrong; you can fix the wording in the editor.`;
 }
 
 /** The marks typed in the review; null when blank or not a number. */
@@ -241,10 +244,10 @@ export function scanMarkFromText(text: string): number | null {
 
 export const WORD_MAX_BYTES = 10 * 1024 * 1024;
 
-/** Why a chosen file cannot be a Word paper, or null. Checked by name: phones report many types for a .docx. */
+/** Why a chosen file cannot be uploaded as a paper, or null. Checked by name: phones report many types for a .docx. */
 export function wordFileProblem(name: string, size: number | null | undefined): string | null {
-  if (!name.toLowerCase().endsWith('.docx')) return 'Choose a Word .docx file. In Word: File, Save As, "Word Document (.docx)".';
-  if (size && size > WORD_MAX_BYTES) return 'The Word file is too big (10 MB at most).';
+  if (!/\.(docx|pdf)$/i.test(name)) return 'Choose a Word .docx or PDF file. For an older Word file: File, Save As, "Word Document (.docx)".';
+  if (size && size > WORD_MAX_BYTES) return 'The file is too big (10 MB at most).';
   return null;
 }
 

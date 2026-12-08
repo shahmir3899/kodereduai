@@ -219,7 +219,7 @@ The last app is `EducationAI_v1.0.0_main_87d30838_20261201-1236.apk`. Run this s
 - [ ] A parent sees only their own children.
 
 **Word paper** (new 7 December)
-- [ ] Question Papers > Upload Word paper: the phone's file list opens and a .docx can be picked. A .doc or PDF gets a plain message.
+- [ ] Question Papers > Upload paper: the phone's file list opens and a .docx or PDF can be picked and read. A .doc gets a plain message. A Word file or English PDF reads in seconds, and a file with no questions in it gives a message and a "Read with AI" button (grey, with the reason, when the AI has no credit); "Read with AI" asks first, and if the AI fails the first reading comes back with a message.
 - [ ] Pick class, subject and an exam, then Read the paper: after about a minute the questions show with number and marks, and a line says if they add up to the exam total.
 - [ ] Switch to another app while it reads and come back: it finishes.
 - [ ] Change one number, Save paper: the builder opens on that paper. Upload a second one: the builder shows the second, not the first.

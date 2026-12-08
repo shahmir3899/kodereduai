@@ -1950,6 +1950,65 @@ class StaffAttendanceViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.Mo
         summary.sort(key=lambda item: (item.get('staff_member__first_name') or '').lower())
         return Response(summary)
 
+    def _month_data(self, request):
+        """The month asked for (year, month; optional department, staff_member, search)."""
+        from rest_framework.exceptions import ValidationError
+        from core.school_time import school_today
+        from .attendance_month import build_month
+
+        school_id = _resolve_school_id(request)
+        if not school_id:
+            raise ValidationError({'detail': 'No school selected.'})
+        today = school_today(school_id)
+        params = request.query_params
+
+        def number(key, default=None):
+            raw = params.get(key)
+            if raw in (None, ''):
+                return default
+            try:
+                return int(raw)
+            except ValueError:
+                raise ValidationError({'detail': f'{key} must be a number.'})
+
+        year, month = number('year', today.year), number('month', today.month)
+        if not (1 <= month <= 12 and 2000 <= year) or (year, month) > (today.year, today.month):
+            raise ValidationError({'detail': 'Choose a month up to the current one.'})
+        data = build_month(
+            school_id, year, month,
+            user=request.user if is_own_only(request) else None,
+            staff_id=number('staff_member'), department_id=number('department'), search=params.get('search', ''),
+        )
+        return school_id, data
+
+    @action(detail=False, methods=['get'])
+    def month(self, request):
+        """A whole month day by day, compared with the month before. Non-admins get their own row only."""
+        return Response(self._month_data(request)[1])
+
+    @action(detail=False, methods=['get'])
+    def month_export(self, request):
+        """The same month as a file: ?file=pdf (default) or xlsx. Not `format`, which DRF reserves."""
+        from django.http import HttpResponse
+        from schools.models import School
+        from .attendance_month import render_pdf, render_xlsx
+
+        kind = request.query_params.get('file', 'pdf').lower()
+        if kind not in ('pdf', 'xlsx'):
+            return Response({'detail': 'file must be pdf or xlsx.'}, status=400)
+        school_id, data = self._month_data(request)
+        school_name = School.objects.get(id=school_id).name
+        if kind == 'pdf':
+            content, mime = render_pdf(school_name, data), 'application/pdf'
+        else:
+            content = render_xlsx(school_name, data)
+            mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        response = HttpResponse(content, content_type=mime)
+        response['Content-Disposition'] = (
+            f'attachment; filename="staff-attendance-{data["year"]}-{data["month"]:02d}.{kind}"'
+        )
+        return response
+
 
 # ── Performance Appraisal ViewSet ────────────────────────────────────────────
 

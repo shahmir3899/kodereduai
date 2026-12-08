@@ -35,6 +35,11 @@ const STATUS_STYLE = {
   PUBLISHED: TONE.success,
 }
 
+// A linked paper whose questions do not add up to what its exam is out of; an empty draft has no total yet.
+const totalWarning = (paper) => (paper.exam_total_marks != null && paper.uses_blocks
+  && Number(paper.exam_total_marks) !== Number(paper.total_marks)
+  ? `Exam is out of ${Number(paper.exam_total_marks)}` : '')
+
 export default function ExamPapersPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -223,7 +228,7 @@ export default function ExamPapersPage() {
     <div className="min-h-screen bg-gray-50">
       <div className="bg-white border-b border-gray-200 px-6 py-5">
         <PageHeader className="max-w-6xl mx-auto" title="Question Papers" subtitle="Every saved paper you may see: edit drafts, open ready and published papers, print or download them." actions={<>
-          <Button type="button" variant="secondary" onClick={() => navigate('/academics/papers/from-word')}>Upload Word paper</Button>
+          <Button type="button" variant="secondary" onClick={() => navigate('/academics/papers/from-word')}>Upload paper</Button>
 <Button
  type="button"
  onClick={() => navigate('/academics/paper-builder')}
@@ -364,6 +369,7 @@ export default function ExamPapersPage() {
                   }
                   fields={[
                     { label: 'Duration · Marks', value: `${paper.duration_minutes} min · ${paper.total_marks} marks` },
+                    ...(totalWarning(paper) ? [{ label: 'Check the marks', value: <span className="text-amber-700">{totalWarning(paper)}</span> }] : []),
                     { label: 'Questions', value: paper.question_count || 0 },
                     { label: 'Made by', value: paper.made_by_name || '—' },
                     { label: 'Updated', value: paper.updated_at ? new Date(paper.updated_at).toLocaleString() : '—' },
@@ -417,6 +423,7 @@ export default function ExamPapersPage() {
                       <td className="px-4 py-3">
                         <div className="font-medium text-gray-900">{paper.paper_title}</div>
                         <div className="text-xs text-gray-500">{paper.duration_minutes} min • {paper.total_marks} marks</div>
+                        {totalWarning(paper) && <div className="text-xs text-amber-700">{totalWarning(paper)}</div>}
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-700">{paper.class_name} • {paper.subject_name}</td>
                       <td className="px-4 py-3 text-sm text-center text-gray-700">{paper.question_count || 0}</td>

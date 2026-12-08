@@ -60,6 +60,24 @@ export function isQuestionBlock(block, registry) {
   return spec ? spec.kind !== 'layout' : block?.type !== 'section_heading'
 }
 
+/**
+ * Whether a Word paper's question numbers repeat or skip ("1, 1, 3"): marks entry shows them, so two the same cannot be
+ * told apart. "3(a)" then "3(b)" is fine. Letters-only labels ("b") and gaps count as wrong too.
+ */
+export function numbersLookWrong(labels) {
+  const seen = new Set()
+  let last = 0
+  for (const label of labels || []) {
+    const plain = String(label ?? '').trim().toLowerCase()
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    const number = Number.parseInt(plain, 10)
+    if (!Number.isFinite(number) || seen.has(plain) || (number !== last && number !== last + 1)) return true
+    seen.add(plain)
+    last = number
+  }
+  return false
+}
+
 /** A fresh value for one field, from its default and kind. */
 export function defaultForField(field) {
   if (field.default !== undefined) return field.default

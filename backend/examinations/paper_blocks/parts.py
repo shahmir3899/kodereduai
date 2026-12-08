@@ -517,6 +517,17 @@ def _template_parts(parts: List[Any]) -> Iterator[Dict[str, Any]]:
                 yield from _template_parts(inner)
 
 
+def table_cells(part: Dict[str, Any]) -> List[List[Any]]:
+    """A table's rows of cells; one saved with only its size is a blank grid."""
+    rows = [r for r in part.get('cells') or [] if isinstance(r, list)]
+    if rows:
+        return rows
+    size = (part.get('rows'), part.get('cols'))
+    if not all(_is_int(n) and n > 0 for n in size):
+        return []
+    return [[{'parts': []} for _ in range(min(size[1], 20))] for _ in range(min(size[0], 60))]
+
+
 def resolve_item(template: List[Any], item: Any) -> List[Dict[str, Any]]:
     """A copy of ``template`` with one item's content put into its parts (looked up by part id)."""
     parts = deepcopy([p for p in template or [] if isinstance(p, dict)])
@@ -672,6 +683,9 @@ class _Checker:
         path = f'{here}: {field["label"]}'
         may_be_empty = field.get('optional') or optional_part or 'default' in field
         # An empty list is a gap still to fill, like empty text (an old draft's choice question with no options yet).
+        # A table with a size and no cells is a blank grid to write in (Playgroup papers), not a gap.
+        if kind == 'cells' and not value and table_cells(part):
+            return
         if (kind in OWN_KINDS or kind in ('list', 'text_list')) and (value is None or value == []):
             if not may_be_empty:
                 self.fill(path)
@@ -913,6 +927,10 @@ def normalize_parts(parts: List[Any]) -> List[Any]:
             for inner in child_lists(part):
                 visit(inner)
     visit(parts)
+    # The editors add and remove rows in ``cells``, so a blank grid gets its empty ones.
+    for part in walk_raw(parts):
+        if part.get('kind') == 'table' and not part.get('cells') and table_cells(part):
+            part['cells'] = table_cells(part)
     return parts
 
 

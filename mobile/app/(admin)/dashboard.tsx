@@ -4,7 +4,7 @@ import { useRouter, type Href } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { bootstrapApi, examinationsApi, sessionsApi, tasksApi } from '../../services/api';
 import {
-  attendanceRate, buildAttentionItems, buildModuleCards, collectionRate, currentTermName, homeQuickActions, staffPresentPct, stepDate,
+  allClassesOff, attendanceRate, buildAttentionItems, buildModuleCards, collectionRate, currentTermName, expectedStudents, homeQuickActions, staffPresentPct, stepDate,
   type DashboardData,
 } from '../../services/adminDashboard';
 import { todayString } from '../../services/attendanceEntry';
@@ -166,7 +166,7 @@ export default function AdminDashboard() {
       {/* The day at a glance */}
       {isModuleEnabled('attendance') && att ? (
         <View style={styles.hero}>
-          <HeroCard {...dayHero({ isOffDay: offDay, offTypes: att.off_day_types, rate, present: att.present_count, total: att.total_students })}
+          <HeroCard {...dayHero({ isOffDay: offDay, offTypes: att.off_day_types, allOff: allClassesOff(att), rate, present: att.present_count, total: expectedStudents(att) })}
             eyebrow={isToday ? 'Today' : date} />
           {!offDay ? <View style={styles.gap}><AttendanceBreakdown report={att} /></View> : null}
         </View>

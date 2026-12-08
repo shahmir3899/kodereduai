@@ -266,7 +266,8 @@ class TestPrintingBlocks:
         html = response.content.decode()
         assert seed_data['school_a'].name.replace('&', '&amp;') in html
         assert 'Time: 2 hours' in html and 'Total Marks: 20' in html
-        assert 'Section A' in html and 'Q5: Answer any two.' in html and 'Attempt any 2.' in html
+        assert 'Section A' in html and 'Q5: Answer any two.' in html
+        assert 'Attempt any 2.' not in html  # the title already says it
         assert '<script>alert' not in html and 'onerror' not in html
         # Library pictures are linked, not embedded, so the page stays small.
         assert '/api/examinations/paper-picture-library/star/' in html

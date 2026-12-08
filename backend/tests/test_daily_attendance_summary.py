@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
+from academic_sessions.models import SchoolCalendarEntry
 from attendance.models import AttendanceRecord
 from attendance.summary import daily_attendance_summary
 from core.bootstrap_views import _get_attendance_section
@@ -106,3 +107,62 @@ class TestDailyAttendanceSummary:
         assert out['present_count'] == 4
         assert out['present_count'] <= out['total_students']
 
+
+def _class_off(seed_sections, school, ay, sections=(), **extra):
+    entry = SchoolCalendarEntry.objects.create(
+        school=school, academic_year=ay, name='Exam Break', entry_kind='OFF_DAY', off_day_type='EXAM_BREAK',
+        scope='CLASS', start_date=DAY, end_date=DAY, **extra,
+    )
+    entry.classes.set([seed_sections['master']])
+    entry.session_classes.set(sections)
+    return entry
+
+
+@pytest.mark.django_db
+class TestClassOffDay:
+    """A class that is off is not expected: it must not inflate the total or "not marked"."""
+
+    @pytest.mark.parametrize('with_year', [True, False])
+    def test_one_section_off(self, seed_data, seed_sections, with_year):
+        school, ay = seed_data['school_a'], seed_data['academic_year']
+        _class_off(seed_sections, school, ay, [seed_sections['section_a']])
+        _mark(school, seed_sections['b_students'][0], ay, Status.PRESENT)
+
+        # The endpoint passes the year as the query string's text.
+        out = daily_attendance_summary(school.id, DAY, str(ay.id) if with_year else None)
+
+        assert out['is_off_day'] is False
+        assert out['off_count'] == 2
+        assert out['expected_count'] == out['total_students'] - 2
+        assert out['present_count'] == 1
+        assert out['not_marked_count'] == out['expected_count'] - 1
+        assert [o['reason'] for o in out['off_classes']] == ['Exam Break']
+        assert out['off_classes'][0]['classes'] == [seed_sections['section_a'].label]
+
+    def test_every_class_off_expects_nobody(self, seed_data, seed_sections):
+        school, ay = seed_data['school_a'], seed_data['academic_year']
+        _class_off(seed_sections, school, ay)
+
+        out = daily_attendance_summary(school.id, DAY, ay.id)
+
+        # Not a school off day: staff may still be working.
+        assert out['is_off_day'] is False
+        assert (out['total_students'], out['expected_count'], out['off_count'], out['not_marked_count']) == (4, 0, 4, 0)
+
+    def test_marks_of_an_off_class_are_left_out(self, seed_data, seed_sections):
+        school, ay = seed_data['school_a'], seed_data['academic_year']
+        _class_off(seed_sections, school, ay, [seed_sections['section_a']])
+        _mark(school, seed_sections['a_students'][0], ay, Status.ABSENT)
+
+        out = daily_attendance_summary(school.id, DAY, ay.id)
+
+        assert out['absent_count'] == 0 and out['absent_students'] == []
+        assert out['not_marked_count'] == 2
+
+    def test_staff_only_off_day_still_expects_students(self, seed_data, seed_sections):
+        school, ay = seed_data['school_a'], seed_data['academic_year']
+        _class_off(seed_sections, school, ay, affects_students=False, affects_staff=True)
+
+        out = daily_attendance_summary(school.id, DAY, ay.id)
+
+        assert (out['expected_count'], out['off_count'], out['off_classes']) == (4, 0, [])

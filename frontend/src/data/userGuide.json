@@ -1082,7 +1082,7 @@
             },
             {
               "type": "warning_box",
-              "text": "Attendance cannot be saved on off days (see Chapter 3)."
+              "text": "Attendance cannot be saved on off days (see Chapter 3). If only some classes are off, the dashboard counts their students as 'Off' and measures attendance from the other classes."
             },
             {
               "type": "body_text",
@@ -1496,12 +1496,12 @@
             {
               "type": "step",
               "number": 13,
-              "text": "A paper you already have in Word: open 'Question Papers' and click 'Upload Word paper'. Choose the class, subject, exams and the .docx file, then 'Read the paper' (about a minute). Check each question's number and marks, then 'Save paper'. For pages that are mostly pictures, use the photo scan instead."
+              "text": "Several papers: on 'Upload paper', choose all the files together, choose the exam, check each file's class and subject, then read them. To see which subjects still need a paper, open 'Exams' and click 'Papers'. A paper you already have in Word or PDF: open 'Question Papers' and click 'Upload paper'. Choose the class, subject, exams and the .docx or .pdf file, then 'Read the paper' (a few seconds, or about a minute if AI reads it). Word papers and typed English PDFs are read without AI; Urdu or scanned PDFs are read by AI. If a paper comes out badly or cannot be read, click 'Read with AI' (it is grey when AI reading is not available; try again later or upload the Word file). The paper will not look like the teacher's file: every paper is printed in one format for the whole school, and only the questions are kept. Check each question's number and marks, then 'Save paper'. If you have both, use the Word file; proofread every PDF."
             },
             {
               "type": "step",
               "number": 14,
-              "text": "Marks by question: exams chosen while uploading a Word paper are linked to it. For any other paper, open it and click 'Use for marks entry', then tick its exams."
+              "text": "Marks by question: exams chosen while uploading a paper are linked to it. For any other paper, open it and click 'Use for marks entry', then tick its exams."
             }
           ],
           "video": "ch6-question-paper-builder-and-question-papers"
@@ -2226,7 +2226,16 @@
             {
               "type": "step",
               "number": 3,
-              "text": "Click 'Save All'. Open the 'Summary' tab to see each person's last 30 days (change the dates if you need another period): present, absent, late and attendance rate. Teachers and staff cannot mark attendance; they see only their own record."
+              "text": "Click 'Save All'. Open the 'Summary' tab to see each person's last 30 days (change the dates if you need another period): present, absent, late and attendance rate."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Open the 'Monthly' tab to see the whole month day by day. Use the arrows for earlier months, filter by department or name, and compare each person with last month. Click a name for their calendar, times and notes, or click 'PDF' or 'Excel' to download the month."
+            },
+            {
+              "type": "body_text",
+              "text": "Teachers and staff cannot mark attendance; they see only their own record."
             }
           ],
           "video": "ch8-staff-attendance"

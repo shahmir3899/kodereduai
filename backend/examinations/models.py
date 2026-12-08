@@ -608,7 +608,8 @@ class Question(models.Model):
 
     def build_snapshot(self):
         """Return a JSON-safe snapshot of question content for paper rendering/export."""
-        topics = self.tested_topics.select_related('chapter', 'chapter__book').all()
+        # A question made a moment ago has no topics yet (paper_document saves dozens at a time).
+        topics = [] if getattr(self, '_just_made', False) else self.tested_topics.select_related('chapter', 'chapter__book').all()
         return {
             'question_id': self.id,
             'subject_id': self.subject_id,

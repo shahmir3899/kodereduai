@@ -12,13 +12,13 @@ import { assistantEnabled } from '../../services/assistantFlag';
 
 // The five bars of the Talk orb, drawn small, so the button and the Talk screen look like one thing.
 const BARS = [0.38, 0.62, 0.9, 0.62, 0.38];
-const SPOT_KEY = 'aura_fab_spot'; // side + height, remembered per phone
+const SPOT_KEY = 'aura_fab_spot'; // where it was dropped, remembered per phone
 const BOX_W = 56;
 const BOX_H = 74; // the round button plus its label
 
 // Floating entry point, mounted once in RoleGuard so every role shell gets it. It asks the server what Aura
 // can do for THIS person and shows nothing when the answer is empty (drivers, a school with Aura off).
-// Tap opens Aura; press and drag moves it, and on release it settles against the nearer side edge.
+// Tap opens Aura; press and drag floats it anywhere on the screen, and it stays where it is let go.
 export default function AuraLauncher() {
   const { isAuthenticated } = useAuth();
   const insets = useSafeAreaInsets();
@@ -31,7 +31,7 @@ export default function AuraLauncher() {
   const visible = on && caps.data?.agents?.length > 0 && !pathname.startsWith('/aura');
 
   const bounds: FabBounds = useMemo(() => ({
-    width, height, boxW: BOX_W, boxH: BOX_H, margin: Spacing.lg, top: insets.top + 8, bottomReserve: insets.bottom + 84,
+    width, height, boxW: BOX_W, boxH: BOX_H, margin: Spacing.sm, top: insets.top + 8, bottomReserve: insets.bottom + 84,
   }), [width, height, insets.top, insets.bottom]);
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
@@ -43,40 +43,34 @@ export default function AuraLauncher() {
     AsyncStorage.getItem(SPOT_KEY).then((raw) => { const s = parseSpot(raw); if (s) setSpot(s); }).catch(() => {});
   }, []);
 
-  const home = positionFor(spot, bounds);
-  const drag = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const pos = useRef(new Animated.ValueXY(positionFor(spot, bounds))).current;
   const [dragging, setDragging] = useState(false);
+  // Follows the remembered spot, also when the screen turns or changes size.
+  useEffect(() => { pos.setValue(positionFor(spot, bounds)); }, [pos, spot, bounds]);
   const start = useRef({ x: 0, y: 0 });
 
   const responder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
-    onPanResponderGrant: () => {
-      const p = positionFor(spotRef.current, boundsRef.current);
-      start.current = p;
-      drag.stopAnimation();
-      drag.setValue({ x: 0, y: 0 });
-    },
+    onMoveShouldSetPanResponder: () => true,
+    // A list scrolling underneath must not take the finger away mid-drag.
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => { start.current = positionFor(spotRef.current, boundsRef.current); },
     onPanResponderMove: (_e, g) => {
       if (isTap(g.dx, g.dy)) return;
       setDragging(true);
-      const c = clampDrag(start.current.x + g.dx, start.current.y + g.dy, boundsRef.current);
-      drag.setValue({ x: c.x - start.current.x, y: c.y - start.current.y });
+      pos.setValue(clampDrag(start.current.x + g.dx, start.current.y + g.dy, boundsRef.current));
     },
     onPanResponderRelease: (_e, g) => {
       setDragging(false);
-      if (isTap(g.dx, g.dy)) { router.push('/aura'); return; }
-      const b = boundsRef.current;
-      const c = clampDrag(start.current.x + g.dx, start.current.y + g.dy, b);
-      const next = spotFromDrop(c.x, c.y, b);
-      const target = positionFor(next, b);
-      Animated.spring(drag, { toValue: { x: target.x - start.current.x, y: target.y - start.current.y }, useNativeDriver: true, bounciness: 6 }).start(() => {
-        setSpot(next);
-        drag.setValue({ x: 0, y: 0 });
-      });
+      if (isTap(g.dx, g.dy)) { pos.setValue(start.current); router.push('/aura'); return; }
+      const c = clampDrag(start.current.x + g.dx, start.current.y + g.dy, boundsRef.current);
+      const next = spotFromDrop(c.x, c.y, boundsRef.current);
+      pos.setValue(c);
+      setSpot(next);
       AsyncStorage.setItem(SPOT_KEY, JSON.stringify(next)).catch(() => {});
     },
-    onPanResponderTerminate: () => { setDragging(false); Animated.spring(drag, { toValue: { x: 0, y: 0 }, useNativeDriver: true }).start(); },
-  }), [drag]);
+    onPanResponderTerminate: () => { setDragging(false); pos.setValue(start.current); },
+  }), [pos]);
 
   // A slow breathing ring says "I am here"; it rests while the button is being moved.
   const pulse = useRef(new Animated.Value(0)).current;
@@ -98,7 +92,7 @@ export default function AuraLauncher() {
       {...responder.panHandlers}
       accessible accessibilityRole="button" accessibilityLabel="Open Aura assistant" accessibilityHint="Drag to move the button"
       accessibilityActions={[{ name: 'activate' }]} onAccessibilityAction={() => router.push('/aura')}
-      style={[styles.wrap, { left: home.x, top: home.y, transform: drag.getTranslateTransform(), opacity: dragging ? 0.9 : 1 }]}
+      style={[styles.wrap, { left: 0, top: 0, transform: pos.getTranslateTransform(), opacity: dragging ? 0.9 : 1 }]}
     >
       <Animated.View pointerEvents="none" style={[styles.ring, ring]} />
       <View style={[styles.fab, dragging && styles.fabLifted]}>

@@ -577,6 +577,8 @@ export const hrApi = {
   getStaffAttendance: (params) => api.get('/api/hr/attendance/', { params }),
   bulkMarkAttendance: (data) => api.post('/api/hr/attendance/bulk_mark/', data),
   getAttendanceSummary: (params) => api.get('/api/hr/attendance/summary/', { params }),
+  getStaffAttendanceMonth: (params) => api.get('/api/hr/attendance/month/', { params }),
+  exportStaffAttendanceMonth: (params) => api.get('/api/hr/attendance/month_export/', { params, responseType: 'blob' }),
 
   // Performance Appraisals
   getAppraisals: (params) => api.get('/api/hr/appraisals/', { params }),
@@ -1553,6 +1555,8 @@ export const questionPaperApi = {
   savePaperMarking: (id, data) => api.post(`/api/examinations/exam-papers/${id}/marking/`, data),
   getExamPapers: (params) => api.get('/api/examinations/exam-papers/', { params }),
   getExamPaper: (id) => api.get(`/api/examinations/exam-papers/${id}/`),
+  // Which subjects of an exam have a paper: {group: id} or {for_exam: id}.
+  getExamPaperStatus: (params) => api.get('/api/examinations/exam-papers/exam-status/', { params }),
   getExamPaperMakers: () => api.get('/api/examinations/exam-papers/makers/'),
   ensureDraft: (data) => api.post('/api/examinations/exam-papers/ensure-draft/', data),
   autosaveDraft: (id, data) => api.post(`/api/examinations/exam-papers/${id}/autosave/`, data),
@@ -1619,12 +1623,22 @@ export const questionPaperApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
   },
+  // Which class and subject a Word paper looks to be for: {class_obj, subject}, null when it cannot tell.
+  inspectWordPaper: (file) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return api.post('/api/examinations/paper-uploads/inspect-docx/', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
   // A finished Word paper; poll getPaperGroupStatus(group_id, 1) for its questions.
-  uploadWordPaper: (file, classObj, subject) => {
+  // ai: a Word file or English PDF is read by the server's own rules unless this is true.
+  uploadWordPaper: (file, classObj, subject, ai = false) => {
     const formData = new FormData()
     formData.append('file', file)
     formData.append('class_obj', classObj)
     formData.append('subject', subject)
+    if (ai) formData.append('ai', '1')
     return api.post('/api/examinations/paper-uploads/upload-docx/', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
@@ -1632,6 +1646,9 @@ export const questionPaperApi = {
   confirmPaperUpload: (id, data) => api.post(`/api/examinations/paper-uploads/${id}/confirm/`, data),
   // Progress of a multi-page capture whose page count was declared up front; once every page
   // is extracted it also carries the pages' blocks joined into one result.
+  // Whether "Read with AI" can be used; checking asks Google again (super admin).
+  getPaperAiStatus: () => api.get('/api/examinations/paper-uploads/ai-status/'),
+  checkPaperAi: () => api.post('/api/examinations/paper-uploads/ai-status/'),
   getPaperGroupStatus: (groupId, totalPages) => api.get('/api/examinations/paper-uploads/group-status/', { params: { group_id: groupId, total_pages: totalPages } }),
 
 }

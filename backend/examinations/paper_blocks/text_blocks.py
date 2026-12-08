@@ -11,7 +11,7 @@ from html import escape
 from typing import Any, Callable, Dict, List
 
 from ..html_sanitize import (MATH_CLOSE, MATH_MARK_CLOSE, MATH_MARK_OPEN, MATH_OPEN, sanitize_for_docx,
-                             sanitize_for_docx_math, sanitize_for_html)
+                             UNDERLINE_CLOSE, UNDERLINE_OPEN, sanitize_for_docx_runs, sanitize_for_html)
 from .docx_math import add_text_with_math, has_marks
 from .urdu import LABELS, URDU_LETTERS, urdu_letter
 
@@ -49,6 +49,26 @@ def option_key(index: int, labels=None) -> str:
     return URDU_LETTERS[index] if _urdu(labels) else OPTION_KEYS[index]
 
 
+_COUNT_WORDS = {
+    word: n for words in (
+        ('one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'),
+        ('ایک', 'دو', 'تین', 'چار', 'پانچ', 'چھ', 'سات', 'آٹھ', 'نو', 'دس'),
+    ) for n, word in enumerate(words, start=1)
+}
+_URDU_DIGITS = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
+# "Attempt any two", "Write any four (4)", "میں سے پانچ (5) کے", "کوئی سے تین"
+_TITLE_COUNT = re.compile(r'(?:\b(?:(?:attempt\s+)?any|attempt)\b|کوئی(?:\s+(?:سے|سی|بھی))?|میں\s+سے\s+(?:صرف\s+|کوئی\s+(?:سے\s+)?)?)\s*\(?\s*(\w+)', re.I)
+
+
+def title_says(title: Any, attempt: int) -> bool:
+    """Whether the question's own words already say how many parts to attempt."""
+    for found in _TITLE_COUNT.findall(str(title or '').translate(_URDU_DIGITS)):
+        word = found.lower()
+        if (int(word) if word.isascii() and word.isdigit() else _COUNT_WORDS.get(word)) == attempt:
+            return True
+    return False
+
+
 def attempt_note(block: Dict[str, Any], labels=None) -> str:
     attempt = (block.get('data') or {}).get('attempt')
     count = len(items_of(block))
@@ -58,7 +78,7 @@ def attempt_note(block: Dict[str, Any], labels=None) -> str:
         if holder.get('or_between') is True:
             return ''  # the OR lines between the parts say it already
         attempt, count = holder.get('attempt'), len([i for i in holder.get('items') or [] if isinstance(i, dict)])
-    if isinstance(attempt, int) and not isinstance(attempt, bool) and 0 < attempt < count:
+    if isinstance(attempt, int) and not isinstance(attempt, bool) and 0 < attempt < count and not title_says(block.get('title'), attempt):
         return (labels or EN)['attempt'].format(n=attempt)
     return ''
 
@@ -183,13 +203,22 @@ def _add_lines(paragraph, text: str) -> None:
     text is one break here, not a blank line (Nastaliq lines are tall already). Separate runs also let the
     Urdu pass mark each line's English on its own (docx_urdu keeps a run holding a break whole)."""
     lines = [line for line in re.sub(r'\n{2,}', '\n', text).split('\n')]
+    underline = False
     for index, line in enumerate(lines):
         if index:
             paragraph.add_run().add_break()
-        if has_marks(line):
-            add_text_with_math(paragraph, line)
-        elif line:
-            paragraph.add_run(line)
+        for piece in re.split(f'([{UNDERLINE_OPEN}{UNDERLINE_CLOSE}])', line):
+            if piece in (UNDERLINE_OPEN, UNDERLINE_CLOSE):
+                underline = piece == UNDERLINE_OPEN
+                continue
+            before = len(paragraph.runs)
+            if has_marks(piece):
+                add_text_with_math(paragraph, piece)
+            elif piece:
+                paragraph.add_run(piece)
+            if underline:
+                for run in paragraph.runs[before:]:
+                    run.underline = True
 
 
 _TABLE = re.compile(r'(<table>.*?</table>)', re.S)
@@ -205,13 +234,13 @@ def _rich_pieces(value: Any) -> List[tuple]:
     marked = _HTML_MATH.sub(lambda m: f'{MATH_MARK_OPEN}{m.group(1)}{MATH_MARK_CLOSE}', sanitize_for_html(str(value or '')))
     for part in _TABLE.split(marked):
         if part.startswith('<table>'):
-            rows = [[sanitize_for_docx_math(cell) for cell in re.findall(r'<t[dh]>(.*?)</t[dh]>', row, re.S)]
+            rows = [[sanitize_for_docx_runs(cell) for cell in re.findall(r'<t[dh]>(.*?)</t[dh]>', row, re.S)]
                     for row in re.findall(r'<tr>(.*?)</tr>', part, re.S)]
             rows = [row for row in rows if row]
             if rows:
                 pieces.append(('table', rows))
         else:
-            text = sanitize_for_docx_math(part)
+            text = sanitize_for_docx_runs(part)
             if text:
                 pieces.append(('text', text))
     return pieces

@@ -22,6 +22,10 @@ vi.mock('../../../services/api', () => {
     organizationsApi: { getAll: vi.fn(() => page([])) },
     membershipsApi: { getAll: vi.fn(() => page([])) },
     activityLogApi: { getAll: vi.fn(() => page([])) },
+    questionPaperApi: {
+      getPaperAiStatus: vi.fn(() => Promise.resolve({ data: { available: false } })),
+      checkPaperAi: vi.fn(() => Promise.resolve({ data: { available: true, detail: 'AI reading is working.' } })),
+    },
     financeApi: { getKuickpayStatus: vi.fn() },
   }
 })
@@ -41,6 +45,14 @@ const tab = (name) => screen.getByRole('button', { name })
 
 describe('SuperAdminDashboard', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('checks the paper reading AI', async () => {
+    renderPage()
+    expect(await screen.findByText('Off')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Check now' }))
+    expect(await screen.findByText('AI reading is working.')).toBeInTheDocument()
+    expect(screen.getByText('On')).toBeInTheDocument()
+  })
 
   it('loads a tab only when it is first opened', async () => {
     renderPage()

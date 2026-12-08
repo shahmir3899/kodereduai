@@ -2315,7 +2315,7 @@ class ExamSubjectViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         return ctx
 
     def get_queryset(self):
-        qs = super().get_queryset().select_related('school', 'exam', 'subject')
+        qs = super().get_queryset().select_related('school', 'exam', 'exam__exam_group', 'subject')
         qs = _apply_teacher_exam_scope(
             qs,
             self.request,
@@ -2355,6 +2355,8 @@ class ExamSubjectViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         self._sync_off_days(serializer.instance)
 
     def perform_destroy(self, instance):
+        # exam_subject is CASCADE on papers: without this, taking a subject off an exam deleted its papers.
+        instance.exam_papers.update(exam_subject=None)
         instance.delete()  # Cascades to StudentMark
         self._sync_off_days(instance)
 
@@ -4819,7 +4821,65 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
 
         return qs.select_related(
             'class_obj', 'subject', 'exam', 'exam_subject', 'generated_by'
-        ).prefetch_related('paper_questions__question')
+        ).prefetch_related('paper_questions__question').annotate(linked_exam_total=Subquery(
+            ExamSubject.objects.filter(exam_id=OuterRef('exam_id'), subject_id=OuterRef('subject_id'), is_active=True)
+            .values('total_marks')[:1]))
+
+    @action(detail=False, methods=['get'], url_path='exam-status')
+    def exam_status(self, request):
+        """Which subjects of an exam have a paper. ?group=<exam group> or ?for_exam=<exam> (not ``exam``: that narrows
+        the papers themselves). state: missing, empty (a draft with no question), draft or ready."""
+        from academic_sessions.utils import get_session_class_label_map
+        from .paper_blocks.registry import question_blocks
+
+        if get_effective_role(request) not in (*ADMIN_ROLES, 'MANAGER', 'TEACHER'):
+            raise PermissionDenied('Only staff who work with exam papers can see this.')
+        group, exam = request.query_params.get('group'), request.query_params.get('for_exam')
+        wanted = {'exam__exam_group_id': group} if group else {'exam_id': exam}
+        if not str(group or exam or '').isdigit():
+            raise ValidationError({'group': ['Choose an exam.']})
+        school_id = _resolve_school_id(request)
+        targets = list(_apply_teacher_exam_scope(
+            ExamSubject.objects.filter(school_id=school_id, is_active=True, exam__is_active=True, **wanted),
+            request, class_field='exam__class_obj_id', subject_field='subject_id',
+        ).select_related('exam', 'exam__class_obj', 'exam__session_class', 'subject')
+         .order_by('exam__class_obj__grade_level', 'exam__class_obj__name', 'exam_id', 'subject__name'))
+        # Sections (2-A, 2-B) have separate exams but sit one paper, linked to the first of them.
+        near = Q(exam__in=[t.exam_id for t in targets]) | Q(id__in=[t.marking_paper_id for t in targets if t.marking_paper_id])
+        groups = {t.exam.exam_group_id for t in targets if t.exam.exam_group_id}
+        papers = list(self.get_queryset().prefetch_related(None).filter(near | Q(exam__exam_group__in=groups))
+                      .annotate(linked_questions=Count('paper_questions')))
+
+        def serves(paper, target):
+            if paper.id == target.marking_paper_id:
+                return True
+            if paper.subject_id != target.subject_id or paper.class_obj_id != target.exam.class_obj_id:
+                return False
+            return paper.exam_id == target.exam_id or (
+                target.exam.exam_group_id and paper.exam and paper.exam.exam_group_id == target.exam.exam_group_id)
+
+        labels = {}
+        for year_id in {t.exam.academic_year_id for t in targets}:
+            labels[year_id] = get_session_class_label_map(
+                school_id, year_id, [t.exam.class_obj_id for t in targets if t.exam.academic_year_id == year_id])
+        rows = []
+        for target in targets:
+            found = []
+            for paper in papers:
+                if serves(paper, target):
+                    empty = not paper.linked_questions and not question_blocks(paper.document or {})
+                    state = 'empty' if empty else 'draft' if paper.status == ExamPaper.Status.DRAFT else 'ready'
+                    found.append({'id': paper.id, 'title': paper.paper_title, 'state': state, 'total_marks': paper.total_marks})
+            found.sort(key=lambda p: ('ready', 'draft', 'empty').index(p['state']))
+            label = labels[target.exam.academic_year_id].get(target.exam.class_obj_id)
+            class_name = (target.exam.session_class.label if target.exam.session_class_id
+                          else label['name'] if label else target.exam.class_obj.name)
+            rows.append({
+                'exam_subject': target.id, 'exam': target.exam_id, 'class_obj': target.exam.class_obj_id,
+                'class_name': class_name, 'subject': target.subject_id, 'subject_name': target.subject.name,
+                'total_marks': target.total_marks, 'state': found[0]['state'] if found else 'missing', 'papers': found,
+            })
+        return Response(rows)
 
     @action(detail=False, methods=['get'], url_path='makers')
     def makers(self, request):
@@ -5034,6 +5094,8 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
         class_obj = validated.get('class_obj', exam_paper.class_obj)
         subject = validated.get('subject', exam_paper.subject)
         self._validate_paper_manage_scope(class_obj, subject)
+        from .serializers import link_exam_subject
+        link_exam_subject(validated, exam_paper)
 
         if manual_questions is not None:
             # Only an app build from before Phase 6 still sends the old question list; the block list is the paper now.
@@ -5054,7 +5116,9 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
                 from .paper_document import save_document
                 save_document(exam_paper, document, request.user)
 
-        exam_paper.refresh_from_db()
+        exam_paper = ExamPaper.objects.select_related(
+            'class_obj', 'subject', 'exam', 'exam_subject', 'generated_by'
+        ).prefetch_related('paper_questions__question').get(pk=exam_paper.pk)
         return Response(ExamPaperSerializer(exam_paper).data)
 
     @action(detail=True, methods=['get'], url_path='generate-pdf')
@@ -5456,20 +5520,64 @@ class PaperUploadViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
+    @action(detail=False, methods=['post'], url_path='inspect-docx')
+    def inspect_docx(self, request):
+        """Which class and subject a Word or PDF paper is for, guessed from its heading and file name, for uploading many at
+        once. Nothing is saved and no AI is used. Null = could not tell."""
+        from academic_sessions.models import SessionClass
+        from academics.models import ClassSubject
+        from students.models import Class
+        from .paper_docx_guess import guess_class, guess_subject, heading_of
+        from .paper_docx_reader import MAX_FILE_BYTES, MSG_NOT_PAPER, MSG_TOO_BIG, DocxError, read_docx
+        from .paper_pdf_reader import first_page_lines
+
+        school_id = _resolve_school_id(request)
+        word_file = request.FILES.get('file')
+        if not school_id or word_file is None or not word_file.name.lower().endswith(('.docx', '.pdf')):
+            return Response({'detail': MSG_NOT_PAPER}, status=status.HTTP_400_BAD_REQUEST)
+        if word_file.size > MAX_FILE_BYTES:
+            return Response({'detail': MSG_TOO_BIG}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            data = word_file.read()
+            heading = heading_of(first_page_lines(data) if word_file.name.lower().endswith('.pdf') else read_docx(data).lines)
+        except DocxError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        texts = [heading, word_file.name.rsplit('.', 1)[0]]
+
+        # This year's classes only: a school can keep old classes of the same name.
+        this_year = list(SessionClass.objects.filter(school_id=school_id, is_active=True, academic_year__is_current=True).values_list(
+            'class_obj_id', 'display_name'))
+        classes = Class.objects.filter(school_id=school_id, is_active=True)
+        if this_year:
+            classes = classes.filter(id__in=[class_id for class_id, _ in this_year])
+        class_id = guess_class(texts, this_year + list(classes.values_list('id', 'name')))
+        subject_id = None
+        if class_id:
+            subjects = ClassSubject.objects.filter(school_id=school_id, class_obj_id=class_id, is_active=True).values_list(
+                'subject_id', 'subject__name')
+            allowed = [(s, name) for s, name in set(subjects)
+                       if _can_manage_exam_scope(request, class_id=class_id, subject_id=s, school_id=school_id)]
+            subject_id = guess_subject(texts, allowed)
+            if not allowed:
+                class_id = None  # not this person's class
+        return Response({'class_obj': class_id, 'subject': subject_id})
+
     @action(detail=False, methods=['post'], url_path='upload-docx')
     def upload_docx(self, request):
-        """A finished Word paper (.docx). Read in the background; poll group-status with total_pages=1."""
+        """A finished Word (.docx) or PDF paper. A Word file or an English text PDF is read without AI unless ``ai=1``; any other PDF uses it. Read in the background; poll group-status with total_pages=1."""
         import uuid as uuid_lib
         from academics.models import Subject
         from students.models import Class
-        from .paper_docx_reader import MAX_FILE_BYTES, MSG_NOT_DOCX, MSG_TOO_BIG, DocxError, read_docx
+        from .paper_docx_reader import MAX_FILE_BYTES, MSG_NOT_PAPER, MSG_TOO_BIG, DocxError, read_docx
+        from .paper_pdf_reader import first_page_lines
 
         school_id = _resolve_school_id(request)
         if not school_id:
             return Response({'detail': 'School ID is required'}, status=status.HTTP_400_BAD_REQUEST)
         word_file = request.FILES.get('file')
-        if word_file is None or not word_file.name.lower().endswith('.docx'):
-            return Response({'detail': MSG_NOT_DOCX}, status=status.HTTP_400_BAD_REQUEST)
+        pdf = word_file is not None and word_file.name.lower().endswith('.pdf')
+        if word_file is None or not (pdf or word_file.name.lower().endswith('.docx')):
+            return Response({'detail': MSG_NOT_PAPER}, status=status.HTTP_400_BAD_REQUEST)
         if word_file.size > MAX_FILE_BYTES:
             return Response({'detail': MSG_TOO_BIG}, status=status.HTTP_400_BAD_REQUEST)
         try:
@@ -5485,19 +5593,38 @@ class PaperUploadViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
         # A file that can never be read is refused now, not after a wait.
         data = word_file.read()
         try:
-            read_docx(data)
+            (first_page_lines if pdf else read_docx)(data)
         except DocxError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        ai = str(request.data.get('ai', '')).lower() in ('1', 'true')
+        from . import paper_ai_status
+        if not paper_ai_status.is_available():
+            from .paper_pdf_rules import is_free
+            if ai or (pdf and not is_free(data)):
+                # Not a 5xx: the website would show its own "server error" over this message.
+                return Response({'detail': paper_ai_status.MSG_OFF if ai else paper_ai_status.MSG_OFF_NEEDED}, status=status.HTTP_400_BAD_REQUEST)
 
         upload = PaperUpload.objects.create(
             school_id=school_id, uploaded_by=request.user, image_url='', group_id=uuid_lib.uuid4(), page_number=1,
             context_class_id=class_id, context_subject_id=subject_id, status=PaperUpload.Status.PENDING,
-            ai_extracted_json={'scan_mode': 'blocks', 'source': 'docx'},
+            ai_extracted_json={'scan_mode': 'blocks', 'source': 'pdf' if pdf else 'docx'},
         )
         from .tasks import start_word_paper
-        start_word_paper(upload.id, data)
+        start_word_paper(upload.id, data, ai=ai)
         upload.refresh_from_db()
         return Response(PaperUploadSerializer(upload).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['get', 'post'], url_path='ai-status')
+    def ai_status(self, request):
+        """Whether "Read with AI" can be used. POST (super admin) asks Google again, after a top-up."""
+        from . import paper_ai_status
+        detail = ''
+        if request.method == 'POST':
+            if not request.user.is_super_admin:
+                raise PermissionDenied('Only Super Admins can perform this action.')
+            detail = paper_ai_status.check_now()
+        return Response({'available': paper_ai_status.is_available(), 'detail': detail})
 
     @action(detail=False, methods=['get'], url_path='group-status')
     def group_status(self, request):
@@ -5531,6 +5658,8 @@ class PaperUploadViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 'image_url': upload.image_url if upload else None,
                 'status': upload.status if upload else 'MISSING',
                 'error_message': (upload.error_message or '') if upload else '',
+                # Read, or tried, without AI: the screen can offer "Read with AI".
+                'free': bool(upload and (upload.ai_extracted_json or {}).get('provider') == 'rules'),
             })
 
         extra_pages = sorted(n for n in latest if n > total_pages)

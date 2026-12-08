@@ -230,6 +230,17 @@ def sanitize_for_docx_math(html_value):
     return re.sub(r'\n{3,}', '\n\n', text).strip()
 
 
+UNDERLINE_OPEN = '\ue002'
+UNDERLINE_CLOSE = '\ue003'
+
+
+def sanitize_for_docx_runs(html_value):
+    """``sanitize_for_docx_math``, with underlined words between UNDERLINE_OPEN and UNDERLINE_CLOSE. Only for text that is
+    written by ``text_blocks._add_lines`` ("write the plural of the underlined word", 2026-12-08)."""
+    marked = re.sub(r'<u(?:\s[^>]*)?>', UNDERLINE_OPEN, str(html_value or ''), flags=re.I)
+    return sanitize_for_docx_math(re.sub(r'</u\s*>', UNDERLINE_CLOSE, marked, flags=re.I))
+
+
 def sanitize_for_docx(html_value):
     """question_text -> plain text for DOCX (mirrors the old `_html_to_text` behavior —
     <br>/</p> become line/paragraph breaks — minus the katex-mathml/katex-html/annotation

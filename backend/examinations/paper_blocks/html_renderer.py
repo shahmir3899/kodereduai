@@ -131,14 +131,15 @@ def _header_html(document: Dict[str, Any], labels: Dict[str, str]) -> str:
         parts: List[str] = ['<header class="head has-logo">', f'<img class="logo" alt="" src="{escape(logo, quote=True)}">']
     else:
         parts = ['<header class="head">']
-    parts.append(f'<h1>{_text(header.get("school_name"))}</h1>')
+    # bdi: an English name or title on an Urdu page keeps its own order ("2nd Term" printed as "Term nd2").
+    parts.append(f'<h1><bdi>{_text(header.get("school_name"))}</bdi></h1>')
     if header.get('exam_title'):
-        parts.append(f'<p>{_with_ordinals(header["exam_title"])}</p>')
+        parts.append(f'<p><bdi>{_with_ordinals(header["exam_title"])}</bdi></p>')
     meta = []
     if header.get('subject'):
-        meta.append(f'<span>{labels[subject_label_key(header)]}: {_text(header["subject"])}</span>')
+        meta.append(f'<span>{labels[subject_label_key(header)]}: <bdi>{_text(header["subject"])}</bdi></span>')
     if header.get('class_name'):
-        meta.append(f'<span>{labels["class"]}: {_text(header["class_name"])}</span>')
+        meta.append(f'<span>{labels["class"]}: <bdi>{_text(header["class_name"])}</bdi></span>')
     if meta:
         parts.append(f'<p class="meta">{"".join(meta)}</p>')
     parts.append('</header>')

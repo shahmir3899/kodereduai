@@ -20,13 +20,15 @@ import { useToast } from '../ui/Toast';
 import { confirm } from '../ui/confirm';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 import AppList from '../ui/AppList';
+import SegmentedTabs from '../ui/SegmentedTabs';
+import StaffAttendanceMonth from './StaffAttendanceMonth';
 
 const TONE_COLOR = { success: Colors.success, error: Colors.error, warning: Colors.warning, info: Colors.leave } as const;
 
 // Mark the day's attendance for every active staff member (admin and principal). One tap per person,
 // optional check-in and check-out times behind a row tap, and one save for the whole day. On an OFF
 // day the server records On leave by itself.
-export default function StaffAttendanceAdminScreen() {
+function StaffAttendanceDay() {
   const toast = useToast();
   const navigation = useNavigation();
   const [date, setDate] = useState(todayString());
@@ -182,7 +184,24 @@ export default function StaffAttendanceAdminScreen() {
   );
 }
 
+export default function StaffAttendanceAdminScreen() {
+  const [view, setView] = useState<'day' | 'month'>('day');
+  return (
+    <View style={styles.container}>
+      <View style={styles.tabs}>
+        <SegmentedTabs tabs={[{ value: 'day', label: 'Day' }, { value: 'month', label: 'Month' }]} value={view} onChange={setView} />
+      </View>
+      {/* The day stays mounted, so marks not saved yet survive a look at the month. */}
+      <View style={[styles.pane, view !== 'day' && styles.hidden]}><StaffAttendanceDay /></View>
+      {view === 'month' ? <StaffAttendanceMonth /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  tabs: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.md },
+  pane: { flex: 1 },
+  hidden: { display: 'none' },
   container: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg, paddingBottom: 130 },
   counts: { flexDirection: 'row', backgroundColor: Colors.surface, borderRadius: BorderRadius.md, paddingVertical: Spacing.md, marginBottom: Spacing.sm },

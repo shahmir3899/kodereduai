@@ -194,7 +194,7 @@ flowchart TD
 
 ### `examinations.PaperUpload`
 - Stores uploaded paper image and OCR extraction lifecycle.
-- A Word paper uses the same model with an empty `image_url` (`ai_extracted_json.source = 'docx'`); the file itself is never stored.
+- A Word or PDF paper uses the same model with an empty `image_url` (`ai_extracted_json.source = 'docx'` or `'pdf'`); the file itself is never stored.
 
 ### `examinations.Worksheet` (NEW — 2026-09)
 - `school`, `class_obj` (FKs), `subject` (FK, **nullable** — cross-subject/general worksheets allowed)

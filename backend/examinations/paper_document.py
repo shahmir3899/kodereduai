@@ -17,6 +17,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from django.conf import settings
+from django.db.models import F
+from django.utils import timezone
 
 from .models import ExamPaper, PaperQuestion, Question, QuestionType, Worksheet, WorksheetItem
 from .paper_blocks.registry import (
@@ -26,7 +28,8 @@ from .paper_blocks.registry import (
 from .paper_blocks import parts as parts_mod
 
 # Header settings a teacher can change per paper; everything else in the header comes from the paper.
-HEADER_OPTIONS = {'marks_table', 'show_time_marks', 'sign_label', 'exam_title', 'show_logo', 'header_style'}
+# hide_time: an uploaded paper that prints no time (duration_minutes always holds one, 60 by default).
+HEADER_OPTIONS = {'marks_table', 'show_time_marks', 'hide_time', 'sign_label', 'exam_title', 'show_logo', 'header_style'}
 # beside: printed next to the question before it (docs/PAPER_BUILDER_GAPS_PLAN.md, Gap 2).
 # label: the question number printed on an uploaded Word paper (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md).
 BLOCK_KEYS = {'id', 'type', 'title', 'marks', 'data', 'question_id', 'design', 'beside', 'label'}
@@ -219,6 +222,15 @@ class _Owner:
             return WorksheetItem(worksheet=self.obj, question=question)
         return PaperQuestion(exam_paper=self.obj, question=question)
 
+    def add_links(self, links) -> None:
+        if not links:
+            return
+        (WorksheetItem if self.is_worksheet else PaperQuestion).objects.bulk_create(links)
+        if not self.is_worksheet:
+            # bulk_create sends no signals: the same as signals.update_question_reuse_tracking.
+            Question.objects.filter(id__in=[link.question_id for link in links]).update(
+                paper_use_count=F('paper_use_count') + 1, last_used_in_id=self.obj.id, last_used_at=timezone.now())
+
     @staticmethod
     def order_name(link) -> str:
         return 'item_order' if isinstance(link, WorksheetItem) else 'question_order'
@@ -269,6 +281,8 @@ def render_document(paper, document: Optional[Dict[str, Any]] = None) -> Dict[st
     if direction == 'rtl':
         header['time_label'] = _time_label(owner.duration(), urdu=True)
     header.update({k: v for k, v in (document.get('header') or {}).items() if k in HEADER_OPTIONS})
+    if header.get('hide_time') is True:
+        header['time_label'] = ''
     # Papers saved before the switch existed show the logo too; it is fetched at render time and never saved.
     logo = school_logo_data_uri(paper.school) if header.get('show_logo', True) is not False else ''
     if logo:
@@ -402,6 +416,7 @@ def _save_question(owner: '_Owner', user, question_id: Any, fields: Dict[str, An
             return other
         question = Question(school_id=owner.school_id, created_by=user, **fields)
         question.save()
+        question._just_made = True
         return question
     changed = [name for name, value in fields.items() if getattr(question, name) != value]
     if changed:
@@ -507,6 +522,7 @@ def sync_questions(paper, document: Dict[str, Any], user) -> Dict[str, Any]:
     others = {q.id: q for q in Question.objects.filter(id__in=referenced, school_id=owner.school_id)}
 
     kept: List[int] = []
+    new_links: List[Any] = []  # saved together at the end: an uploaded paper has dozens
     order = 0
 
     def attach(question: Question, section_key: str, marks: Optional[Decimal]) -> None:
@@ -518,10 +534,14 @@ def sync_questions(paper, document: Dict[str, Any], user) -> Dict[str, Any]:
                    or link.section_key != section_key[:50] or link.marks_override != marks)
         setattr(link, order_name, order)
         link.section_key, link.marks_override = section_key[:50], marks
-        if changed:
-            link.save()
         snapshot_name = owner.snapshot_name(link)
         snapshot = owner.build_snapshot(link)
+        if not link.pk:
+            setattr(link, snapshot_name, snapshot)
+            new_links.append(link)
+            return
+        if changed:
+            link.save()
         if snapshot != getattr(link, snapshot_name):
             setattr(link, snapshot_name, snapshot)
             link.save(update_fields=[snapshot_name])
@@ -578,6 +598,7 @@ def sync_questions(paper, document: Dict[str, Any], user) -> Dict[str, Any]:
             continue
 
     owner.links().exclude(id__in=kept).delete()
+    owner.add_links(new_links)
     return document
 
 

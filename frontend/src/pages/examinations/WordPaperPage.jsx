@@ -7,6 +7,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import Spinner from '../../components/ui/Spinner'
 import ClassSelector from '../../components/ClassSelector'
 import { useToast } from '../../components/Toast'
+import { useConfirmModal } from '../../components/ConfirmModal'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useClassSubjects } from '../../hooks/useClassSubjects'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
@@ -14,28 +15,19 @@ import useTeacherScopedClasses from '../../hooks/useTeacherScopedClasses'
 import { examinationsApi, lmsApi, questionPaperApi } from '../../services/api'
 import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
 import BlockScanReview from './blocks/BlockScanReview'
-import { capturedPaperToBlocks } from './blocks/blockDocument'
-import { toPartsBlocks } from './blocks/partsDocument'
-
-const POLL_MS = 2500
-const MAX_BYTES = 10 * 1024 * 1024
-
-const firstMessage = (error, fallback) => {
-  const data = error?.response?.data
-  if (typeof data?.detail === 'string') return data.detail
-  const first = Object.values(data && typeof data === 'object' ? data : {})[0]
-  const text = Array.isArray(first) ? first[0] : first
-  return typeof text === 'string' ? text : fallback
-}
+import BulkWordPapers, { MAX_FILES } from './BulkWordPapers'
+import { usePaperAiOff } from '../../hooks/usePaperAiOff'
+import { AI_CONFIRM, AI_OFF, POLL_MS, firstMessage, isWordFile, saveWordPaper, wordFileProblem } from './wordPaper'
 
 /**
- * Upload a finished Word paper (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md, batch 1): choose class, subject, exam and the
+ * Upload a finished Word or PDF paper (docs/WORD_PAPER_QUESTION_MARKS_PLAN.md, batch 1): choose class, subject, exam and the
  * file -> the server reads its questions and marks -> check them (BlockScanReview) -> a saved paper, opened in the editor.
  */
 export default function WordPaperPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { showError, showSuccess } = useToast()
+  const { confirm, ConfirmModalRoot } = useConfirmModal()
   const { activeAcademicYear } = useAcademicYear()
   const yearId = activeAcademicYear?.id
 
@@ -44,7 +36,11 @@ export default function WordPaperPage() {
   const [examIds, setExamIds] = useState([]) // sections (2-A, 2-B) have separate exams but sit the same paper
   const [typedTitle, setTypedTitle] = useState(null) // null = follow "Exam - Class - Subject"
   const [file, setFile] = useState(null)
+  const [manyFiles, setManyFiles] = useState(null)
   const [groupId, setGroupId] = useState(null)
+  const [offerAI, setOfferAI] = useState(false) // the file could not be read without it
+  // The reading without AI, to go back to when the AI cannot read the file.
+  const [freeGroupId, setFreeGroupId] = useState(null)
   // The draft made by a save that then failed: a retry fills it instead of leaving an empty paper behind.
   const [draftId, setDraftId] = useState(null)
 
@@ -86,10 +82,17 @@ export default function WordPaperPage() {
   const subject = subjects.find((s) => String(s.id) === String(subjectId))
   const title = typedTitle ?? [chosenExams[0]?.exam_name, className, subject?.name].filter(Boolean).join(' - ')
 
+  const { aiOff, recheckAi } = usePaperAiOff()
   const upload = useMutation({
-    mutationFn: () => questionPaperApi.uploadWordPaper(file, masterClassId, subjectId),
-    onSuccess: (res) => setGroupId(res.data.group_id),
-    onError: (error) => showError(firstMessage(error, 'The file could not be uploaded. Please try again.')),
+    mutationFn: (ai = false) => questionPaperApi.uploadWordPaper(file, masterClassId, subjectId, ai),
+    onSuccess: (res, ai) => {
+      setFreeGroupId(ai ? groupId : null)
+      setGroupId(res.data.group_id)
+    },
+    onError: (error) => {
+      showError(firstMessage(error, 'The file could not be uploaded. Please try again.'))
+      recheckAi()
+    },
   })
 
   const { data: statusRes, isError: statusFailed, refetch } = useQuery({
@@ -105,47 +108,28 @@ export default function WordPaperPage() {
 
   const startAgain = () => {
     setGroupId(null)
+    setFreeGroupId(null)
+    setOfferAI(false)
     setFile(null)
     setDraftId(null) // the class or exam may change too
   }
 
+  const resetUpload = upload.reset
   useEffect(() => {
     if (groupId && page?.status === 'FAILED') {
-      showError(page.error_message || 'This Word file could not be read.')
-      setGroupId(null)
+      showError(page.error_message || 'This file could not be read.')
+      if (page.free) setOfferAI(true)
+      recheckAi()
+      setGroupId(freeGroupId)
+      setFreeGroupId(null)
+      resetUpload() // so "Read with AI" can be tried again
     }
-  }, [groupId, page?.status, page?.error_message, showError])
+  }, [groupId, freeGroupId, page?.status, page?.error_message, page?.free, showError, resetUpload, recheckAi])
 
   const save = useMutation({
-    mutationFn: async (kept) => {
-      let id = draftId
-      if (!id) {
-        const draft = await questionPaperApi.ensureDraft({
-          class_obj: masterClassId,
-          subject: subjectId,
-          paper_title: title,
-          ...(chosenExams.length && { exam: chosenExams[0].exam }),
-          ...(result.header?.duration_minutes && { duration_minutes: Math.round(result.header.duration_minutes) }),
-        })
-        id = draft.data.id
-        setDraftId(id)
-      }
-      const blocks = toPartsBlocks(capturedPaperToBlocks({ blocks: kept }))
-      await questionPaperApi.saveDocument(id, { direction: result.direction || 'ltr', header: {}, blocks })
-      // Only links the upload to the paper; the paper itself is already saved.
-      await questionPaperApi.confirmPaperUpload(page.upload_id, { exam_paper_id: id, confirmed_data: { blocks: kept } }).catch(() => {})
-      let markingError = ''
-      if (chosenExams.length) {
-        // The paper is saved either way; its questions can also be linked later with "Use for marks entry".
-        try {
-          const { data } = await questionPaperApi.getPaperMarking(id)
-          await questionPaperApi.savePaperMarking(id, { rows: data.rows, exam_subjects: chosenExams.map((s) => s.id) })
-        } catch (error) {
-          markingError = firstMessage(error, 'Please use "Use for marks entry" on this page.')
-        }
-      }
-      return { id, markingError }
-    },
+    mutationFn: (kept) => saveWordPaper({
+      result, uploadId: page.upload_id, kept, classId: masterClassId, subjectId, title, exams: chosenExams, draftId, onDraft: setDraftId,
+    }),
     onSuccess: ({ id, markingError }) => {
       queryClient.invalidateQueries({ queryKey: ['examPapersList'] })
       queryClient.invalidateQueries({ queryKey: ['examSubjects'] })
@@ -156,35 +140,46 @@ export default function WordPaperPage() {
     onError: (error) => showError(firstMessage(error, 'The paper could not be saved. Please try again.')),
   })
 
-  const chooseFile = (chosen) => {
-    if (!chosen) return
-    if (!chosen.name.toLowerCase().endsWith('.docx')) {
-      showError('Choose a Word .docx file. In Word: File, Save As, "Word Document (.docx)".')
-      return
+  const chooseFiles = (list) => {
+    const files = [...(list || [])]
+    if (!files.length) return
+    const problems = files.map(wordFileProblem)
+    const bad = problems.findIndex(Boolean)
+    if (bad >= 0) showError(files.length > 1 ? `${files[bad].name}: ${problems[bad]}` : problems[bad])
+    else if (files.length > MAX_FILES) showError(`Choose ${MAX_FILES} files at most at a time.`)
+    else if (files.length > 1) setManyFiles(files)
+    else {
+      setFile(files[0])
+      setOfferAI(false)
     }
-    if (chosen.size > MAX_BYTES) {
-      showError('The Word file is too big (10 MB at most).')
-      return
-    }
-    setFile(chosen)
   }
 
+  const readWithAI = async () => {
+    if (await confirm(AI_CONFIRM)) upload.mutate(true)
+  }
+
+  const wait = upload.variables ? 'This takes about a minute.' : isWordFile(file) ? 'This takes a few seconds.' : 'This can take a minute.'
   const reading = upload.isPending || (!!groupId && !result)
   const ready = masterClassId && subjectId && title.trim() && file
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
-      <PageHeader title="Upload Word Paper" subtitle="Turn a finished Word paper into a saved paper with its questions and marks" className="mb-6" />
+      <PageHeader title="Upload Paper" subtitle="Turn a finished Word or PDF paper into a saved paper with its questions and marks" className="mb-6" />
 
-      {result ? (
+      {manyFiles ? (
+        <BulkWordPapers files={manyFiles} onDone={() => setManyFiles(null)} />
+      ) : result && !reading ? (
         <div className="card">
           <p className="text-sm font-medium text-gray-900 mb-3 break-words">{title}</p>
           <BlockScanReview
+            key={groupId}
             word
             result={result}
             examTotal={examTotal}
             saving={save.isPending}
             onStartOver={startAgain}
+            aiOff={aiOff}
+            onReadWithAI={page?.free ? readWithAI : null}
             onAccept={(kept) => save.mutate(kept)}
           />
         </div>
@@ -192,11 +187,11 @@ export default function WordPaperPage() {
         <div className="card text-center py-12 space-y-3" role="status">
           <Spinner size="md" className="mx-auto" />
           <p className="text-sm font-medium text-gray-900">Reading {file?.name}</p>
-          <p className="text-sm text-gray-500">This takes about a minute. Please keep this page open.</p>
+          <p className="text-sm text-gray-500">{wait} Please keep this page open.</p>
           {statusFailed && <Button variant="secondary" onClick={() => refetch()}>Check again</Button>}
         </div>
       ) : (
-        <form className="card space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) upload.mutate() }}>
+        <form className="card space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready) upload.mutate(false) }}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Class" required>
               <ClassSelector
@@ -235,23 +230,31 @@ export default function WordPaperPage() {
           <Field label="Paper title" required>
             <input className="input w-full" maxLength={250} value={title} onChange={(e) => setTypedTitle(e.target.value || null)} />
           </Field>
-          <Field label="Word file" required hint="A .docx file, 10 MB at most. The file itself is not kept; only its questions and pictures are.">
+          <Field label="Word or PDF file" required hint="A .docx or .pdf file, 10 MB and 15 PDF pages at most. Choose several to upload them together. The file itself is not kept; only its questions and pictures are.">
             <input
               type="file"
-              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="block w-full text-sm"
-              onChange={(e) => chooseFile(e.target.files?.[0])}
+              multiple
+              onChange={(e) => chooseFiles(e.target.files)}
             />
           </Field>
           <p className="text-sm text-gray-500">
-            Best for typed papers. If the pages are mostly pictures or drawings, the photo scan in the Paper Builder works better.
+            If you have both, upload the Word file: its wording is copied exactly. A PDF in Urdu, or a scanned one, is read by AI, so proofread it.
           </p>
+          {offerAI && (
+            <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-amber-50 border border-amber-200" role="alert">
+              <p className="flex-1 min-w-[12rem] text-sm text-amber-800">This file could not be read without AI.{aiOff && ` ${AI_OFF}`}</p>
+              <Button type="button" size="sm" disabled={!ready || aiOff} onClick={() => upload.mutate(true)}>Read with AI</Button>
+            </div>
+          )}
           <div className="flex justify-end gap-3">
             <Button type="button" variant="secondary" onClick={() => navigate('/academics/papers')}>Cancel</Button>
             <Button type="submit" disabled={!ready}>Read the paper</Button>
           </div>
         </form>
       )}
+      <ConfirmModalRoot />
     </div>
   )
 }

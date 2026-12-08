@@ -8,6 +8,7 @@ import { useToast } from '../../components/Toast'
 import Spinner from '../../components/ui/Spinner'
 import { useAuth } from '../../contexts/AuthContext'
 import { schoolDateStr } from '../../utils/schoolTime'
+import StaffAttendanceMonth from './StaffAttendanceMonth'
 
 const STATUS_OPTIONS = [
   { value: '', label: '-- Select --' },
@@ -141,7 +142,7 @@ function StaffAttendanceAdminView() {
   const [hasChanges, setHasChanges] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
-  const [viewMode, setViewMode] = useState('mark') // 'mark' | 'summary'
+  const [viewMode, setViewMode] = useState('mark') // 'mark' | 'month' | 'summary'
   const [summaryRange, setSummaryRange] = useState(() => {
     const end = new Date()
     const start = new Date()
@@ -312,6 +313,7 @@ function StaffAttendanceAdminView() {
       }
       await hrApi.bulkMarkAttendance({ records, date: selectedDate })
       queryClient.invalidateQueries({ queryKey: ['hrAttendance', selectedDate] })
+      queryClient.invalidateQueries({ queryKey: ['hrAttendanceMonth'] })
       queryClient.invalidateQueries({ queryKey: ['hrDashboardStats'] })
       setSaveMsg(`Saved attendance for ${records.length} staff member(s).`)
       showSuccess(`Saved attendance for ${records.length} staff member(s).`)
@@ -362,6 +364,12 @@ function StaffAttendanceAdminView() {
             Daily Mark
           </button>
           <button
+            onClick={() => setViewMode('month')}
+            className={`px-3 py-1.5 text-sm rounded-lg ${viewMode === 'month' ? 'bg-primary-600 text-white' : TONE.neutral}`}
+          >
+            Monthly
+          </button>
+          <button
             onClick={() => setViewMode('summary')}
             className={`px-3 py-1.5 text-sm rounded-lg ${viewMode === 'summary' ? 'bg-primary-600 text-white' : TONE.neutral}`}
           >
@@ -369,7 +377,7 @@ function StaffAttendanceAdminView() {
           </button>
 </>} />
 
-      {viewMode === 'mark' ? (
+      {viewMode === 'month' ? <StaffAttendanceMonth /> : viewMode === 'mark' ? (
         <>
           {/* Date Navigation */}
           <div className="card mb-4 flex flex-col sm:flex-row items-center gap-3">

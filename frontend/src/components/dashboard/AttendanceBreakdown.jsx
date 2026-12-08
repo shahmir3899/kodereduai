@@ -8,10 +8,26 @@ const SEGMENTS = [
   { key: 'not_marked_count', label: 'Not marked', bar: 'bg-gray-400' },
 ]
 
+// Students whose class has school that day. A payload cached before class off days were counted
+// has no expected_count, so everyone counts as expected.
+export const expectedStudents = (report) => report?.expected_count ?? report?.total_students ?? 0
+
 export default function AttendanceBreakdown({ report }) {
-  const total = report?.total_students || 0
+  const total = expectedStudents(report)
+  const off = report?.off_count ?? 0
   // `?? 0` keeps a payload cached before this field existed from rendering NaN.
   const value = (key) => report?.[key] ?? 0
+
+  const offLine = (report?.off_classes || []).map((o) => `${o.classes.join(', ')} (${o.reason})`).join('; ')
+
+  if (off > 0 && total === 0) {
+    return (
+      <>
+        <p className="text-sm text-gray-600">All classes are off.</p>
+        {offLine && <p className="mt-1 text-xs text-gray-500 break-words">{offLine}</p>}
+      </>
+    )
+  }
 
   return (
     <>
@@ -34,7 +50,14 @@ export default function AttendanceBreakdown({ report }) {
             {s.label}: {value(s.key)}
           </span>
         ))}
+        {off > 0 && (
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-sky-300" />
+            Off: {off}
+          </span>
+        )}
       </div>
+      {off > 0 && offLine && <p className="mt-2 text-xs text-gray-500 break-words">Classes off: {offLine}</p>}
     </>
   )
 }

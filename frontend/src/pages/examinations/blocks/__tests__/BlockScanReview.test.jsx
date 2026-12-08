@@ -96,6 +96,16 @@ describe('BlockScanReview', () => {
     expect(screen.getByRole('button', { name: 'Add 0 to the paper' })).toBeDisabled()
   })
 
+  it('offers to renumber a Word paper whose numbers repeat', async () => {
+    const onAccept = vi.fn()
+    const word = { ...result, blocks: [result.blocks[0], { ...result.blocks[1], label: '1' }, { ...result.blocks[2], label: '1' }] }
+    renderReview({ word: true, pages: [], result: word, onAccept })
+    fireEvent.click(await screen.findByRole('button', { name: 'Renumber 1, 2, 3' }))
+    expect(screen.queryByRole('button', { name: 'Renumber 1, 2, 3' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Save paper/ }))
+    expect(onAccept.mock.calls[0][0].map((b) => b.label)).toEqual([undefined, '1', '2'])
+  })
+
   it('lets the number and marks of a Word paper be fixed, and checks the exam total', async () => {
     const onAccept = vi.fn()
     const word = { ...result, blocks: [

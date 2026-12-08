@@ -109,7 +109,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/attendance/uploads/{id}/test_image/ | |
 | GET | /api/attendance/records/ | class_obj, student, date, status, academic_year |
 | GET | /api/attendance/records/{id}/ | |
-| GET | /api/attendance/records/daily_report/ | date, class_obj |
+| GET | /api/attendance/records/daily_report/ | date, academic_year. `total_students` is everyone enrolled; `expected_count` leaves out students whose class or section is off that day (`off_count`; `off_classes` = `[{reason, classes}]`). Measure attendance against `expected_count`; the present/absent/leave/not-marked counts exclude off classes. `is_off_day` is the whole school only. |
 | GET | /api/attendance/records/chronic_absentees/ | |
 | GET | /api/attendance/records/accuracy_stats/ | |
 | GET | /api/attendance/records/threshold_status/ | Current AI thresholds, auto_tune status, tune_history |
@@ -216,6 +216,8 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET/POST | /api/hr/attendance/ | date, staff |
 | POST | /api/hr/attendance/bulk_mark/ | |
 | GET | /api/hr/attendance/summary/ | |
+| GET | /api/hr/attendance/month/ | year, month (default this month; a future month is refused), department, staff_member, search. One row per person with a cell per day, totals, rate and the change from the month before. Non-admins get their own row only |
+| GET | /api/hr/attendance/month_export/ | As month/, plus file=pdf (default) or xlsx |
 | GET/POST | /api/hr/appraisals/ | |
 | GET | /api/hr/teacher-performance/ | start, end (YYYY-MM-DD; default this month). Admin, principal. Ranked list, no missed items. A whole past month that was frozen returns the snapshot (`snapshot: true`, `frozen_at`) |
 | GET | /api/hr/teacher-performance/{staff_id}/ | start, end. Admin, principal. One teacher with per-measure missed items and `info` (not scored) |
@@ -323,7 +325,10 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | POST | /api/examinations/exam-papers/create_from_lessons/ | | Create paper from lesson plans. Body: {lesson_plan_ids, class_id, subject_id, paper_title, instructions, total_marks, duration_minutes} |
 | GET | /api/examinations/exam-papers/{id}/generate-pdf/ | | Generate PDF of exam paper |
 | GET/POST | /api/examinations/exam-papers/{id}/marking/ | | "Use for marks entry". GET: the paper's questions and the exams it can serve. POST {rows, exam_subjects: [ids]}: saved to all of them or none |
-| POST | /api/examinations/paper-uploads/upload-docx/ | | A finished Word paper. Multipart {file (.docx, 10 MB), class_obj, subject}. Read in the background: poll `paper-uploads/group-status/?group_id=…&total_pages=1`. The file is not kept |
+| POST | /api/examinations/paper-uploads/upload-docx/ | | A finished Word or PDF paper. Multipart {file (.docx or .pdf, 10 MB, 15 PDF pages), class_obj, subject, ai}. A Word file or a PDF of English text is read without AI unless ai=1; an Urdu, mixed or scanned PDF uses AI. Read in the background: poll `paper-uploads/group-status/?group_id=…&total_pages=1`; a page's `free: true` there means it was read (or tried) without AI, so "Read with AI" can be offered. The file is not kept |
+| GET/POST | /api/examinations/paper-uploads/ai-status/ | | {available, detail}: whether "Read with AI" can be used. Off for an hour after Gemini answers 401, 402 or 403; meanwhile upload-docx refuses (400) a file that needs AI. POST (super admin only) asks Google again |
+| POST | /api/examinations/paper-uploads/inspect-docx/ | | Which class and subject a Word or PDF paper is for, guessed from its heading and name. Multipart {file}. Returns {class_obj, subject}, null when it cannot tell. Saves nothing |
+| GET | /api/examinations/exam-papers/exam-status/ | group or for_exam | Which subjects of an exam have a paper. Each row's `state`: missing, empty, draft, ready |
 | POST | /api/examinations/exam-papers/review-questions/ | | Grammar/spelling review. Body: {questions: [text1, text2]} |
 | **WORKSHEETS (NEW — 2026-09)** | | | |
 | GET/POST | /api/examinations/worksheets/ | class_obj, subject, status, tested_topics, search, is_active | List/create worksheets. No exam/total_marks/duration_minutes fields (unlike exam-papers) |

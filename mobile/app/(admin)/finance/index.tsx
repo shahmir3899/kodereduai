@@ -146,7 +146,6 @@ export default function FinanceDashboard() {
 
       <View style={styles.gap} />
       <MonthlyFeeCollectionCard summary={fee.data} loading={fee.isLoading} onDetails={() => go(routeFor('admin', '/finance/fees'))} />
-      <FeeOverviewCard />
       <AnnualFeeCard summary={annual.data} loading={annual.isLoading} onDetails={() => router.push({ pathname: '/(admin)/finance/fee-overview', params: { feeType: 'ANNUAL' } } as Href)} />
 
       <AccountBalancesCard
@@ -157,6 +156,7 @@ export default function FinanceDashboard() {
         onOpen={(account, schoolId) => setPreview({ account, schoolId: schoolId ?? null })}
         onManage={!isPrincipal ? () => go(routeFor('admin', '/finance/accounts')) : undefined}
       />
+      <FeeOverviewCard />
 
       <Text style={styles.section}>Expense breakdown</Text>
       {range ? <ExpenseBreakdownCard categories={cats.data?.categories} total={cats.data?.total} loading={cats.isLoading} /> : <Card><Text style={styles.hint}>Pick a period.</Text></Card>}

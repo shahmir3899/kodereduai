@@ -1,8 +1,7 @@
-import Constants from 'expo-constants';
-
-// Aura ships dark in the app, like on the web. A build turns it on with EXPO_PUBLIC_ASSISTANT_ENABLED=true
-// (the server still decides per school and per role through /capabilities/).
+// Aura is on in every build; the server still decides per school and per role through /capabilities/.
+// On is the default in code, not a build value: Metro reuses cached code when only an EXPO_PUBLIC_ value
+// changes, which is how the 2026-12-01 APK shipped with Aura off. EXPO_PUBLIC_ASSISTANT_ENABLED=false
+// (with Metro's cache cleared) turns a single build off.
 export function assistantEnabled(): boolean {
-  const extra = (Constants.expoConfig?.extra ?? {}) as Record<string, unknown>;
-  return String(process.env.EXPO_PUBLIC_ASSISTANT_ENABLED ?? extra.assistantEnabled ?? 'false').toLowerCase() === 'true';
+  return String(process.env.EXPO_PUBLIC_ASSISTANT_ENABLED ?? 'true').toLowerCase() !== 'false';
 }

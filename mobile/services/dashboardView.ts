@@ -1,5 +1,5 @@
 // Pure helpers for the dashboard cards; port of the web's AttendanceBreakdown / MonthlyFeeCollectionCard.
-import type { AttendanceSection, FinanceSection } from './adminDashboard';
+import { expectedStudents, type AttendanceSection, type FinanceSection } from './adminDashboard';
 
 export type SegmentKey = 'present_count' | 'leave_count' | 'absent_count' | 'not_marked_count';
 
@@ -16,11 +16,17 @@ export interface Segment { key: SegmentKey; label: string; count: number; pct: n
 
 // `?? 0` keeps a payload cached before a field existed from turning into NaN.
 export function attendanceSegments(a: Pick<AttendanceSection, 'total_students'> & Partial<AttendanceSection> | null | undefined): Segment[] {
-  const total = a?.total_students ?? 0;
+  const total = expectedStudents(a);
   return ATTENDANCE_SEGMENTS.map(({ key, label }) => {
     const count = a?.[key] ?? 0;
     return { key, label, count, pct: total > 0 ? Math.min(100, (count / total) * 100) : 0 };
   });
+}
+
+// "Class 1, Class 2 (Exam Break)", or null when every class has school.
+export function offClassesLine(a: Partial<AttendanceSection> | null | undefined): string | null {
+  const line = (a?.off_classes ?? []).map((o) => `${o.classes.join(', ')} (${o.reason})`).join('; ');
+  return (a?.off_count ?? 0) > 0 && line ? line : null;
 }
 
 export interface FeeBreakdown {
@@ -41,10 +47,11 @@ export function feeBreakdown(f: (FinanceSection & { paid_count?: number }) | nul
 export const money = (n: number | string | null | undefined) => `PKR ${Math.round(Number(n || 0)).toLocaleString()}`;
 
 // The header on the home screen: "Wed 30 Oct" style label for the day being viewed.
-export function dayHero(opts: { isOffDay: boolean; offTypes?: string[]; rate: number | null; present: number; total: number }): {
+export function dayHero(opts: { isOffDay: boolean; offTypes?: string[]; allOff?: boolean; rate: number | null; present: number; total: number }): {
   tone: 'blue' | 'green' | 'gray'; title: string; subtitle?: string;
 } {
   if (opts.isOffDay) return { tone: 'gray', title: 'No school today', subtitle: opts.offTypes?.length ? opts.offTypes.join(', ') : undefined };
+  if (opts.allOff) return { tone: 'gray', title: 'All classes are off' };
   if (opts.rate == null) return { tone: 'blue', title: 'Attendance not marked yet' };
   return {
     tone: opts.rate >= 90 ? 'green' : 'blue',

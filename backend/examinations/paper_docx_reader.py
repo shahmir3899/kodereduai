@@ -22,7 +22,8 @@ MAX_PIXELS = 40_000_000
 LARGE_WIDTH, LARGE_HEIGHT = 3_600_000, 1_440_000
 
 MSG_NOT_DOCX = 'This is not a Word .docx file. In Word choose File, Save As, "Word Document (.docx)" and upload that.'
-MSG_TOO_BIG = 'The Word file is too big (10 MB at most). Make its pictures smaller and try again.'
+MSG_NOT_PAPER = 'Choose a Word .docx or PDF file. For an older Word file choose File, Save As, "Word Document (.docx)".'
+MSG_TOO_BIG = 'The file is too big (10 MB at most). Make its pictures smaller and try again.'
 MSG_UNREADABLE = 'This Word file could not be opened. Open it in Word, save it again as .docx and retry.'
 MSG_TOO_LONG = 'This Word file is too long to be one paper. Upload one paper at a time.'
 MSG_EMPTY = 'No text was found in this Word file. If its pages are pictures, use the photo scan instead.'
@@ -48,6 +49,9 @@ class WordPaper:
         self.lines: List[str] = []
         self.pictures: Dict[int, bytes] = {}
         self.large: set = set()
+        self.floating: set = set()  # pictures laid over the page, perhaps over another picture
+        self.tables = 0
+        self.bidi_tables: set = set()  # which tables (0, 1, 2...) Word draws right to left
 
     @property
     def text(self) -> str:
@@ -186,13 +190,70 @@ def _latex(node) -> str:
     return out
 
 
+# Private-use characters round underlined words; a teacher cannot type them. Two others are maths in html_sanitize.
+U_OPEN, U_CLOSE = '\ue002', '\ue003'
+_LONG_GAP = re.compile(r'_{80,}|ـ{200,}')
+GAP_LINE = 66   # underscores across a printed page when its size is not known
+KASHIDA_LINE = 150  # the Urdu stretching letter is much narrower
+
+
+def _underlined(run) -> bool:
+    u = run.find(f'{W}rPr/{W}u')
+    return u is not None and u.get(W + 'val') not in ('none', '0', 'false')
+
+
+def _empty_shape(shape) -> bool:
+    return (shape.find(f'.//{W}txbxContent') is None
+            and shape.find(f'.//{V}imagedata') is None)
+
+
+def _unseen(shape) -> bool:
+    return shape.get('stroked') in ('f', 'false')
+
+
+def _box_height(shape) -> int:
+    """In points."""
+    found = re.search(r'(?:^|;)height:([\d.]+)(pt|in)?', shape.get('style') or '')
+    if found:
+        return round(float(found.group(1)) * (72 if found.group(2) == 'in' else 1))
+    for parent in shape.iterancestors():
+        if str(parent.tag).endswith(('}inline', '}anchor')):
+            extent = next((c for c in parent if str(c.tag).endswith('}extent')), None)
+            return _int(extent.get('cy'), 0) // 12700 if extent is not None else 0
+    return 0
+
+
+def _exact(text: str, per_line: float = GAP_LINE) -> str:
+    text = text.replace(U_CLOSE + U_OPEN, '')
+    # Underlined spaces are a blank to write on; an underlined blank, a sign or a whole line is decoration.
+    text = re.sub(f'{U_OPEN}([^{U_CLOSE}]*){U_CLOSE}', _underline, text)
+    words = re.sub(r'\[[^\]]*\]|[\s_.:;\-\u0640]', '', text)
+    if re.fullmatch(f'{U_OPEN}[^{U_CLOSE}]*{U_CLOSE}', words):
+        text = text.replace(U_OPEN, '').replace(U_CLOSE, '')
+    return _LONG_GAP.sub(lambda m: ' '.join(
+        ['____'] * max(round(len(m[0]) / (per_line if m[0][0] == '_' else KASHIDA_LINE)), 1)), text)
+
+
+def _underline(match) -> str:
+    inner = match.group(1)
+    if not inner.strip():
+        return '____' if len(inner.replace('\t', '    ')) >= 4 else inner
+    words = re.match(r'(\s*)([^_\u0640]*?[^\W_][^_\u0640]*?)(\s*(?:[_\u0640].*)?)$', inner, re.S)
+    if not words or '[' in words.group(2) or '$' in words.group(2):
+        return inner
+    return f'{words.group(1)}{U_OPEN}{words.group(2)}{U_CLOSE}{words.group(3)}'
+
+
 class _Reader:
-    def __init__(self, archive: zipfile.ZipFile):
+    def __init__(self, archive: zipfile.ZipFile, exact: bool = False):
         self.archive = archive
+        self.exact = exact
         self.names = set(archive.namelist())
         self.paper = WordPaper()
         self.rels = self._relationships()
-        self.picture_numbers: Dict[str, int] = {}
+        # (file, crop): a picture cropped in two ways is two pictures.
+        self.picture_numbers: Dict[tuple, int] = {}
+        self.page_width, self.text_size = 468.0, 22
         self.numbering = _Numbering(
             _parse(archive.read('word/numbering.xml')) if 'word/numbering.xml' in self.names else None,
             _parse(archive.read('word/styles.xml')) if 'word/styles.xml' in self.names else None)
@@ -211,8 +272,29 @@ class _Reader:
     def read(self) -> WordPaper:
         body = _parse(self.archive.read('word/document.xml')).find(W + 'body')
         if body is not None:
+            if self.exact:
+                self.measure(body)
             self.blocks(body)
         return self.paper
+
+    def measure(self, body) -> None:
+        """The width to write on (points) and the usual letter size (half points): they say how many _ fill a line."""
+        page, margin = (next(iter(body.iter(W + name)), None) for name in ('pgSz', 'pgMar'))
+        if page is not None and margin is not None:
+            width = _int(page.get(W + 'w'), 0) - _int(margin.get(W + 'left'), 0) - _int(margin.get(W + 'right'), 0)
+            self.page_width = width / 20 if width > 2000 else self.page_width
+        if 'word/styles.xml' in self.names:
+            styles = _parse(self.archive.read('word/styles.xml'))
+            size = styles.find(f'{W}docDefaults/{W}rPrDefault/{W}rPr/{W}sz')
+            self.text_size = _int(size.get(W + 'val'), 20) if size is not None else 20
+
+    def per_line(self, p) -> float:
+        run = next((r for r in p.iter(W + 'r') if '____' in ''.join(t.text or '' for t in r.iter(W + 't'))), None)
+        size = run.find(f'{W}rPr/{W}sz') if run is not None else None
+        indent = p.find(f'{W}pPr/{W}ind')
+        left = _int(indent.get(W + 'left'), 0) / 20 if indent is not None else 0
+        points = (_int(size.get(W + 'val'), 22) if size is not None else self.text_size) / 2
+        return max((self.page_width - left) / (points * 0.5), 30)
 
     # ---- blocks: paragraphs and tables
 
@@ -221,6 +303,10 @@ class _Reader:
             if e.tag == W + 'p':
                 self.paper.lines.extend(self.paragraph(e))
             elif e.tag == W + 'tbl':
+                bidi = e.find(f'{W}tblPr/{W}bidiVisual')
+                if bidi is not None and bidi.get(W + 'val') not in ('0', 'false', 'off'):
+                    self.paper.bidi_tables.add(self.paper.tables)
+                self.paper.tables += 1
                 self.paper.lines.extend(['<table>'] + self.table(e) + ['</table>'])
             elif e.tag in (W + 'sdt', W + 'sdtContent', W + 'ins', W + 'customXml'):
                 self.blocks(e)
@@ -253,6 +339,8 @@ class _Reader:
     def paragraph(self, p) -> List[str]:
         boxes: List[str] = []
         text = self.inline(p, boxes)
+        if self.exact:
+            text = _exact(text, self.per_line(p))
         # Long runs of spaces, tabs and underscores are how Word papers draw gaps: one is enough to show it.
         text = re.sub(r'[  ]{3,}', '   ', text)
         text = re.sub(r'_{4,}|ـ{6,}|(?:\.\s?){6,}|…{2,}', '____', text)
@@ -289,6 +377,11 @@ class _Reader:
                 out += self.picture(e.get(R + 'id'))
             elif tag == A + 'prstGeom':
                 shape = e.get('prst') or ''
+                drawn = next((a for a in e.iterancestors() if str(a.tag).endswith('}wsp')), None)
+                if self.exact and shape in ('rect', 'roundRect') and drawn is not None and drawn.find(f'.//{W}txbxContent') is None:
+                    unseen = e.getparent().find(f'{A}ln/{A}noFill') is not None
+                    out += '[cover]' if unseen else f'[abox {_box_height(e)}]'
+                    continue
                 # A picture has a "rect" outline of its own; only drawn shapes are worth naming.
                 if not any(str(a.tag).endswith('}pic') for a in e.iterancestors()):
                     out += '[line]' if 'onnector' in shape or shape == 'line' else f'[shape {shape}]'
@@ -299,6 +392,16 @@ class _Reader:
                     boxes.append('[box: ' + ' / '.join(inner) + ']')
             elif tag == W + 'r' and e.find(f'{W}rPr/{W}vanish') is not None:
                 continue
+            elif self.exact and tag == W + 'r' and _underlined(e):
+                out += U_OPEN + self.inline(e, boxes) + U_CLOSE
+            elif self.exact and tag in (V + 'rect', V + 'roundrect') and _empty_shape(e):
+                # A white box with no edge hides part of what is under it.
+                out += f'[abox {_box_height(e)}]' if not _unseen(e) else '[cover]' if e.get('filled') not in ('f', 'false') else ''
+            elif self.exact and tag in (V + 'oval', V + 'shape', V + 'polyline') and _empty_shape(e) and not _unseen(e):
+                # A plain straight line is a border; an arrow is part of the question.
+                plain = re.search(r'_t32$', e.get('type') or '') and not any(
+                    s.get('endarrow') or s.get('startarrow') for s in e.iter(V + 'stroke'))
+                out += '' if plain else '[shape drawn]'
             # Fallback repeats the drawing for old versions of Word; deleted and moved-away text is not on the page.
             elif tag in (MC + 'Fallback', W + 'del', W + 'moveFrom', W + 'pPr', W + 'rPr', W + 'instrText'):
                 continue
@@ -315,22 +418,41 @@ class _Reader:
                         and _int(extent.get('cy'), 0) >= LARGE_HEIGHT)
         return False
 
+    @staticmethod
+    def _crop_of(blip) -> Optional[tuple]:
+        """What Word's crop tool hides, as (left, top, right, bottom) shares of the picture, or None. The file keeps the
+        whole picture: many teachers paste a screenshot and crop it to one drawing (2026-12-08)."""
+        rect = blip.getparent().find(A + 'srcRect') if blip is not None and blip.getparent() is not None else None
+        if rect is None:
+            return None
+        # Thousandths of a percent; below zero is a margin added round the picture.
+        edges = tuple(max(_int(rect.get(side), 0), 0) / 100_000 for side in 'ltrb')
+        left, top, right, bottom = edges
+        return edges if any(edges) and left + right < 0.99 and top + bottom < 0.99 else None
+
     def picture(self, rel_id: Optional[str], blip=None) -> str:
         path = self.rels.get(rel_id or '')
         if not path or path not in self.names:
             return '[picture]'
-        if path not in self.picture_numbers:
+        crop = self._crop_of(blip)
+        key = (path, crop)
+        if key not in self.picture_numbers:
             number = len(self.picture_numbers) + 1
-            self.picture_numbers[path] = number
-            self.paper.pictures[number] = self.archive.read(path)
-        number = self.picture_numbers[path]
+            self.picture_numbers[key] = number
+            data = self.archive.read(path)
+            self.paper.pictures[number] = cut_picture(data, crop) or data if crop else data
+        number = self.picture_numbers[key]
         if blip is not None and self._is_large(blip):
             self.paper.large.add(number)
+        if blip is not None and any(str(a.tag).endswith('}anchor') and any(str(c.tag).endswith('}wrapNone') for c in a)
+                                    for a in blip.iterancestors()):
+            self.paper.floating.add(number)
         return f'[pic {number}]'
 
 
-def read_docx(data: bytes) -> WordPaper:
-    """Raises DocxError with a message for the teacher."""
+def read_docx(data: bytes, exact: bool = False) -> WordPaper:
+    """Raises DocxError with a message for the teacher. ``exact`` is for reading by rules: it also marks underlined words
+    (U_OPEN, U_CLOSE) and empty boxes ([abox <height in points>]), and gives a long gap one ____ for each line it fills."""
     if len(data) > MAX_FILE_BYTES:
         raise DocxError(MSG_TOO_BIG)
     try:
@@ -343,7 +465,7 @@ def read_docx(data: bytes) -> WordPaper:
     if len(entries) > MAX_ENTRIES or sum(e.file_size for e in entries) > MAX_UNPACKED_BYTES:
         raise DocxError(MSG_TOO_BIG)
     try:
-        paper = _Reader(archive).read()
+        paper = _Reader(archive, exact).read()
     except (etree.XMLSyntaxError, zipfile.BadZipFile, KeyError, RuntimeError, OSError, ValueError):
         raise DocxError(MSG_UNREADABLE)
     if len(re.sub(r'\[[^\]]*\]|</?table>|[\s|_/]', '', paper.text)) < 20:
@@ -351,6 +473,26 @@ def read_docx(data: bytes) -> WordPaper:
     if len(paper.text) > MAX_TEXT:
         raise DocxError(MSG_TOO_LONG)
     return paper
+
+
+def cut_picture(data: bytes, edges: tuple) -> Optional[bytes]:
+    """The picture without ``edges`` (left, top, right, bottom shares) as a PNG, or None when it cannot be cut."""
+    from PIL import Image
+    try:
+        image = Image.open(io.BytesIO(data))
+        if image.format in ('WMF', 'EMF') or image.width * image.height > MAX_PIXELS:
+            return None
+        left, top, right, bottom = edges
+        box = (round(image.width * left), round(image.height * top),
+               round(image.width * (1 - right)), round(image.height * (1 - bottom)))
+        if box[2] - box[0] < 2 or box[3] - box[1] < 2:
+            return None
+        buffer = io.BytesIO()
+        image.convert('RGBA').crop(box).save(buffer, format='PNG')
+        return buffer.getvalue()
+    except Exception:
+        # Any broken or unknown picture: the caller falls back to the whole one.
+        return None
 
 
 def picture_jpeg(data: bytes, max_side: int) -> Optional[bytes]:

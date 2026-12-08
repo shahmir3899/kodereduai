@@ -103,14 +103,16 @@ def _sections_for_reads(ctx):
 
 # ── reads ────────────────────────────────────────────────────────────────────
 
+def _is_off(ctx, sc, day):
+    """Per section: the first section's exam break used to call the whole school off."""
+    from academic_sessions.calendar_rules import is_off_day_for_date
+    return is_off_day_for_date(ctx.school_id, day, class_id=sc.class_obj_id, session_class_id=sc.id)
+
+
 def get_unmarked_attendance(ctx, date=None):
     day = _day(date)
-    from academic_sessions.calendar_rules import is_off_day_for_date
-
     all_sections = _sections_for_reads(ctx)
-    # Per section: the first section's exam break used to call the whole school off.
-    sections = [sc for sc in all_sections if not is_off_day_for_date(
-        ctx.school_id, day, class_id=sc.class_obj_id, session_class_id=sc.id)]
+    sections = [sc for sc in all_sections if not _is_off(ctx, sc, day)]
     if all_sections and not sections:
         return {'date': day, 'note': 'School is off on this date.', 'not_marked': [], 'partly_marked': []}
     not_marked, partial = [], []
@@ -131,15 +133,22 @@ def get_unmarked_attendance(ctx, date=None):
 def get_attendance_summary_school(ctx, date=None):
     day = _day(date)
     totals = {'PRESENT': 0, 'ABSENT': 0, 'LEAVE': 0}
-    enrolled = 0
+    enrolled = expected = 0
+    off_classes = []
     for sc in _sections_for_reads(ctx):
         roster = _roster(ctx, sc, day)
         enrolled += len(roster)
+        if _is_off(ctx, sc, day):
+            if roster:
+                off_classes.append(lc.section_label(sc))
+            continue
+        expected += len(roster)
         for status in _existing(ctx, roster, day).values():
             totals[status] = totals.get(status, 0) + 1
     marked = sum(totals.values())
-    return {'date': day, 'enrolled': enrolled, 'present': totals['PRESENT'], 'absent': totals['ABSENT'], 'leave': totals['LEAVE'],
-            'not_marked': max(enrolled - marked, 0), 'marked_percent': round(100 * marked / enrolled, 1) if enrolled else None}
+    return {'date': day, 'enrolled': enrolled, 'expected': expected, 'off': enrolled - expected,
+            'off_classes': off_classes, 'present': totals['PRESENT'], 'absent': totals['ABSENT'], 'leave': totals['LEAVE'],
+            'not_marked': max(expected - marked, 0), 'marked_percent': round(100 * marked / expected, 1) if expected else None}
 
 
 def get_class_attendance(ctx, class_name=None, section=None, date=None):

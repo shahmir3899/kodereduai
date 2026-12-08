@@ -6,9 +6,9 @@ Built-in activity designs still in their exact shape are one picture, exactly as
 import io
 from typing import Any, Dict, List
 
-from ..html_sanitize import sanitize_for_docx, sanitize_for_docx_math
+from ..html_sanitize import sanitize_for_docx, sanitize_for_docx_runs
 from . import parts_scenes
-from .parts import list_items
+from .parts import list_items, table_cells
 from .parts_html import true_size, DRAWING_HEIGHTS_MM, Ctx, column_key, entries_of, option_columns, option_key, printed_columns, printed_words
 from .scene import to_png
 from .text_blocks import BLANK, _add_lines, _bottom_rule, _no_borders, _part_paragraph, _picture_png, _rich_pieces, part_label
@@ -72,7 +72,7 @@ def _first_text(parts: List[Dict[str, Any]]):
 
 def _blanked(part: Dict[str, Any]) -> str:
     gap = BLANKS.get(part.get('blank_style') or 'line', BLANKS['line'])
-    text, found = BLANK.subn(gap, sanitize_for_docx_math(str(part.get('text') or '')))
+    text, found = BLANK.subn(gap, sanitize_for_docx_runs(str(part.get('text') or '')))
     return text if found else f'{text} {gap}'
 
 
@@ -210,7 +210,7 @@ def _columns(container, part, ctx) -> None:
             if part.get('dots') and c > 0:
                 paragraph.add_run('•  ')
             if isinstance(entry, dict) and entry.get('kind') == 'text':
-                _add_lines(paragraph, sanitize_for_docx_math(str(entry.get('text') or '')).strip())
+                _add_lines(paragraph, sanitize_for_docx_runs(str(entry.get('text') or '')).strip())
             elif isinstance(entry, dict):
                 render_part_docx(cell, entry, ctx)
             if part.get('dots') and c < len(columns) - 1:
@@ -219,7 +219,7 @@ def _columns(container, part, ctx) -> None:
 
 def _table(container, part, ctx) -> None:
     from docx.shared import Mm, Pt
-    rows = [r for r in part.get('cells') or [] if isinstance(r, list)]
+    rows = table_cells(part)
     if not rows:
         return
     cols = max(len(r) for r in rows)
@@ -262,6 +262,9 @@ def _frame(container, part, ctx) -> None:
     children = part.get('children') or []
     if (part.get('style') or 'solid') == 'none':
         render_parts_docx(container, children, ctx)
+        if isinstance(part.get('height'), int) and not children:
+            # Blank space to work in.
+            container.add_paragraph().paragraph_format.space_after = Pt(part['height'] * MM_PER_UNIT * 2.83)
         return
     table = _grid_table(container, 1, 1, borders=True)
     cell = table.cell(0, 0)
@@ -342,7 +345,7 @@ def _options(container, part, ctx) -> None:
     style = part.get('style') or 'plain'
     if style == 'inline':
         sep = '، ' if ctx.rtl else ' / '
-        _add_lines(container.add_paragraph(), sep.join(sanitize_for_docx_math(str(o.get('text') or '')).strip() for o in options))
+        _add_lines(container.add_paragraph(), sep.join(sanitize_for_docx_runs(str(o.get('text') or '')).strip() for o in options))
         return
     columns = len(options) if style == 'boxed' else option_columns(part, options)
     rows = (len(options) + columns - 1) // columns
@@ -359,7 +362,7 @@ def _options(container, part, ctx) -> None:
             paragraph.add_run(f'( {key or i + 1} ) ')
         elif key:
             paragraph.add_run(f'{key}. ').bold = True
-        _add_lines(paragraph, sanitize_for_docx_math(str(option.get('text') or '')).strip())
+        _add_lines(paragraph, sanitize_for_docx_runs(str(option.get('text') or '')).strip())
         picture = _picture_png(ctx.store, option.get('picture'))
         if picture:
             paragraph.add_run().add_picture(picture, width=Mm(22))

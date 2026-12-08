@@ -14,10 +14,10 @@ from typing import Any, Dict, List, Optional
 import requests
 from django.conf import settings
 
-from .paper_blocks.registry import LAYOUT_BLOCKS
-from .paper_docx_reader import DocxError, picture_jpeg, printed_questions, read_docx
-from .paper_ocr_processor import MSG_AI_BUSY
-from .paper_scan_blocks import ScanError, _gemini_picture, _PictureResolver, _unwrap_math, _UploadBuffer, ask_gemini, clean_result
+from .paper_blocks.registry import LAYOUT_BLOCKS, validate_block
+from .paper_docx_reader import DocxError, cut_picture, picture_jpeg, printed_marks, printed_questions, read_docx
+from .paper_ocr_processor import MSG_AI_BUSY, MSG_GENERIC_FAILURE
+from .paper_scan_blocks import BOX_SCALE, MAX_CROPS_PER_PAGE, ScanError, _gemini_picture, _PictureResolver, _unwrap_math, _UploadBuffer, ask_gemini, clean_result
 from .paper_scan_parts import SHAPE_PARTS, build_parts_prompt
 
 logger = logging.getLogger(__name__)
@@ -25,17 +25,18 @@ logger = logging.getLogger(__name__)
 # The model sees small copies, enough to tell a logo or a tick from a drawing in a question.
 MAX_PICTURES_SHOWN = 40
 SHOWN_SIDE, LARGE_SIDE, STORED_SIDE = 320, 1500, 1000
-MSG_NO_QUESTIONS = 'No questions could be read from this Word file.'
-MSG_FAILED = 'We could not read this Word file. Please try again.'
+MSG_NO_QUESTIONS = 'No questions could be read from this file.'
+MSG_FAILED = 'We could not read this file. Please try again.'
 
 
 class _WordPictures(_PictureResolver):
-    """``{"pic": 3}`` is the third picture in the file, saved once however often the paper uses it."""
+    """``{"pic": 3}`` is the third picture in the file, saved once however often the paper uses it. With a "crop" it is one
+    drawing inside that picture (a sheet of drawings, or a scan of whole questions)."""
 
     def __init__(self, pictures: Dict[int, bytes], school_id: Optional[int]):
         super().__init__('', school_id, b'')
         self.word_pictures = pictures
-        self.stored: Dict[int, Optional[str]] = {}
+        self.stored: Dict[Any, Optional[str]] = {}
 
     def _photo(self):
         return None
@@ -58,13 +59,34 @@ class _WordPictures(_PictureResolver):
                 self.crops += 1
         return self.stored[number]
 
+    def _drawing(self, number: int, box: Any) -> Optional[str]:
+        if not isinstance(box, (list, tuple)) or len(box) != 4:
+            return None
+        try:
+            ymin, xmin, ymax, xmax = (min(max(float(v) / BOX_SCALE, 0.0), 1.0) for v in box)
+        except (TypeError, ValueError):
+            return None
+        if ymax <= ymin or xmax <= xmin:
+            return None
+        key = (number, ymin, xmin, ymax, xmax)
+        if key not in self.stored:
+            if len(self.stored) >= MAX_CROPS_PER_PAGE * 4:
+                return None
+            cut = cut_picture(self.word_pictures[number], (xmin, ymin, 1 - xmax, 1 - ymax))
+            jpeg = picture_jpeg(cut, STORED_SIDE) if cut else None
+            self.stored[key] = self._store(jpeg) if jpeg else None
+            if self.stored[key]:
+                self.crops += 1
+        return self.stored[key]
+
     def resolve(self, value: Any) -> Any:
         number = value.get('pic') if isinstance(value, dict) else value
         if isinstance(number, str):
             found = re.fullmatch(r'\[?\s*(?:pic\s*)?(\d+)\s*\]?', number.strip(), re.I)
             number = int(found.group(1)) if found else None
         if isinstance(number, int) and not isinstance(number, bool) and number in self.word_pictures:
-            url = self._word_picture(number)
+            box = (value.get('crop') or value.get('box')) if isinstance(value, dict) else None
+            url = self._drawing(number, box) or self._word_picture(number)
             if url:
                 return {'url': url}
         return super().resolve(value)
@@ -84,6 +106,62 @@ def _line_title(text: str) -> str:
     text = re.sub(r'\[pic \d+\]', '', text)
     text = re.sub(r'\s*[(\[][^()\[\]]*\d[^()\[\]]*[)\]]\s*$', '', text)
     return ' '.join(_unwrap_math(text).split())[:500]
+
+
+# Asked aloud, so the paper has only a line for it. "املاء" (dictation) is written, so it keeps its lines.
+_ORAL = re.compile(r'\b(?:oral|viva|reading|recitation|poems?)\b|زبانی|ناظرہ|پڑھائی', re.I)
+_DICTATION = re.compile(r'\b(?:dictation|spellings?)\b|املا', re.I)
+_SECTION = re.compile(r'^\W*(?:section|part)\b|^\W*حصہ', re.I)
+
+
+def _unwritten(title: Any) -> Dict[str, Any]:
+    """What an unread question gets to write on: nothing (an unseen frame) when it is oral."""
+    if _ORAL.search(str(title or '')) and not _DICTATION.search(str(title or '')):
+        return {'type': 'custom', 'data': {'parts': [
+            {'id': uuid.uuid4().hex[:8], 'kind': 'frame', 'style': 'none', 'height': 20, 'children': []}]}}
+    return _empty_question()
+
+
+def oral_questions(blocks: List[Dict[str, Any]], lines: List[str]) -> None:
+    """A short oral, reading or dictation line with nothing inside was taken for a heading and lost its marks ("ناظرہ:
+    زبانی (5)", "Q10. Book Reading + Poem"). One with questions under it is a real heading and stays."""
+    for index, block in enumerate(blocks):
+        title = str(block.get('title') or '')
+        if block['type'] != 'section_heading' or len(title) > 80 or _SECTION.search(title):
+            continue
+        if not (_ORAL.search(title) or _DICTATION.search(title)):
+            continue
+        if index + 1 < len(blocks) and blocks[index + 1]['type'] not in LAYOUT_BLOCKS:
+            continue
+        block.update(_unwritten(title))
+        for line in lines:
+            # A text box is written "[box: ...]".
+            text = re.sub(r'^\[box:\s*|\]$', '', line.strip())
+            if _plain(title) and _plain(title) in _plain(text):
+                found = printed_questions([text])
+                if found:
+                    block.setdefault('label', found[0]['label'])
+                if printed_marks(text) is not None:
+                    block['marks'] = printed_marks(text)
+                break
+        if block.get('marks') is None:
+            block['flag'] = 'No marks are printed for this question.'
+
+
+def fill_notes(blocks: List[Dict[str, Any]]) -> List[str]:
+    """Questions with an empty part: they save, but the paper will not print until it is filled."""
+    notes, number = [], 0
+    for block in blocks:
+        if block['type'] in LAYOUT_BLOCKS:
+            continue
+        number += 1
+        to_fill: List[str] = []
+        validate_block(block, to_fill)
+        if to_fill:
+            name = block.get('label') or number
+            notes.append(f"Question {name} ({str(block.get('title') or '')[:60].strip()}) has an empty part: "
+                         'fill it in the editor, or the paper will not print.')
+    return notes
 
 
 def check_marks(blocks: List[Dict[str, Any]], printed: List[Dict[str, Any]]) -> List[str]:
@@ -113,7 +191,7 @@ def check_marks(blocks: List[Dict[str, Any]], printed: List[Dict[str, Any]]) -> 
             # "Q14. Table: oral (2)" has nothing inside, so it was taken for a heading; it still carries marks.
             if best is None or best_score < 0.9 or printed[best]['marks'] is None:
                 continue
-            block.update(_empty_question())
+            block.update(_unwritten(title))
         if best is not None and best_score >= 0.65:
             line = printed[best]
             found[best] = block
@@ -135,7 +213,7 @@ def check_marks(blocks: List[Dict[str, Any]], printed: List[Dict[str, Any]]) -> 
             notes.append(f"Question {line['label']} in the file ({line['text'][:60].strip()}) may be missing: check it is in the list.")
             continue
         block = {'id': uuid.uuid4().hex[:12], 'title': _line_title(line['text']), 'label': line['label'], 'marks': line['marks'],
-                 'flag': 'Only the first line and marks could be read: add the rest in the editor.', **_empty_question()}
+                 'flag': 'Only the first line and marks could be read: add the rest in the editor.', **_unwritten(line['text'])}
         before = [i for i in found if i < index]
         at = next(i for i, b in enumerate(blocks) if b is found[max(before)]) + 1 if before else 0
         blocks.insert(at, block)
@@ -157,6 +235,8 @@ def clean_reply(raw: Dict[str, Any], paper, resolver) -> Dict[str, Any]:
     if not result['blocks']:
         raise ScanError(MSG_NO_QUESTIONS)
     result['notes'] += check_marks(result['blocks'], printed_questions(paper.lines))
+    oral_questions(result['blocks'], paper.lines)
+    result['notes'] += fill_notes(result['blocks'])
     return result
 
 
@@ -168,23 +248,32 @@ def scan_docx(data: bytes, context: Optional[Dict[str, Any]] = None) -> Dict[str
         paper = read_docx(data)
     except DocxError as exc:
         raise ScanError(str(exc))
+    return ask_for_paper(build_content(paper, context), paper, context, 'docx',
+                         lambda: _WordPictures(paper.pictures, context.get('school_id')))
+
+
+def ask_for_paper(content: List[Dict[str, Any]], paper, context: Dict[str, Any], source: str, make_resolver) -> Dict[str, Any]:
+    """One Gemini call for a whole file (Word or PDF) -> its cleaned result."""
     try:
-        raw = ask_gemini(build_content(paper, context), timeout=300)
+        raw = ask_gemini(content, timeout=300)
+    except ScanError as exc:
+        # The photo scan's words for an unknown failure ("a clearer photo") make no sense for a file.
+        raise ScanError(MSG_FAILED) if str(exc) == MSG_GENERIC_FAILURE else exc
     except requests.JSONDecodeError:
         raise ScanError(MSG_FAILED)
     except requests.RequestException:
-        logger.exception('Word paper: request failed')
+        logger.exception('Uploaded paper: request failed')
         raise ScanError(MSG_AI_BUSY)
     except (ValueError, KeyError, IndexError):
-        logger.exception('Word paper: unreadable reply')
+        logger.exception('Uploaded paper: unreadable reply')
         raise ScanError(MSG_FAILED)
     if not isinstance(raw, dict):
         raise ScanError(MSG_FAILED)
     usage = raw.pop('_usage', None)
     if isinstance(context.get('raw_replies'), list):
         context['raw_replies'].append(json.loads(json.dumps(raw)))
-    resolver = context.get('picture_resolver') or _WordPictures(paper.pictures, context.get('school_id'))
+    resolver = context.get('picture_resolver') or make_resolver()
     result = clean_reply(raw, paper, resolver)
-    result.update(source='docx', provider='gemini', model=getattr(settings, 'PAPER_SCAN_GEMINI_MODEL', ''),
+    result.update(source=source, provider='gemini', model=getattr(settings, 'PAPER_SCAN_GEMINI_MODEL', ''),
                   shape=SHAPE_PARTS, usage=usage)
     return result

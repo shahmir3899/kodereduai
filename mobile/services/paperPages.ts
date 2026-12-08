@@ -10,7 +10,7 @@ export const MAX_PAGES = 30;
 export const UPLOAD_CONCURRENCY = 3;
 export const POLL_MS = 2500;
 
-export interface ServerPage { page_number: number; upload_id: number | null; status: string; error_message: string; image_url?: string | null }
+export interface ServerPage { page_number: number; upload_id: number | null; status: string; error_message: string; free?: boolean; image_url?: string | null }
 
 /** An area on a page photo, as 0-1 fractions of the image. */
 export interface PhotoBox { x0: number; y0: number; x1: number; y1: number }

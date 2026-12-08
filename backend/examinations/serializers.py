@@ -252,6 +252,9 @@ class ExamSubjectSerializer(serializers.ModelSerializer):
     subject_name = serializers.CharField(source='subject.name', read_only=True)
     subject_code = serializers.CharField(source='subject.code', read_only=True)
     exam_name = serializers.CharField(source='exam.name', read_only=True)
+    exam_group = serializers.IntegerField(source='exam.exam_group_id', read_only=True, allow_null=True)
+    exam_group_name = serializers.CharField(source='exam.exam_group.name', read_only=True, default='')
+    class_obj = serializers.IntegerField(source='exam.class_obj_id', read_only=True)
     # Not the questions themselves: this list is open to more people than may see an unsat paper.
     has_marking_scheme = serializers.SerializerMethodField()
 
@@ -261,7 +264,7 @@ class ExamSubjectSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamSubject
         fields = [
-            'id', 'school', 'exam', 'exam_name', 'has_marking_scheme',
+            'id', 'school', 'exam', 'exam_name', 'exam_group', 'exam_group_name', 'class_obj', 'has_marking_scheme',
             'subject', 'subject_name', 'subject_code',
             'total_marks', 'passing_marks', 'exam_date', 'start_time', 'end_time',
             'is_active', 'created_at', 'updated_at',
@@ -876,6 +879,7 @@ class ExamPaperSerializer(serializers.ModelSerializer):
     structure_marks_total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     marks_reconciled = serializers.SerializerMethodField()
     uses_blocks = serializers.SerializerMethodField()
+    exam_total_marks = serializers.SerializerMethodField()
 
     # NEW: Curriculum alignment - read-only expanded details
     lesson_plans_details = serializers.SerializerMethodField()
@@ -890,6 +894,17 @@ class ExamPaperSerializer(serializers.ModelSerializer):
     def get_uses_blocks(self, obj):
         """Made with the block-based editor: printed on the device, not by generate-pdf."""
         return bool((obj.document or {}).get('blocks'))
+
+    def get_exam_total_marks(self, obj):
+        """What the linked exam says this subject is out of; None when no exam is linked."""
+        if obj.exam_subject_id:
+            return obj.exam_subject.total_marks
+        if not obj.exam_id:
+            return None
+        if hasattr(obj, 'linked_exam_total'):  # the list's own query, to save one per paper
+            return obj.linked_exam_total
+        return ExamSubject.objects.filter(
+            exam_id=obj.exam_id, subject_id=obj.subject_id, is_active=True).values_list('total_marks', flat=True).first()
 
     def get_marks_reconciled(self, obj):
         """Whether structure_marks_total matches total_marks -- mirrors the
@@ -947,7 +962,7 @@ class ExamPaperSerializer(serializers.ModelSerializer):
             'id', 'school', 'exam', 'exam_name', 'exam_subject',
             'class_obj', 'class_name', 'subject', 'subject_name',
             'paper_title', 'instructions', 'structure', 'render_options', 'document', 'uses_blocks',
-            'total_marks', 'duration_minutes',
+            'total_marks', 'exam_total_marks', 'duration_minutes',
             'paper_questions', 'question_count', 'calculated_total_marks',
             'structure_marks_total', 'marks_reconciled',
             'lesson_plans_details', 'covered_topics', 'question_topics_summary', 'overused_questions',
@@ -959,6 +974,16 @@ class ExamPaperSerializer(serializers.ModelSerializer):
 
     def get_made_by_name(self, obj):
         return paper_maker_name(obj.generated_by)
+
+
+def link_exam_subject(data, instance=None):
+    """A paper for an exam also points at that exam's own subject (its total marks), whichever screen saved it."""
+    if 'exam_subject' in data or not ('exam' in data or 'subject' in data):
+        return
+    exam = data.get('exam', getattr(instance, 'exam', None))
+    subject = data.get('subject', getattr(instance, 'subject', None))
+    data['exam_subject'] = (
+        ExamSubject.objects.filter(exam=exam, subject=subject, is_active=True).first() if exam and subject else None)
 
 
 class ExamPaperCreateUpdateSerializer(serializers.ModelSerializer):
@@ -980,6 +1005,7 @@ class ExamPaperCreateUpdateSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         check_leaving_draft(self.instance, data)
+        link_exam_subject(data, self.instance)
         # Ensure class and subject are consistent
         class_obj = data.get('class_obj')
         subject = data.get('subject')
@@ -1047,8 +1073,9 @@ class ExamPaperDraftEnsureSerializer(PaperStructureValidationMixin, serializers.
 
     def validate(self, data):
         check_leaving_draft(self.instance, data)
-        exam_subject = data.get('exam_subject') or getattr(self.instance, 'exam_subject', None)
-        exam = data.get('exam') or getattr(self.instance, 'exam', None)
+        link_exam_subject(data, self.instance)
+        exam_subject = data.get('exam_subject', getattr(self.instance, 'exam_subject', None))
+        exam = data.get('exam', getattr(self.instance, 'exam', None))
         if exam_subject and exam and exam_subject.exam != exam:
             raise serializers.ValidationError('ExamSubject must belong to the specified Exam.')
         if 'structure' in data:

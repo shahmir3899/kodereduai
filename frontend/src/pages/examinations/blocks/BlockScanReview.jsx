@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { questionPaperApi } from '../../../services/api'
 import PaperPageViewer from '../PaperPageViewer'
+import { AI_OFF } from '../wordPaper'
 import { describePicture, usePictureLookups } from './PicturePicker'
-import { blockPictures, blockSpec, isQuestionBlock } from './blockDocument'
+import { blockPictures, blockSpec, isQuestionBlock, numbersLookWrong } from './blockDocument'
 import { isPartsBlock, scannedLabel } from './partsDocument'
 
 /**
@@ -11,12 +12,12 @@ import { isPartsBlock, scannedLabel } from './partsDocument'
  * title, marks and pictures. The teacher unticks anything wrong and adds the rest; fixing details
  * happens in the editor afterwards, where the live preview is.
  *
- * word: the questions came from a Word file. There is no photo to look at, so the question number printed on the
+ * word: the questions came from a Word or PDF file. There is no photo to look at, so the question number printed on the
  * child's sheet and the marks can be fixed here, and the total is checked against examTotal (the exam subject's).
  *
  * result: group-status `result` for a block scan ({ blocks, header, notes, pictures }).
  */
-export default function BlockScanReview({ result, pages = [], onAccept, onStartOver, word = false, examTotal = null, saving = false }) {
+export default function BlockScanReview({ result, pages = [], onAccept, onStartOver, word = false, examTotal = null, saving = false, backLabel = '', onReadWithAI = null, aiOff = false }) {
   const { data: registryRes } = useQuery({
     queryKey: ['paperBlockTypes'],
     queryFn: () => questionPaperApi.getBlockTypes(),
@@ -47,6 +48,18 @@ export default function BlockScanReview({ result, pages = [], onAccept, onStartO
   const notes = result?.notes || []
   const photoOn = showPhoto && pages.length > 0
 
+  const wrongNumbers = word && numbersLookWrong(kept.filter((block) => isQuestionBlock(block, registry)).map((block) => block.label))
+  const renumber = () => setEdits((prev) => {
+    const next = { ...prev }
+    let count = 0
+    blocks.forEach((block, index) => {
+      if (skipped.has(index) || !isQuestionBlock(block, registry)) return
+      count += 1
+      next[index] = { ...next[index], label: String(count) }
+    })
+    return next
+  })
+
   const toggle = (index) => setSkipped((prev) => {
     const next = new Set(prev)
     if (next.has(index)) next.delete(index)
@@ -66,7 +79,7 @@ export default function BlockScanReview({ result, pages = [], onAccept, onStartO
         <div className="flex flex-wrap items-center gap-3">
           <p className={`text-sm text-gray-700 flex-1 min-w-0 ${word ? 'basis-64' : ''}`}>
             <span className="font-medium">{count} question{count === 1 ? '' : 's'}</span> read from
-            {word ? ' the Word file.' : ` ${pages.length || 1} page${pages.length === 1 ? '' : 's'}.`}
+            {word ? ' the file.' : ` ${pages.length || 1} page${pages.length === 1 ? '' : 's'}.`}
             {(pictures.library || pictures.cropped) ? ` Pictures: ${pictures.library || 0} from the library, ${pictures.cropped || 0} ${word ? 'from the file' : 'cut from the photo'}.` : ''}
             {word
               ? ' Check each question number and its marks. Untick anything that is wrong; you can fix the wording in the editor.'
@@ -77,7 +90,11 @@ export default function BlockScanReview({ result, pages = [], onAccept, onStartO
               {showPhoto ? 'Hide photo' : 'Show photo'}
             </button>
           )}
-          <button type="button" onClick={onStartOver} className="text-sm text-gray-600 hover:text-gray-800 underline">{word ? 'Choose another file' : 'Start over'}</button>
+          {onReadWithAI && (
+            <button type="button" onClick={onReadWithAI} disabled={saving || aiOff} aria-describedby={aiOff ? 'ai-off' : undefined} className="text-sm text-gray-600 hover:text-gray-800 underline disabled:opacity-50">Read with AI</button>
+          )}
+          {onReadWithAI && aiOff && <span id="ai-off" className="text-xs text-gray-500">{AI_OFF}</span>}
+          <button type="button" onClick={onStartOver} className="text-sm text-gray-600 hover:text-gray-800 underline">{backLabel || (word ? 'Choose another file' : 'Start over')}</button>
         </div>
 
         {notes.length > 0 && (
@@ -86,6 +103,13 @@ export default function BlockScanReview({ result, pages = [], onAccept, onStartO
             <ul className="list-disc pl-5 space-y-0.5">
               {notes.map((note) => <li key={note}>{note}</li>)}
             </ul>
+          </div>
+        )}
+
+        {wrongNumbers && (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" role="status">
+            <p className="flex-1 min-w-0 basis-48">The question numbers repeat or skip. Renumber them if the printed paper will be made from here.</p>
+            <button type="button" onClick={renumber} className="font-medium underline">Renumber 1, 2, 3</button>
           </div>
         )}
 

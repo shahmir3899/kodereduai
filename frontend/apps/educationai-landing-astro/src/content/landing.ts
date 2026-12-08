@@ -169,6 +169,7 @@ export const landingContent = {
           'Complete HR from hiring to payroll: departments, designations, salary slabs, leave management, and appraisals.',
         bullets: [
           'Staff profile with document vault',
+          'Monthly staff attendance register with PDF and Excel',
           'Payroll generation with deductions',
           'Leave calendar with approval workflow',
         ],
@@ -187,7 +188,7 @@ export const landingContent = {
           'Weighted exam scoring with grade mapping',
           'Per-student report card generation',
           'Exam off days added to the calendar from the date sheet',
-          'Upload Word papers and enter marks question by question',
+          'Upload Word or PDF papers, get them back in one school format, and enter marks question by question',
           'Class-wise result analytics with pass/fail breakdown',
         ],
         image: '/screens/exams-desktop.webp',

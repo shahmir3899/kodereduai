@@ -54,6 +54,7 @@ describe('marks by question', () => {
 describe('Word paper review', () => {
   it('checks the file, the marks typed and the exam total', () => {
     expect(wordFileProblem('Maths.DOCX', 1000)).toBeNull();
+    expect(wordFileProblem('Maths.pdf', 1000)).toBeNull();
     expect(wordFileProblem('Maths.doc', 1000)).toContain('.docx');
     expect(wordFileProblem('Maths.docx', 11 * 1024 * 1024)).toContain('too big');
     expect(['2.5', '', 'x', '-1'].map(scanMarkFromText)).toEqual([2.5, null, null, null]);

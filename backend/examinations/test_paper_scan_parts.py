@@ -356,3 +356,54 @@ class TestPointers:
 
     def test_a_drawing_of_unknown_shape_is_left_alone(self, stored):
         assert self._points('no such picture') == [(0, 0), (50, 50), (100, 100)]
+
+
+class TestNothingIsLost:
+    """Class 1 Maths, 2026-12-08: parts in too many layouts were dropped, and list items came back empty."""
+
+    @staticmethod
+    def _cleaner():
+        from unittest.mock import MagicMock
+        from examinations.paper_scan_parts import _Cleaner
+        return _Cleaner(MagicMock())
+
+    def test_a_layout_too_deep_leaves_its_parts_behind(self):
+        cleaner = self._cleaner()
+        raw = {'kind': 'text', 'text': 'kept'}
+        for _ in range(5):
+            raw = {'kind': 'row', 'children': [raw]}
+        part, depth = cleaner.parts([raw], 0)[0], 0
+        while part['kind'] == 'row':
+            part, depth = part['children'][0], depth + 1
+        assert part['text'] == 'kept' and depth == 3 and cleaner.notes == []
+
+    def test_a_list_too_deep_is_written_out(self):
+        inner = {'kind': 'list', 'template': [{'id': 'q', 'kind': 'text'}], 'items': [{'q': {'text': 'one'}}, {'q': {'text': 'two'}}]}
+        raw = {'kind': 'row', 'children': [{'kind': 'frame', 'children': [{'kind': 'row', 'children': [inner]}]}]}
+        row = self._cleaner().parts([raw], 0)[0]['children'][0]['children'][0]
+        assert [p['text'] for p in row['children']] == ['one', 'two']
+
+    def test_item_content_inside_its_layout_part(self):
+        template = [{'id': 'r', 'kind': 'row', 'children': [{'id': 'q', 'kind': 'text'}, {'id': 'o', 'kind': 'answer_box'}]}]
+        want = [{'q': {'text': 'Sky'}}]
+        for item in ({'q': {'text': 'Sky'}}, {'r': {'q': {'text': 'Sky'}}},
+                     {'r': {'children': [{'id': 'q', 'kind': 'text', 'text': 'Sky'}, {'id': 'o', 'kind': 'answer_box'}]}}):
+            part = self._cleaner().part({'kind': 'list', 'id': 'l', 'template': template, 'items': [item]}, 0)
+            assert [{k: v for k, v in got.items() if k == 'q'} for got in part['items']] == want, item
+
+    def test_content_for_no_part_is_reported(self):
+        cleaner = self._cleaner()
+        cleaner.part({'kind': 'list', 'template': [{'id': 'q', 'kind': 'text'}], 'items': [{'zz': {'text': 'lost'}}]}, 0)
+        assert any('left out' in note for note in cleaner.notes)
+
+    def test_a_list_whose_parts_differ_is_written_out(self):
+        raw = {'id': 'l', 'kind': 'list', 'numbering': 'letter', 'template': [{'id': 'r', 'kind': 'row'}], 'items': [
+            {'r': {'children': [{'id': 't', 'kind': 'text', 'text': '7 + 9 ='}, {'id': 'a', 'kind': 'answer_line'}]}},
+            {'r': {'children': [{'id': 'u', 'kind': 'text', 'text': 'The longer one is'}]}}]}
+        parts = self._cleaner().parts([raw], 0)
+        assert [p['kind'] for p in parts] == ['row', 'row']
+        assert [[c.get('text') for c in p['children']] for p in parts] == [['(a)', '7 + 9 =', None], ['(b)', 'The longer one is']]
+
+    def test_an_ordinary_list_is_left_alone(self):
+        raw = {'id': 'l', 'kind': 'list', 'template': [{'id': 'q', 'kind': 'text'}], 'items': [{'q': {'text': 'x'}}]}
+        assert [p['kind'] for p in self._cleaner().parts([raw], 0)] == ['list']

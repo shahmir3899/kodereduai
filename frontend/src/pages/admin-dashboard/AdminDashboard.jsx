@@ -20,7 +20,7 @@ import StatCard from '../../components/dashboard/StatCard'
 import QuickActionGrid from '../../components/dashboard/QuickActionGrid'
 import NotificationsFeed from '../../components/dashboard/NotificationsFeed'
 import AttentionStrip, { buildAttentionItems } from '../../components/dashboard/AttentionStrip'
-import AttendanceBreakdown from '../../components/dashboard/AttendanceBreakdown'
+import AttendanceBreakdown, { expectedStudents } from '../../components/dashboard/AttendanceBreakdown'
 import DateStepper, { toLocalISODate } from '../../components/dashboard/DateStepper'
 import MonthlyFeeCollectionCard from '../../components/dashboard/MonthlyFeeCollectionCard'
 import { useFeeMonthSummary } from '../../hooks/useFeeMonthSummary'
@@ -140,8 +140,8 @@ export default function AdminDashboard() {
   const attendanceReport = viewingPast ? pastReport?.data : report
   const attendanceOffDay = !!attendanceReport?.is_off_day
 
-  const attendanceRate = !isOffDay && report?.total_students > 0
-    ? Math.min(100, Math.round((report.present_count / report.total_students) * 100)) : null
+  const attendanceRate = !isOffDay && expectedStudents(report) > 0
+    ? Math.min(100, Math.round((report.present_count / expectedStudents(report)) * 100)) : null
   const collectionRate = fee?.rate ?? null
   const staffPresentPct = !isOffDay && hr?.active_staff > 0
     ? Math.round(((hr.attendance_present_today || 0) / hr.active_staff) * 100) : null

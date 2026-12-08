@@ -25,7 +25,8 @@ from .paper_blocks.makers import MAKERS
 from .paper_blocks.pictures import _catalog
 from .paper_blocks.registry import BLOCK_TYPES, LAYOUT_BLOCKS, MAX_ITEMS, validate_block
 from .paper_blocks.urdu import ARABIC_SCRIPT, URDU_LETTERS
-from .paper_ocr_processor import MSG_AI_BUSY, MSG_GENERIC_FAILURE, _describe_http_error
+from . import paper_ai_status
+from .paper_ocr_processor import MSG_AI_BUSY, MSG_AI_OFF, MSG_GENERIC_FAILURE, _describe_http_error
 from .paper_scan_parts import SHAPE_BLOCKS, SHAPE_PARTS, build_parts_prompt, joinable as joinable_parts
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,9 @@ def _post_with_retry(url: str, **kwargs) -> 'requests.Response':
 def _raise_for(response: 'requests.Response', label: str) -> None:
     if not response.ok:
         logger.error('Paper scan (%s) failed: %s', label, _describe_http_error(response))
+        # Out of credit or a bad key: a clearer photo will not help (Gemini 402, 2026-12-08).
+        if response.status_code in (401, 402, 403):
+            raise ScanError(MSG_AI_OFF)
         raise ScanError(MSG_AI_BUSY if response.status_code in BUSY_STATUSES else MSG_GENERIC_FAILURE)
 
 
@@ -254,6 +258,7 @@ def ask_gemini(content: List[Dict[str, Any]], timeout: int = 120) -> Dict[str, A
         'contents': [{'parts': content}],
         'generationConfig': {'temperature': 0.1, 'responseMimeType': 'application/json'},
     })
+    paper_ai_status.note(response.status_code)
     _raise_for(response, f'Gemini {model}')
     result = response.json()
     parts = (((result.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])

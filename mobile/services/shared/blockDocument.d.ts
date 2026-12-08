@@ -123,4 +123,6 @@ export function applyStructure(blocks: Block[] | null | undefined, rows: Structu
 export interface TypeGroup { id: string; label: string; early?: boolean }
 export interface PickerSection { id: string; label: string; types: BlockSpec[] }
 export function isEarlyClass(className: unknown): boolean;
+/** Whether a Word paper's question numbers repeat or skip. */
+export function numbersLookWrong(labels: unknown[]): boolean;
 export function pickerGroups(registry: Registry | null | undefined, options?: { early?: boolean; used?: string[]; search?: string; layout?: boolean }): PickerSection[];

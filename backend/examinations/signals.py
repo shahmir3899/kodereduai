@@ -6,10 +6,8 @@ from django.dispatch import receiver
 from django.utils import timezone
 
 from examinations.models import GradeScale, PaperQuestion, Question, QuestionRevision
-from examinations.tasks import embed_question
+from examinations.tasks import EMBEDDED_QUESTION_FIELDS, question_embedding
 from core.cache_utils import invalidate_group_on_change
-from core.task_utils import call_task
-from core.task_utils import call_task
 
 
 TRACKED_QUESTION_FIELDS = {
@@ -128,12 +126,19 @@ def create_question_revision(sender, instance, created, update_fields=None, **kw
     )
 
 
+# The vector is worked out here, in microseconds (core.embeddings calls no outside service), and saved with the
+# question. As a background task it cost two more database trips a question on every paper save, and in production,
+# which runs no worker, it never ran at all.
+@receiver(pre_save, sender=Question)
+def set_question_embedding(sender, instance, update_fields=None, raw=False, **kwargs):
+    if update_fields is None and not raw:
+        instance.embedding = question_embedding(instance)
+
+
 @receiver(post_save, sender=Question)
-def queue_question_embedding(sender, instance, created, update_fields=None, **kwargs):
-    skipped_updates = {'embedding', 'updated_at'}
-    if update_fields and set(update_fields).issubset(skipped_updates):
-        return
-    call_task(embed_question, instance.id)
+def refresh_question_embedding(sender, instance, update_fields=None, raw=False, **kwargs):
+    if update_fields and not raw and EMBEDDED_QUESTION_FIELDS.intersection(update_fields):
+        Question.objects.filter(pk=instance.pk).update(embedding=question_embedding(instance))
 
 
 @receiver(post_save, sender=PaperQuestion)

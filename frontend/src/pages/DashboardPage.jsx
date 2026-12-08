@@ -18,7 +18,7 @@ import SessionHealthWidget from '../components/SessionHealthWidget'
 import AcademicCalendarWidget from '../components/dashboard/AcademicCalendarWidget'
 import AIInsightsWidget from '../components/AIInsightsWidget'
 import StatCard from '../components/dashboard/StatCard'
-import AttendanceBreakdown from '../components/dashboard/AttendanceBreakdown'
+import AttendanceBreakdown, { expectedStudents } from '../components/dashboard/AttendanceBreakdown'
 import { useFeeMonthSummary } from '../hooks/useFeeMonthSummary'
 import ModuleHealthCard from '../components/dashboard/ModuleHealthCard'
 import { buildModuleCards, buildQuickActions } from '../components/dashboard/moduleCards'
@@ -232,8 +232,8 @@ export default function DashboardPage({ variant }) {
   const examsCount = examsData?.data?.count || 0
   const attendanceIsOffDay = !!report?.is_off_day
 
-  const attendanceRate = !attendanceIsOffDay && report?.total_students > 0
-    ? Math.round((report.present_count / report.total_students) * 100) : null
+  const attendanceRate = !attendanceIsOffDay && expectedStudents(report) > 0
+    ? Math.round((report.present_count / expectedStudents(report)) * 100) : null
   const collectionRate = fin?.rate ?? null
   const staffPresentPct = !attendanceIsOffDay && hr?.active_staff > 0
     ? Math.round(((hr.attendance_present_today || 0) / hr.active_staff) * 100) : null
@@ -290,7 +290,7 @@ export default function DashboardPage({ variant }) {
           value={attendanceIsOffDay ? 'N/A' : attendanceRate != null ? `${attendanceRate}%` : '—'}
           subtitle={attendanceIsOffDay ? `OFF day${report?.off_day_types?.length ? ` (${report.off_day_types.join(', ')})` : ''}` : report ? `${report.absent_count} absent` : undefined}
           icon={icons.attendance}
-          color={attendanceIsOffDay ? 'gray' : attendanceRate >= 90 ? 'green' : attendanceRate >= 75 ? 'amber' : 'red'}
+          color={attendanceIsOffDay || attendanceRate == null ? 'gray' : attendanceRate >= 90 ? 'green' : attendanceRate >= 75 ? 'amber' : 'red'}
           href="/attendance/register"
           loading={isModuleEnabled('attendance') && loadingAttendance}
         />

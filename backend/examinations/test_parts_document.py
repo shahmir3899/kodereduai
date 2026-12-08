@@ -43,6 +43,16 @@ def _autosave(api, seed_data, paper, document):
 
 
 @pytest.mark.django_db
+def test_an_uploaded_paper_with_no_time_prints_none(api, seed_data, paper):
+    document = _document(_fixture('TS01'))
+    for hide, shown in ((False, True), (True, False)):
+        document['header'] = {'hide_time': hide}
+        assert _autosave(api, seed_data, paper, document).status_code == 200
+        page = api.post(f'{PAPERS}{paper.id}/preview/', {'document': document}, *_ctx(seed_data)).content.decode()
+        assert ('Time: ' in page) is shown and 'Total Marks' in page
+
+
+@pytest.mark.django_db
 class TestSaving:
     def test_parts_questions_are_saved_with_ids_and_counted_in_the_total(self, api, seed_data, paper):
         table = _fixture('TS03')

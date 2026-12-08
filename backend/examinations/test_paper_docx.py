@@ -216,13 +216,103 @@ class TestScan:
     def test_the_photo_prompt_does_not_mention_word(self):
         photo, file = build_parts_prompt({}), build_parts_prompt({}, word_text='Q1 Hello')
         assert '"crop": [ymin' in photo and '{"title", "marks"' in photo and 'Word file' not in photo
-        assert '"crop": [ymin' not in file.split('Pictures. Wherever')[1].split('- a picture the app draws')[0]
+        pictures = file.split('Pictures. Wherever')[1].split('- a picture the app draws')[0]
+        assert 'printed on the photo' not in pictures and 'inside that picture' in pictures
         assert '{"number", "title"' in file and file.endswith('Q1 Hello')
 
     def test_saving_keeps_the_printed_number_and_drops_the_flag(self):
         block = {'id': 'a', 'type': 'custom', 'title': 'T', 'marks': 2, 'label': ' 3(a) ', 'flag': 'x', 'data': {'parts': []}}
         saved = normalize_document({'blocks': [block]})['blocks'][0]
         assert saved['label'] == '3(a)' and 'flag' not in saved
+
+
+def _two_colours():
+    """Left half red, right half blue."""
+    image = Image.new('RGB', (400, 200), 'red')
+    image.paste('blue', (200, 0, 400, 200))
+    buffer = io.BytesIO()
+    image.save(buffer, format='PNG')
+    buffer.seek(0)
+    return buffer
+
+
+def _centre(data):
+    image = Image.open(io.BytesIO(data)).convert('RGB')
+    return image.size, image.getpixel((image.width // 2, image.height // 2))
+
+
+class TestCroppedPictures:
+    """Branch 1 papers, 2026-12-08: a screenshot cropped in Word was imported whole."""
+
+    @staticmethod
+    def _add(document, **edges):
+        run = document.add_paragraph().add_run()
+        run.add_picture(_two_colours())
+        blip = next(e for e in run._r.iter() if str(e.tag).endswith('}blip'))
+        if edges:
+            rect = parse_xml('<a:srcRect xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                             + ' '.join(f'{k}="{v}"' for k, v in edges.items()) + '/>')
+            blip.addnext(rect)
+
+    def test_the_crop_is_applied_and_two_crops_are_two_pictures(self):
+        def build(document):
+            self._add(document, l=50000)
+            self._add(document, r=50000)
+            self._add(document, l=50000)
+        paper = reader.read_docx(_docx(build))
+        assert paper.lines[-3:] == ['[pic 2]', '[pic 3]', '[pic 2]']
+        assert _centre(paper.pictures[2]) == ((200, 200), (0, 0, 255))
+        assert _centre(paper.pictures[3]) == ((200, 200), (255, 0, 0))
+
+    @pytest.mark.parametrize('edges', [{'l': -5000}, {'l': 60000, 'r': 60000}, {'l': 'junk'}])
+    def test_an_odd_crop_leaves_the_picture_whole(self, edges):
+        paper = reader.read_docx(_docx(lambda document: self._add(document, **edges)))
+        assert _centre(paper.pictures[2])[0] == (400, 200)
+
+    def test_one_drawing_of_a_sheet(self, stored):  # noqa: F811
+        pictures = word._WordPictures({1: _two_colours().getvalue()}, 7)
+        right = pictures.resolve({'pic': 1, 'crop': [0, 500, 1000, 1000]})
+        whole = pictures.resolve({'pic': 1})
+        assert right != whole and right == pictures.resolve({'pic': 1, 'crop': [0, 500, 1000, 1000]})
+        (width, _height), (red, _g, blue) = _centre(stored[right['url']])
+        assert width == 200 and blue > 200 and red < 60
+
+    @pytest.mark.parametrize('box', [[0, 0, 0, 0], ['a', 0, 1, 1], [1, 2], 'x'])
+    def test_a_bad_box_gives_the_whole_picture(self, stored, box):  # noqa: F811
+        pictures = word._WordPictures({1: _two_colours().getvalue()}, 7)
+        assert pictures.resolve({'pic': 1, 'crop': box}) == pictures.resolve({'pic': 1})
+
+
+class TestOralAndEmpty:
+    def test_an_oral_line_is_a_question_with_its_marks_and_nothing_to_write_on(self):
+        blocks = [{'id': 'h', 'type': 'section_heading', 'title': 'ناظرہ: زبانی'}]
+        word.oral_questions(blocks, ['سوال نمبر 1: کچھ (5)', 'ناظرہ: زبانی   (5)'])
+        assert blocks[0]['type'] == 'custom' and blocks[0]['marks'] == 5 and 'flag' not in blocks[0]
+        assert [p['kind'] for p in blocks[0]['data']['parts']] == ['frame']
+        assert check_document({'blocks': normalize_document({'blocks': blocks})['blocks']}) == [] and word.fill_notes(blocks) == []
+
+    def test_one_in_a_text_box_keeps_its_number(self):
+        blocks = [{'id': 'h', 'type': 'section_heading', 'title': 'Book Reading + Poem'}]
+        word.oral_questions(blocks, ['[box: Q10. Book Reading + Poem]'])
+        assert blocks[0]['label'] == '10' and 'No marks' in blocks[0]['flag']
+
+    def test_dictation_keeps_its_lines(self):
+        assert word._unwritten('املاء لکھیں')['data']['parts'][0]['kind'] == 'writing'
+
+    @pytest.mark.parametrize('blocks', [
+        [{'type': 'section_heading', 'title': 'Reading'}, {'type': 'custom', 'title': 'Read and answer'}],
+        [{'type': 'section_heading', 'title': 'Part B: Oral'}],
+        [{'type': 'section_heading', 'title': 'PART B'}],
+    ], ids=['questions under it', 'a part of the paper', 'not oral'])
+    def test_a_real_heading_stays(self, blocks):
+        word.oral_questions(blocks, ['Reading (20)'])
+        assert blocks[0]['type'] == 'section_heading'
+
+    def test_an_empty_part_is_named(self):
+        block = {'id': 'a', 'type': 'custom', 'title': 'Pick one', 'label': '4', 'marks': 2, 'data': {'parts': [
+            {'id': 'l', 'kind': 'list', 'template': [{'id': 'q', 'kind': 'text'}], 'items': [{'q': {'text': 'Yes'}}, {}]}]}}
+        notes = word.fill_notes([{'type': 'section_heading', 'title': 'PART A'}, block])
+        assert len(notes) == 1 and notes[0].startswith('Question 4 (Pick one)')
 
 
 @pytest.mark.django_db
@@ -242,7 +332,7 @@ class TestEndpoint:
     def test_upload_then_group_status(self, api, seed_data, settings, stored):  # noqa: F811
         settings.GEMINI_API_KEY = 'test'
         with patch('examinations.paper_scan_blocks.requests.post', return_value=_gemini(REPLY)):
-            response = self._post(api, seed_data)
+            response = self._post(api, seed_data, ai='1')
         assert response.status_code == 201, response.content
         body = response.json()
         status = api.get(f"/api/examinations/paper-uploads/group-status/?group_id={body['group_id']}&total_pages=1",
@@ -250,8 +340,16 @@ class TestEndpoint:
         assert status['complete'] and [b['label'] for b in status['result']['blocks']] == ['1', '2', '2']
         assert status['result']['blocks'][1]['flag']
 
+    @pytest.mark.parametrize('ai', [None, '0'])
+    def test_without_asking_for_it_the_ai_is_not_used(self, api, seed_data, stored, ai):  # noqa: F811
+        with patch('examinations.paper_scan_blocks.requests.post', side_effect=AssertionError('the AI was called')):
+            response = self._post(api, seed_data, **({'ai': ai} if ai else {}))
+        status = api.get(f"/api/examinations/paper-uploads/group-status/?group_id={response.json()['group_id']}&total_pages=1",
+                         seed_data['tokens']['admin'], seed_data['SID_A']).json()
+        assert status['complete'] and [b['label'] for b in status['result']['blocks']] == ['1', '2', '2']
+
     def test_a_failed_read_is_marked_failed(self, api, seed_data):
-        with patch('examinations.paper_scan_docx.scan_docx', side_effect=RuntimeError('secret detail')):
+        with patch('examinations.paper_docx_rules.scan_docx_rules', side_effect=RuntimeError('secret detail')):
             response = self._post(api, seed_data)
         upload = PaperUpload.objects.get(id=response.json()['id'])
         assert upload.status == 'FAILED' and upload.error_message == word.MSG_FAILED

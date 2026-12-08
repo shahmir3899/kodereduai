@@ -4,6 +4,7 @@ import { listOf } from '../services/academicYear';
 import type { LeaveBalance } from '../services/myHr';
 import { leaveListParams, type LeaveFilter, type StaffLeaveApplication } from '../services/staffLeave';
 import type { ExistingStaffAttendance, StaffForAttendance } from '../services/staffAttendance';
+import type { StaffMonth } from '../services/staffMonth';
 import { useScopedQuery } from './useScopedQuery';
 
 // Names and attendance stay in memory only (none of these roots is persisted). Every write refreshes
@@ -41,6 +42,11 @@ export function useStaffForAttendance() {
 export function useStaffAttendanceDay(date: string) {
   return useScopedQuery('hrStaffAttendance', ['day', date], async () =>
     listOf<ExistingStaffAttendance>((await hrApi.getStaffAttendance({ date, page_size: 500 })).data), { staleTime: 0 });
+}
+
+export function useStaffAttendanceMonth(year: number, month1: number) {
+  return useScopedQuery('hrStaffAttendance', ['month', year, month1], async () =>
+    (await hrApi.getStaffAttendanceMonth({ year, month: month1 })).data as StaffMonth, { staleTime: 0 });
 }
 
 export function useSaveStaffAttendance() {

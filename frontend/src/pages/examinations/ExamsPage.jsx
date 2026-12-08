@@ -13,6 +13,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
 import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
 import ExamWizard from './ExamWizard'
+import ExamPaperStatusModal, { PaperCell, useExamPaperStatus } from './ExamPaperStatus'
 import FailThresholdExplainer from './FailThresholdExplainer'
 import BulkTestModal from './BulkTestModal'
 import { useConfirmModal } from '../../components/ConfirmModal'
@@ -652,6 +653,8 @@ function ExamViewModal({ exam, examClassLabel, onClose }) {
     queryFn: () => examinationsApi.getExamSubjects({ exam: exam.id, page_size: 9999 }),
   })
   const subjects = subjectsRes?.data?.results || subjectsRes?.data || []
+  const { data: papersRes } = useExamPaperStatus('for_exam', exam.id)
+  const paperRows = papersRes?.data
 
   return (
     <Modal open onClose={onClose} title={exam.name} size="lg">
@@ -683,6 +686,7 @@ function ExamViewModal({ exam, examClassLabel, onClose }) {
                   <th className="px-3 py-2 text-left">Date</th>
                   <th className="px-3 py-2 text-left">Start</th>
                   <th className="px-3 py-2 text-left">End</th>
+                  {paperRows && <th className="px-3 py-2 text-left">Paper</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -697,6 +701,7 @@ function ExamViewModal({ exam, examClassLabel, onClose }) {
                     <td className="px-3 py-2">{s.exam_date || '—'}</td>
                     <td className="px-3 py-2">{s.start_time ? s.start_time.slice(0, 5) : '—'}</td>
                     <td className="px-3 py-2">{s.end_time ? s.end_time.slice(0, 5) : '—'}</td>
+                    {paperRows && <td className="px-3 py-2"><PaperCell row={paperRows.find(p => p.exam_subject === s.id)} /></td>}
                   </tr>
                 ))}
               </tbody>
@@ -733,6 +738,7 @@ export default function ExamsPage() {
   const [expandedGroupId, setExpandedGroupId] = useState(null)
   const [dateSheetGroupId, setDateSheetGroupId] = useState(null)
   const [viewExam, setViewExam] = useState(null)
+  const [papersGroup, setPapersGroup] = useState(null)
   const [moreGroupId, setMoreGroupId] = useState(null)
   const [yearFilter, setYearFilter] = useState('')
   const [activeTab, setActiveTab] = useState('exams') // 'exams' | 'tests'
@@ -1476,6 +1482,13 @@ export default function ExamsPage() {
                           >
                             Date Sheet
                           </button>
+                          <button
+                            onClick={() => setPapersGroup(group)}
+                            className="text-xs px-2 py-1 text-gray-600 hover:bg-gray-100 rounded"
+                            title="Which subjects have a paper"
+                          >
+                            Papers
+                          </button>
                           {isSchoolAdmin && (<>
                           {scheduleState !== 'all' && (
                             <button
@@ -1982,6 +1995,8 @@ export default function ExamsPage() {
           canEdit={isSchoolAdmin}
         />
       )}
+
+      {papersGroup && <ExamPaperStatusModal group={papersGroup} onClose={() => setPapersGroup(null)} />}
 
       {/* ── View Modal ── */}
       {viewExam && (

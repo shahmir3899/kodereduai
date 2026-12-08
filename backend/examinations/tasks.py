@@ -14,6 +14,14 @@ from .models import PaperUpload, Question, QuestionStats, StudentResponse
 logger = logging.getLogger(__name__)
 
 
+EMBEDDED_QUESTION_FIELDS = {'question_text', 'answer_text', 'correct_answer'}
+
+
+def question_embedding(question) -> list:
+    parts = [question.question_text, question.answer_text, question.correct_answer]
+    return generate_text_embedding('\n'.join(part for part in parts if part))
+
+
 @shared_task
 def embed_question(question_id: int):
     try:
@@ -22,12 +30,7 @@ def embed_question(question_id: int):
         logger.warning('Question %s not found for embedding', question_id)
         return {'success': False, 'error': 'Question not found'}
 
-    content_parts = [
-        question.question_text or '',
-        question.answer_text or '',
-        question.correct_answer or '',
-    ]
-    question.embedding = generate_text_embedding('\n'.join(part for part in content_parts if part))
+    question.embedding = question_embedding(question)
     question.save(update_fields=['embedding', 'updated_at'])
     return {'success': True, 'question_id': question_id}
 
@@ -99,20 +102,20 @@ def start_paper_ocr(upload_id: int) -> None:
     threading.Thread(target=_run, name=f"paper-ocr-{upload_id}", daemon=True).start()
 
 
-def start_word_paper(upload_id: int, data: bytes) -> None:
-    """Read an uploaded Word paper off the request thread, like ``start_paper_ocr``. The file travels in memory and is
+def start_word_paper(upload_id: int, data: bytes, ai: bool = False) -> None:
+    """Read an uploaded Word or PDF paper off the request thread, like ``start_paper_ocr``. The file travels in memory and is
     not kept: storage links are public and the paper may not have been sat yet."""
     import threading
     from django.conf import settings
     from django.db import connection
 
     if getattr(settings, 'CELERY_TASK_ALWAYS_EAGER', False):
-        process_word_paper(upload_id, data)
+        process_word_paper(upload_id, data, ai)
         return
 
     def _run():
         try:
-            process_word_paper(upload_id, data)
+            process_word_paper(upload_id, data, ai)
         except Exception:
             logger.exception('Word paper thread failed for PaperUpload %s', upload_id)
         finally:
@@ -121,15 +124,28 @@ def start_word_paper(upload_id: int, data: bytes) -> None:
     threading.Thread(target=_run, name=f"word-paper-{upload_id}", daemon=True).start()
 
 
-def process_word_paper(upload_id: int, data: bytes) -> None:
+def process_word_paper(upload_id: int, data: bytes, ai: bool = False) -> None:
+    """A Word file, or a PDF of English text, is read by our own rules unless ``ai``; any other PDF needs the AI."""
+    from .paper_docx_rules import scan_docx_rules
     from .paper_scan_blocks import ScanError
+    from .paper_pdf_reader import is_pdf
+    from .paper_pdf_rules import is_free, scan_pdf_rules
     from .paper_scan_docx import MSG_FAILED, scan_docx
+    from .paper_scan_pdf import scan_pdf
 
     upload = PaperUpload.objects.select_related('context_class', 'context_subject').get(id=upload_id)
     upload.status = PaperUpload.Status.PROCESSING
     upload.save(update_fields=['status'])
+    # A Word file is a zip, which can hold a PDF near its start.
+    pdf = is_pdf(data) and not data.startswith(b'PK')
+    free = False
     try:
-        result = scan_docx(data, {
+        free = not ai and (not pdf or is_free(data))
+        if free:
+            scan = scan_pdf_rules if pdf else scan_docx_rules
+        else:
+            scan = scan_pdf if pdf else scan_docx
+        result = scan(data, {
             'school_id': upload.school_id,
             'class_name': upload.context_class.name if upload.context_class_id else None,
             'subject_name': upload.context_subject.name if upload.context_subject_id else None,
@@ -142,10 +158,12 @@ def process_word_paper(upload_id: int, data: bytes) -> None:
         upload.status = PaperUpload.Status.FAILED
         upload.error_message = str(exc) if known else MSG_FAILED
         upload.processed_at = timezone.now()
-        upload.save(update_fields=['status', 'error_message', 'processed_at'])
+        # The AI is never used, and paid for, on its own after this: the teacher is offered it (``free`` in group-status).
+        upload.ai_extracted_json = {**(upload.ai_extracted_json or {}), 'provider': 'rules' if free else ''}
+        upload.save(update_fields=['status', 'error_message', 'processed_at', 'ai_extracted_json'])
         return
     upload.ai_extracted_json = result
-    upload.extraction_notes = f"Word file: {len(result['blocks'])} block(s) read with {result['model']}"
+    upload.extraction_notes = f"{'PDF' if pdf else 'Word'} file: {len(result['blocks'])} block(s) read with {result['model'] or 'our own rules'}"
     upload.status = PaperUpload.Status.EXTRACTED
     upload.processed_at = timezone.now()
     upload.save(update_fields=['ai_extracted_json', 'extraction_notes', 'status', 'processed_at'])

@@ -514,6 +514,12 @@ export default function BlockPaperEditor({
               <input type="checkbox" checked={headerSwitchOn(header, 'show_time_marks', kind)} disabled={readOnly} onChange={(e) => setHeader('show_time_marks', e.target.checked)} />
               {isWorksheet ? 'Total marks line' : 'Time and total marks line'}
             </label>
+            {!isWorksheet && headerSwitchOn(header, 'show_time_marks', kind) && (
+              <label className="flex items-center gap-2 pl-6 text-sm text-gray-700">
+                <input type="checkbox" checked={header.hide_time !== true} disabled={readOnly} onChange={(e) => setHeader('hide_time', !e.target.checked)} />
+                Print the time
+              </label>
+            )}
             {!isWorksheet && (
               <label className="block text-sm text-gray-700">
                 Signature label

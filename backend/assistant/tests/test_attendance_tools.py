@@ -254,6 +254,14 @@ class TestReads:
         out = _run(_admin(seed_data), 'get_attendance_summary_school', date=DAY)['data']
         assert (out['enrolled'], out['present'], out['absent'], out['leave'], out['not_marked']) == (4, 0, 1, 1, 2)
 
+    def test_school_summary_leaves_out_a_section_that_is_off(self, seed_data, reg):
+        from academic_sessions.calendar_rules import is_off_day_for_date as real
+        with patch('academic_sessions.calendar_rules.is_off_day_for_date',
+                   side_effect=lambda *a, **k: k.get('session_class_id') == reg['section_a'].id or real(*a, **k)):
+            out = _run(_admin(seed_data), 'get_attendance_summary_school', date=DAY)['data']
+        assert (out['enrolled'], out['expected'], out['off'], out['not_marked']) == (4, 2, 2, 2)
+        assert len(out['off_classes']) == 1
+
     def test_class_register_lists_absentees(self, seed_data, reg):
         ctx = _teacher(reg)
         engine.approve(_card(_mark(ctx, reg, absent_names=['Ahmad'])).id, ctx.user, ctx.school_id)
