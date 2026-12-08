@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useCalendarActions, useCalendarEntries } from '../../hooks/useCalendarAdmin';
 import { useAcademicYear, useAttendanceClassOptions } from '../../hooks/useAcademicYear';
@@ -7,7 +7,7 @@ import { monthTitle, shiftMonth } from '../../services/manager';
 import { todayString } from '../../services/attendanceEntry';
 import {
   ENTRY_KINDS, OFF_DAY_TYPES, SCOPES, SWATCHES, buildEntryPayload, emptyEntryForm, entryDatesLine, entryErrorMessage, entryMeta, entryToForm,
-  masterClassId, offDayEffect, sortEntries, validateEntry, type CalendarEntry, type EntryForm,
+  offDayEffect, sortEntries, validateEntry, type CalendarEntry, type EntryForm,
 } from '../../services/calendarAdmin';
 import Card from '../ui/Card';
 import Input from '../ui/Input';
@@ -39,18 +39,8 @@ export default function CalendarAdminScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = <K extends keyof EntryForm>(k: K, v: EntryForm[K]) => setForm((f) => ({ ...f, [k]: v }));
 
-  // One entry per master class, however many sections the year has.
-  const classChoices = useMemo(() => {
-    const seen = new Map<number, string>();
-    for (const o of options) {
-      const id = masterClassId(o);
-      if (id != null && !seen.has(id)) seen.set(id, o.isSession ? o.label.replace(/\s*-\s*[^-]+$/, '') : o.label);
-    }
-    return Array.from(seen, ([id, label]) => ({ id, label }));
-  }, [options]);
-
   const open = (e: CalendarEntry | 'new') => {
-    setForm(e === 'new' ? emptyEntryForm(`${ym.year}-${String(ym.month).padStart(2, '0')}-01` > todayString() ? `${ym.year}-${String(ym.month).padStart(2, '0')}-01` : todayString()) : entryToForm(e));
+    setForm(e === 'new' ? emptyEntryForm(`${ym.year}-${String(ym.month).padStart(2, '0')}-01` > todayString() ? `${ym.year}-${String(ym.month).padStart(2, '0')}-01` : todayString()) : entryToForm(e, options));
     setError(null);
     setConfirmDelete(false);
     setEditing(e);
@@ -62,7 +52,7 @@ export default function CalendarAdminScreen() {
     if (!year?.id) return setError('There is no current academic year.');
     setError(null);
     try {
-      const payload = buildEntryPayload(year.id, form);
+      const payload = buildEntryPayload(year.id, form, options);
       if (editing === 'new') await actions.create.mutateAsync(payload);
       else await actions.update.mutateAsync({ id: (editing as CalendarEntry).id, data: payload });
       toast.success(editing === 'new' ? 'Added to the calendar.' : 'Calendar entry saved.');
@@ -120,7 +110,7 @@ export default function CalendarAdminScreen() {
         <Select label="Applies to" value={form.scope} options={SCOPES} onChange={(v) => setForm((f) => ({ ...f, scope: v as EntryForm['scope'], classIds: [] }))} />
         {form.scope === 'CLASS' ? (
           <View style={styles.classes}>
-            {classChoices.map((c) => {
+            {options.map((c) => {
               const on = form.classIds.includes(c.id);
               return (
                 <TouchableOpacity key={c.id} accessibilityRole="checkbox" accessibilityState={{ checked: on }} style={[styles.chip, on && styles.chipOn]}

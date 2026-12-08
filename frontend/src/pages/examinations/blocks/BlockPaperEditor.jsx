@@ -90,6 +90,8 @@ export default function BlockPaperEditor({
   // both so the paper is loaded and autosaved in one place.
   mode = 'fill',
   onModeChange,
+  // Shown under the question list on wide screens: below everything it pushed the top of the form off the window.
+  footer = null,
 }) {
   const { showError, showSuccess, showWarning } = useToast()
   // Papers and worksheets (Phase 6b) share this editor; only endpoints, words and header defaults differ.
@@ -410,7 +412,7 @@ export default function BlockPaperEditor({
         </ul>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_26rem] gap-4 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[16rem_minmax(0,1fr)] xl:grid-cols-[16rem_minmax(0,1fr)_26rem] xl:grid-rows-[auto_1fr] gap-4 items-start">
         {/* Outline */}
         <aside className="bg-white border border-gray-200 rounded-lg">
           <div className="px-3 py-2 border-b border-gray-100 flex items-center justify-between">
@@ -523,7 +525,7 @@ export default function BlockPaperEditor({
         </aside>
 
         {/* Preview */}
-        <section className="bg-white border border-gray-200 rounded-lg overflow-hidden order-last lg:col-span-2 xl:col-span-1 xl:order-none xl:sticky xl:top-20">
+        <section className="bg-white border border-gray-200 rounded-lg overflow-hidden order-last lg:col-span-2 xl:col-span-1 xl:col-start-2 xl:row-start-1 xl:row-span-2 xl:order-none xl:sticky xl:top-20">
           <div className="px-3 py-2 border-b border-gray-100 flex items-center justify-between gap-2">
             <h3 className="text-sm font-semibold text-gray-800">Preview</h3>
             <div className="flex items-center gap-3">
@@ -543,7 +545,7 @@ export default function BlockPaperEditor({
 
         {/* Form */}
         {/* Paper and form stay on screen while the page scrolls (xl), so choosing a question never needs to move it. */}
-        <aside ref={formRef} className="bg-white border border-gray-200 rounded-lg p-4 min-w-0 scroll-mt-20 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+        <aside ref={formRef} className="bg-white border border-gray-200 rounded-lg p-4 min-w-0 scroll-mt-20 xl:sticky xl:top-20 xl:max-h-[calc(100vh-10rem)] xl:overflow-y-auto xl:col-start-3 xl:row-start-1 xl:row-span-2">
           <PaperDirectionContext.Provider value={doc.direction === 'rtl' ? 'rtl' : 'ltr'}>
             {canSitBeside(blocks, selectedIndex, registry) && (
               <BesideToggle block={selected} onChange={replaceSelected} readOnly={readOnly} rtl={doc.direction === 'rtl'} />
@@ -558,6 +560,7 @@ export default function BlockPaperEditor({
             )}
           </PaperDirectionContext.Provider>
         </aside>
+        {footer && <div className="min-w-0 order-last lg:col-span-2 xl:order-none xl:col-span-1 xl:col-start-1 xl:row-start-2">{footer}</div>}
       </div>
 
       <TypePicker

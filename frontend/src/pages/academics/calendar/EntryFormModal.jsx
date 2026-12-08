@@ -130,7 +130,7 @@ export default function EntryFormModal({ editing, form, setForm, formErrors, dis
 
           {form.scope === 'CLASS' && (
             <div>
-              <span className="label">Select Classes</span>
+              <span className="label">Select Sections</span>
               <div className="grid max-h-44 grid-cols-2 gap-2 overflow-auto rounded-lg border border-gray-200 p-3 sm:grid-cols-3 dark:border-gray-700">
                 {displayClasses.length === 0 && <p className="text-xs text-gray-500 dark:text-gray-400">No classes available</p>}
                 {displayClasses.map((cls) => {

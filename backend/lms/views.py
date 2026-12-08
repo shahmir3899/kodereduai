@@ -1593,7 +1593,7 @@ class LessonPlanViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         cursor = vd['date_from']
         end_d = vd['date_to']
         while cursor <= end_d:
-            if is_off_day_for_date(school_id, cursor, class_id=class_obj_id):
+            if is_off_day_for_date(school_id, cursor, class_id=class_obj_id, session_class_id=session_class_id):
                 skipped_off_days.append({
                     'date': cursor.isoformat(),
                     'reason': 'off_day',

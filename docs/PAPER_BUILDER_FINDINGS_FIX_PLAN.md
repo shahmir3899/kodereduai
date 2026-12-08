@@ -1,6 +1,6 @@
 # Fix plan for the Paper Builder demo findings
 
-Status (2026-12-07): **approved and built, uncommitted: W1-W3, S1, S3, W7a/b, D1, D2 (web, server, phone code; phone not tested on a device), step 5. W6 was not a bug (the paper opens on Fill questions). Open: S2 (reproduced: with the page scrolled to the bottom, Curriculum Coverage pushes the form top to -216 px at 1366x768 and 1920x1080), checking the two videos, the docs.** Covers every item in
+Status (2026-12-08): **all approved and built, uncommitted; both videos recorded. Open: phone test on a device.** W6 was not a bug. Covers every item in
 `PAPER_BUILDER_DEMO_FINDINGS.md`. No database change and no new package in any step.
 
 ## Before any work: what is disturbing the servers

@@ -159,11 +159,19 @@ Batch B, fewer clicks:
 ## Worksheets and Word paper videos (2026-12-07)
 Videos: `docs/media/paper-demo/worksheets-maths-english.en.mp4` and `upload-word-paper.en.mp4`.
 
+**Status 2026-12-08: W1 to W5 and W7 fixed, uncommitted.** W6 is not a bug: a saved Word paper opens on Fill questions.
+Also fixed: S1 (a paper that fails to load shows an error and Try again), S2 (the form top is no longer pushed off the window;
+Curriculum Coverage now sits under the question list), S3 (office-use "Total" column). New, open:
+- **W8:** "Add pictures by name" knows only the built-in pictures, not the school's own uploads (e.g. "tree").
+- **W9:** the office-use table prints 14 for a question whose printed number is "Oral".
+- **W10:** the still-to-fill list uses technical words ("Numbered parts (items) part 1"); plainer wording would help.
+- **W11:** Match the columns needs a click on + Text for every word; a type-them-all box would be quicker.
+
 ### Bugs
 - **W1 (fixed, uncommitted): a Word paper could fail with "We could not read this Word file".** Class 3 Maths failed:
   Gemini copied a tab from the file into its JSON reply, and the strict JSON reader refused the whole paper. Fixed in
   `_parse_json` (`paper_scan_blocks.py`, also used by the photo scan), with a test in `test_paper_docx.py`.
-- **W2 (open): Count and write keeps its empty first row when pictures are added by name.** The box says "Empty parts are
+- **W2 (fixed): Count and write keeps its empty first row when pictures are added by name.** The box says "Empty parts are
   replaced", but the starting row already holds `count: 3`, so `itemsFromPictures` (`partsDocument.js`) counts it as filled.
   The worksheet then cannot be set to Ready. Way round: remove the row (the video does this).
 

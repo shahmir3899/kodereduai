@@ -294,7 +294,7 @@ class StudentEnrollment(models.Model):
     )
     academic_year = models.ForeignKey(
         AcademicYear,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # deleting a year must not erase who was in which class
         related_name='enrollments',
     )
     session_class = models.ForeignKey(

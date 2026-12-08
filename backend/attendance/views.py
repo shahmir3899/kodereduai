@@ -22,7 +22,7 @@ from django.db.models import Count, Q
 
 from core.permissions import IsSchoolAdmin, HasSchoolAccess, CanConfirmAttendance, CanUploadAttendance, CanManualAttendance, CanViewStudentData, ModuleAccessMixin, get_effective_role, ADMIN_ROLES, get_teacher_class_scope, get_teacher_session_class_scope, get_teacher_master_only_class_scope, _get_session_class_student_ids
 from core.mixins import TenantQuerySetMixin, ensure_tenant_schools, ensure_tenant_school_id
-from academic_sessions.calendar_rules import is_off_day_for_date, off_day_types_for_date, build_off_day_date_set
+from academic_sessions.calendar_rules import StudentOffDays, is_off_day_for_date, off_day_types_for_date
 from .models import AttendanceUpload, AttendanceRecord
 from .serializers import (
     AttendanceUploadSerializer,
@@ -417,11 +417,12 @@ class AttendanceUploadViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.M
         serializer.is_valid(raise_exception=True)
 
         # Do not allow attendance confirmation on configured OFF days.
-        if is_off_day_for_date(upload.school_id, upload.date, class_id=upload.class_obj_id):
+        upload_class = {'class_id': upload.class_obj_id, 'session_class_id': upload.session_class_id}
+        if is_off_day_for_date(upload.school_id, upload.date, **upload_class):
             return Response(
                 {
                     'error': 'Attendance cannot be confirmed on an OFF day.',
-                    'off_day_types': off_day_types_for_date(upload.school_id, upload.date, class_id=upload.class_obj_id),
+                    'off_day_types': off_day_types_for_date(upload.school_id, upload.date, **upload_class),
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -1062,7 +1063,7 @@ class AttendanceRecordViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.R
             student_id__in=student_map.keys(),
         ).values('student_id', 'date', 'status')
 
-        class_off_dates_cache = {}
+        off_days = StudentOffDays(school_id, date_from, timezone.localdate())
         stats = {sid: {'absent_count': 0, 'total_days': 0} for sid in student_map.keys()}
 
         # The class's own off days count for the days the student was in that class.
@@ -1074,18 +1075,8 @@ class AttendanceRecordViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.R
             if not student:
                 continue
 
-            class_id = dated.class_id(student.id, row['date']) or placement_class_id(
-                placements.get((student.id, current_year_id)), student,
-            )
-            if class_id not in class_off_dates_cache:
-                class_off_dates_cache[class_id] = build_off_day_date_set(
-                    school_id=school_id,
-                    date_from=date_from,
-                    date_to=timezone.localdate(),
-                    class_id=class_id,
-                )
-
-            if row['date'] in class_off_dates_cache[class_id]:
+            seat = dated.get(student.id, row['date']) or placements.get((student.id, current_year_id))
+            if off_days.is_off(row['date'], placement_class_id(seat, student), seat.session_class_id if seat else None):
                 continue
 
             stats[row['student_id']]['total_days'] += 1

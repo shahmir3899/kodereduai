@@ -44,6 +44,7 @@ export default function ExamTypesPage() {
   const deleteMut = useMutation({
     mutationFn: (id) => examinationsApi.deleteExamType(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['examTypes'] }),
+    onError: (err) => toast.showError(err.response?.data?.detail || 'Could not delete the exam type'),
   })
 
   const openCreate = () => { setForm(EMPTY_FORM); setEditId(null); setErrors({}); setShowModal(true) }

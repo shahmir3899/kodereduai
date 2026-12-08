@@ -73,10 +73,11 @@ export default function AttendanceRegisterScreen({ classOptions }: Props) {
     })).data),
   { enabled: !!option });
 
-  const masterClassId = option?.classObj ?? students.data?.[0]?.class_obj;
-  const calendar = useScopedQuery('attendanceRegisterCalendar', [ym.year, ym.month0, masterClassId ?? null, yearId], async () =>
+  // By section: an exam break can close 2-A and leave 2-B open.
+  const calendar = useScopedQuery('attendanceRegisterCalendar', [ym.year, ym.month0, classId, yearId], async () =>
     listOf<CalendarDay>(((await sessionsApi.getCalendarMonthView({
-      year: ym.year, month: ym.month0 + 1, class_id: masterClassId || undefined, academic_year: yearId || undefined,
+      year: ym.year, month: ym.month0 + 1, academic_year: yearId || undefined,
+      ...(option!.isSession ? { session_class_id: option!.id } : { class_id: option!.classObj ?? option!.id }),
     })).data as { days?: CalendarDay[] })?.days),
   { enabled: !!option, staleTime: 5 * 60_000 });
 

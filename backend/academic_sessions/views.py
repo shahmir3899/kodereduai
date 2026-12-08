@@ -70,6 +70,7 @@ def _resolve_school_id(request):
 
 class AcademicYearViewSet(ListETagMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     queryset = AcademicYear.objects.all()
+    restricted_delete_hint = 'Change its name or dates instead.'
     permission_classes = [IsAuthenticated, IsSchoolAdminOrReadOnly, HasSchoolAccess]
     allow_portal_roles = True  # the app shell loads the year list for every signed-in role (read-only: writes need an admin)
 
@@ -162,6 +163,7 @@ class AcademicYearViewSet(ListETagMixin, TenantQuerySetMixin, viewsets.ModelView
 
 class TermViewSet(ListETagMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     queryset = Term.objects.all()
+    restricted_delete_hint = 'Change its name or dates instead.'
     permission_classes = [IsAuthenticated, IsSchoolAdminOrReadOnly, HasSchoolAccess]
     allow_portal_roles = True  # loaded with the year list by the app shell (read-only for non-admins)
 
@@ -301,12 +303,15 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
         if session_class_id:
             scope = resolve_class_scope(self.request)
             if not scope['invalid'] and scope['class_obj_id']:
-                class_id = scope['class_obj_id']
+                class_id, session_class_id = scope['class_obj_id'], scope['session_class_id']
+            else:
+                session_class_id = None
         if class_id:
-            qs = qs.filter(
-                Q(scope=SchoolCalendarEntry.Scope.SCHOOL)
-                | Q(scope=SchoolCalendarEntry.Scope.CLASS, classes__id=class_id)
-            )
+            in_class = Q(scope=SchoolCalendarEntry.Scope.CLASS, classes__id=class_id)
+            if session_class_id:
+                # An entry for the other section of this class is not this section's.
+                in_class &= Q(session_classes__id=session_class_id) | ~Q(session_classes__class_obj_id=class_id)
+            qs = qs.filter(Q(scope=SchoolCalendarEntry.Scope.SCHOOL) | in_class)
 
         date_from = self.request.query_params.get('date_from')
         date_to = self.request.query_params.get('date_to')

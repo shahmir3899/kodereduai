@@ -48,9 +48,9 @@ export default function AgendaView({ monthDays, examGroupsByDate, todayKey, onSe
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{entry.name}</p>
-                        <p className="truncate text-xs text-gray-500 dark:text-gray-400">
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
                           {entry.start_date !== entry.end_date ? `${formatDay(entry.start_date)} - ${formatDay(entry.end_date)} · ` : ''}
-                          {entry.scope === 'CLASS' ? 'Specific classes' : 'Whole school'}
+                          {entry.scope === 'CLASS' ? (entry.class_names || []).join(', ') || 'Specific classes' : 'Whole school'}
                         </p>
                       </div>
                       {off

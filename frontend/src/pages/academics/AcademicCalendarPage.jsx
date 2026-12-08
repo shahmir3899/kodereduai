@@ -8,13 +8,13 @@ import Button from '../../components/ui/Button'
 import { useConfirmModal } from '../../components/ConfirmModal'
 import { ENTRY_DOT } from '../../components/academic/academicTones'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { classesApi, sessionsApi, examinationsApi } from '../../services/api'
+import { sessionsApi, examinationsApi } from '../../services/api'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../components/Toast'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
-import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
+import { sortClassOptions } from '../../utils/classOrdering'
 import CalendarHeader from './calendar/CalendarHeader'
 import MonthGrid from './calendar/MonthGrid'
 import AgendaView from './calendar/AgendaView'
@@ -33,7 +33,6 @@ export default function AcademicCalendarPage() {
   const { showSuccess, showError } = useToast()
   const { confirm, ConfirmModalRoot } = useConfirmModal()
   const { sessionClasses } = useSessionClasses(activeAcademicYear?.id, activeSchool?.id)
-  const classSelectorScope = getClassSelectorScope(activeAcademicYear?.id)
   const isPhone = useMediaQuery('(max-width: 639px)')
 
   const today = schoolNowDate()
@@ -79,23 +78,12 @@ export default function AcademicCalendarPage() {
   const monthStart = isoDate(year, month, 1)
   const monthEnd = isoDate(year, month, daysInMonth)
 
-  const { data: classesRes } = useQuery({
-    queryKey: ['calendarClasses', activeAcademicYear?.id],
-    queryFn: () => classesApi.getClasses({ is_active: true, page_size: 999 }),
-    enabled: !!activeAcademicYear?.id,
-    // Class list rarely changes mid-session — avoid refetching on every focus.
-    staleTime: 5 * 60_000,
-  })
-
-  const classes = classesRes?.data?.results || classesRes?.data || []
-  // When a year is active, show session classes in dropdowns; else show master classes
-  const displayClasses = classSelectorScope === 'session' ? sessionClasses : classes
-  // Build class filter params for API calls
-  const classFilterParams = selectedClassId
-    ? (classSelectorScope === 'session'
-        ? { session_class_id: selectedClassId }
-        : { class_id: selectedClassId })
-    : {}
+  // This year's sections, in grade order. One with no master class cannot be stored on an entry.
+  const displayClasses = useMemo(
+    () => sortClassOptions(sessionClasses.filter((sc) => sc.class_obj)),
+    [sessionClasses],
+  )
+  const classFilterParams = selectedClassId ? { session_class_id: selectedClassId } : {}
 
   const { data: monthViewRes, isLoading: monthLoading } = useQuery({
     queryKey: ['calendarMonthView', activeAcademicYear?.id, year, month, selectedClassId],
@@ -309,7 +297,7 @@ export default function AcademicCalendarPage() {
       start_date: entry.start_date || '',
       end_date: entry.end_date || '',
       color: entry.color || EMPTY_FORM.color,
-      class_ids: entryFormClassIds(entry, classSelectorScope === 'session' ? sessionClasses : null),
+      class_ids: entryFormClassIds(entry, sessionClasses),
       affects_students: entry.affects_students !== false,
       affects_staff: entry.affects_staff !== false,
     })
@@ -442,15 +430,8 @@ export default function AcademicCalendarPage() {
       color: form.color,
       affects_students: form.entry_kind === 'OFF_DAY' ? form.affects_students : true,
       affects_staff: form.entry_kind === 'OFF_DAY' ? form.affects_staff : true,
-      class_ids: form.scope === 'CLASS'
-        ? [...new Set(form.class_ids.map((id) => {
-            const masterClassId = getResolvedMasterClassId(id, activeAcademicYear?.id, sessionClasses)
-            return Number(masterClassId || id)
-          }))]
-        : [],
-      ...(form.scope === 'CLASS' && classSelectorScope === 'session'
-        ? { session_class_ids: form.class_ids.map(Number) }
-        : {}),
+      // The server works out the classes from the sections.
+      ...(form.scope === 'CLASS' ? { session_class_ids: form.class_ids.map(Number) } : { class_ids: [] }),
       is_active: true,
     }
 

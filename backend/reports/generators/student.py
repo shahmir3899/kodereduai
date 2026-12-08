@@ -682,10 +682,11 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
                 y += 1
         return months
 
-    def _resolve_holiday_dates(self, months_list, class_obj_id):
+    def _resolve_holiday_dates(self, months_list, class_obj_id, session_class_id=None):
         """Expand active school-calendar OFF_DAY entries into a set of individual dates."""
         if not months_list:
             return set()
+        from academic_sessions.calendar_rules import entry_covers
         from academic_sessions.models import SchoolCalendarEntry
 
         first_y, first_m = months_list[0]
@@ -700,14 +701,12 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             affects_students=True,
             start_date__lte=range_end,
             end_date__gte=range_start,
-        ).prefetch_related('classes')
+        ).prefetch_related('classes', 'session_classes')
 
         holiday_dates = set()
         for entry in entries:
-            if entry.scope == SchoolCalendarEntry.Scope.CLASS:
-                class_ids = set(entry.classes.values_list('id', flat=True))
-                if class_obj_id not in class_ids:
-                    continue
+            if not entry_covers(entry, class_obj_id, session_class_id):
+                continue
             d = max(entry.start_date, range_start)
             end = min(entry.end_date, range_end)
             while d <= end:
@@ -806,7 +805,8 @@ class StudentComprehensiveReportGenerator(BaseReportGenerator):
             (code, status_display.get(code, code.title()))
             for code in sorted(status_counts)
         ]
-        holiday_dates = self._resolve_holiday_dates(attendance_months, placement_class)
+        holiday_dates = self._resolve_holiday_dates(
+            attendance_months, placement_class, placement.session_class_id if placement is not None else None)
 
         # --- Fees: one figure — what is still owed for the LAST month of the period. A
         # monthly row already carries every earlier unpaid month in its amount_due, so

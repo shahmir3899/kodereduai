@@ -1,7 +1,8 @@
+from collections import Counter
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -90,6 +91,34 @@ class AIJobViewSet(
         return Response({'id': job.id, 'accepted': job.accepted})
 
 
+# What to call the records that stop a delete, in the order they are mentioned. Exam groups are
+# counted only when they hold no exams, or one exam would be mentioned twice.
+RESTRICTING_RECORDS = [
+    ('Exam', 'exam', 'exams'),
+    ('ExamGroup', 'exam group', 'exam groups'),
+    ('StudentTermAssessment', 'student assessment', 'student assessments'),
+    ('ReportCardOverride', 'saved report card', 'saved report cards'),
+    ('ReportCardPromotion', 'promotion result', 'promotion results'),
+    ('StudentEnrollment', 'student', 'students'),
+]
+
+
+def restricted_delete_message(exc, context):
+    """'Term 1 has 8 exams, so it can't be deleted. Change its name or dates instead.'"""
+    counts = Counter(type(obj).__name__ for obj in exc.restricted_objects)
+    if counts['Exam']:
+        counts.pop('ExamGroup', None)
+    found = [f'{counts[key]} {one if counts[key] == 1 else many}' for key, one, many in RESTRICTING_RECORDS if counts[key]]
+    view = context.get('view')
+    subject = 'This record'
+    if getattr(view, 'action', None) == 'destroy':
+        obj = view.get_queryset().filter(pk=view.kwargs.get('pk')).first()
+        subject = getattr(obj, 'name', None) or subject
+    hint = getattr(view, 'restricted_delete_hint', '')
+    what = ' and '.join(filter(None, [', '.join(found[:-1]), *found[-1:]])) or 'other records'
+    return f"{subject} has {what}, so it can't be deleted. {hint}".strip()
+
+
 def custom_exception_handler(exc, context):
     """
     Convert Django model ValidationError into a DRF-style 400 response
@@ -104,6 +133,9 @@ def custom_exception_handler(exc, context):
         else:
             detail = [str(exc)]
         return Response({'detail': detail}, status=status.HTTP_400_BAD_REQUEST)
+
+    if isinstance(exc, RestrictedError):
+        return Response({'detail': restricted_delete_message(exc, context)}, status=status.HTTP_409_CONFLICT)
 
     if isinstance(exc, ProtectedError):
         # A protected foreign key (e.g. a fee row holding confirmed Kuickpay money) refused a delete.

@@ -173,7 +173,7 @@ def attendance_marking(ctx):
         row = out.setdefault(staff_id, _row())
         leave = ctx.leave.get(staff_id, set())
         joined = ctx.teachers[staff_id].get('joined')
-        for d in ctx.calendar.class_working_days(a['class_obj_id'], ctx.start, ctx.eff_end):
+        for d in ctx.calendar.class_working_days(a['class_obj_id'], ctx.start, ctx.eff_end, a['session_class_id']):
             if d in leave or (joined and d < joined):
                 continue
             first = first_marked.get((key, d))
@@ -213,7 +213,7 @@ def lesson_plans(ctx):
             school_id=ctx.school_id, teacher_id__in=ctx.staff_ids,
             slot__slot_type='PERIOD', slot__is_active=True, subject__isnull=False,
         ).filter(_year_q(ctx)).values(
-            'teacher_id', 'class_obj_id', 'subject_id', 'day', 'slot__applicable_days',
+            'teacher_id', 'class_obj_id', 'session_class_id', 'subject_id', 'day', 'slot__applicable_days',
             'class_obj__name', 'subject__name',
         )
     )
@@ -229,7 +229,8 @@ def lesson_plans(ctx):
         if weekday is None or (applicable and e['day'] not in applicable):
             continue
         class_days = days_by_class.setdefault(
-            e['class_obj_id'], ctx.calendar.class_working_days(e['class_obj_id'], ctx.start, ctx.eff_end),
+            (e['class_obj_id'], e['session_class_id']),
+            ctx.calendar.class_working_days(e['class_obj_id'], ctx.start, ctx.eff_end, e['session_class_id']),
         )
         personal = set(ctx.personal_days(e['teacher_id']))
         for d in class_days:

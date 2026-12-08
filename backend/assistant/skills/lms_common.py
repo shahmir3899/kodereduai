@@ -209,7 +209,7 @@ def find_books(ctx, section, subject, book_id=None):
 
 # ── dates and allocation ─────────────────────────────────────────────────────
 
-def working_days(school_id, class_obj_id, d0, d1, skip_saturday=False):
+def working_days(school_id, section, d0, d1, skip_saturday=False):
     from academic_sessions.calendar_rules import is_off_day_for_date
 
     if d1 < d0:
@@ -218,7 +218,8 @@ def working_days(school_id, class_obj_id, d0, d1, skip_saturday=False):
         raise ProposalError(f'Please plan at most {MAX_SPAN_DAYS} days at a time.')
     days, cursor = [], d0
     while cursor <= d1:
-        if not (skip_saturday and cursor.weekday() == 5) and not is_off_day_for_date(school_id, cursor, class_id=class_obj_id):
+        if not (skip_saturday and cursor.weekday() == 5) and not is_off_day_for_date(
+                school_id, cursor, class_id=section.class_obj_id, session_class_id=section.id):
             days.append(cursor)
         cursor += timedelta(days=1)
     return days

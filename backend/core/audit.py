@@ -127,6 +127,7 @@ class AuditedDeleteMixin:
 AUDITED_DELETE_MODELS = [
     'students.Student', 'students.Class',
     'schools.School', 'schools.Organization',
+    'academic_sessions.AcademicYear', 'academic_sessions.Term', 'examinations.ExamType',
     'examinations.ExamGroup', 'examinations.Exam', 'examinations.ExamSubject',
     'finance.Expense', 'finance.OtherIncome', 'finance.Transfer',
     'finance.FeePayment', 'finance.FeeStructure',
@@ -169,7 +170,7 @@ def marks_backup(label, ids):
     elif label == 'examinations.Exam':
         subjects = ExamSubject.objects.filter(exam_id__in=ids)
     else:
-        subjects = ExamSubject.objects.filter(exam__group_id__in=ids)
+        subjects = ExamSubject.objects.filter(exam__exam_group_id__in=ids)
     marks = StudentMark.objects.filter(exam_subject__in=subjects)
     return {'exam_subjects': _rows(subjects), 'student_marks': _rows(marks),
             'student_marks_total': marks.count()}

@@ -256,7 +256,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/sessions/academic-years/current/ | |
 | POST | /api/sessions/academic-years/{id}/set_current/ | |
 | GET | /api/sessions/academic-years/{id}/summary/ | |
-| GET/POST | /api/sessions/terms/ | academic_year, is_active |
+| GET/POST | /api/sessions/terms/ | academic_year, is_active. DELETE on a term, academic year or exam type answers 409 while it still holds exams, assessments or report card details (a year: also enrolled students) |
 | POST | /api/sessions/terms/import-preview/ | Body: {source_academic_year_id, target_academic_year_id, conflict_mode=skip|update, include_inactive=false}. Returns per-term action preview + counts |
 | POST | /api/sessions/terms/import-apply/ | Body: {source_academic_year_id, target_academic_year_id, conflict_mode=skip|update, include_inactive=false}. Applies import and returns created/updated/skipped summary |
 | GET/POST | /api/sessions/enrollments/ | academic_year, class_obj, student, status (ACTIVE\|PROMOTED\|REPEAT\|TRANSFERRED\|WITHDRAWN\|GRADUATED) |
@@ -285,7 +285,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 
 ### Calendar off days
 `GET /api/sessions/calendar-entries/day-status/?date_from&date_to` answers for one class (`class_id`, `session_class_id` or `student_id`; a student login uses its own class). With no class, only a whole-school off day makes `is_off_day` true. `audience=staff` asks about staff instead of students. Each day also lists `off_class_ids` and `off_session_class_ids`.
-Calendar entries accept `session_class_ids` (sections; preferred over `class_ids`). Editing or deleting an automatic entry (`exam_group` set) locks it against the exam sync.
+Calendar entries accept `session_class_ids` (sections; preferred over `class_ids`) and return `class_names`: the section names of the entry's own academic year, also in `month-view`. `?session_class_id=` lists only what applies to that section. Editing or deleting an automatic entry (`exam_group` set) locks it against the exam sync.
 
 ## Examinations
 | Method | URL | Params | Description |
@@ -301,7 +301,9 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | GET | /api/examinations/exams/{id}/class_summary/ | | |
 | GET/POST | /api/examinations/exam-subjects/ | exam, class_obj | Includes `has_marking_scheme` |
 | GET/POST/DELETE | /api/examinations/exam-subjects/{id}/marking-scheme/ | | The questions marks are entered for. POST {rows: [{key?, label, title, max}], paper?}. 400 if a question that has marks is removed or its maximum set below a given mark. Same people as marks entry |
+| GET | /api/examinations/exam-subjects/{id}/marks-roster/ | | Students whose marks the user may enter for this subject: id, name, roll_number |
 | GET/POST | /api/examinations/marks/ | exam_subject, student | |
+| GET | /api/examinations/marks/my-classes/ | academic_year | A teacher's classes for marks entry (class teacher or subject teacher): id, name, section, grade_level, session_class_ids (null = whole class). Empty for other roles |
 | POST | /api/examinations/marks/bulk_entry/ | | Body: {exam_subject_id, marks: [{student_id, marks_obtained or question_marks {key: marks}, is_absent, remarks}]}. 200 even when rows are refused: see `errors` |
 | GET | /api/examinations/marks/by_student/ | student_id | |
 | GET | /api/examinations/marks/download_template/ | exam_subject_id, by_question=1 | by_question adds one column per question |

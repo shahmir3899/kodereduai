@@ -153,7 +153,7 @@ Admin and principal: exam types and the grade scale; date sheet editing and publ
 - Store assets (graphics, screenshots, listing text), the Sentry DSN, and a fresh APK for the new native modules.
 - Commits: nothing in this work is committed yet.
 
-**Exam off days (2026-12-07, not yet on a phone):** `components/exams/ExamOffDays.tsx` in the exam wizard's review step and the Date Sheet. The teacher home page treats one class's exam break as that class's only. The calendar form picks whole classes; sections are set on the web.
+**Exam off days (2026-12-07, not yet on a phone):** `components/exams/ExamOffDays.tsx` in the exam wizard's review step and the Date Sheet. The teacher home page treats one class's exam break as that class's only. The calendar form picks this year's sections (`pickedChoices` in `services/calendarAdmin.ts`), and the attendance register shades off days by section.
 
 ## Web vs mobile comparison, and the polish list (2026-10-30)
 

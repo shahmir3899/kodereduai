@@ -323,7 +323,7 @@ class SchoolCalendarEntryCreateSerializer(serializers.ModelSerializer):
         # 'sections' is left in `data` only when the classes are being replaced, so that an edit of
         # the title alone keeps the sections it had.
         section_ids = data.pop('session_class_ids', None)
-        if scope == SchoolCalendarEntry.Scope.CLASS and section_ids and academic_year:
+        if scope == SchoolCalendarEntry.Scope.CLASS and section_ids is not None and academic_year:
             class_ids, narrowed = narrow_sections(school_id, academic_year.id, section_ids)
             data['classes'] = list(Class.objects.filter(id__in=class_ids))
             data['sections'] = narrowed

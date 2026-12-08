@@ -6,6 +6,10 @@ from decimal import Decimal
 from pgvector.django import VectorField
 
 
+# RESTRICT, not CASCADE, on every link to a term, year or exam type below: deleting one took a school's
+# published exams and marks with it (2026-12-01, terms deleted and re-added to rearrange them).
+# RESTRICT rather than PROTECT so that deleting a whole school still works.
+
 class ExamType(models.Model):
     """Defines exam categories for a school (e.g., Mid-Term, Final Exam)."""
 
@@ -47,19 +51,19 @@ class ExamGroup(models.Model):
     )
     academic_year = models.ForeignKey(
         'academic_sessions.AcademicYear',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         related_name='exam_groups',
     )
     term = models.ForeignKey(
         'academic_sessions.Term',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name='exam_groups',
     )
     exam_type = models.ForeignKey(
         ExamType,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         related_name='exam_groups',
     )
     name = models.CharField(max_length=200)
@@ -123,19 +127,19 @@ class Exam(models.Model):
     )
     academic_year = models.ForeignKey(
         'academic_sessions.AcademicYear',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         related_name='exams',
     )
     term = models.ForeignKey(
         'academic_sessions.Term',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name='exams',
     )
     exam_type = models.ForeignKey(
         ExamType,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         related_name='exams',
     )
     class_obj = models.ForeignKey(
@@ -1401,12 +1405,12 @@ class StudentTermAssessment(models.Model):
     )
     academic_year = models.ForeignKey(
         'academic_sessions.AcademicYear',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         related_name='student_term_assessments',
     )
     term = models.ForeignKey(
         'academic_sessions.Term',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name='student_term_assessments',
@@ -1474,7 +1478,7 @@ class ReportCardPromotion(models.Model):
     school = models.ForeignKey('schools.School', on_delete=models.CASCADE, related_name='report_card_promotions')
     student = models.ForeignKey('students.Student', on_delete=models.CASCADE, related_name='report_card_promotions')
     academic_year = models.ForeignKey(
-        'academic_sessions.AcademicYear', on_delete=models.CASCADE, related_name='report_card_promotions',
+        'academic_sessions.AcademicYear', on_delete=models.RESTRICT, related_name='report_card_promotions',
     )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.NOT_APPLICABLE)
     updated_by = models.ForeignKey(
@@ -1495,7 +1499,7 @@ class ReportCardOverride(models.Model):
     school = models.ForeignKey('schools.School', on_delete=models.CASCADE, related_name='report_card_overrides')
     student = models.ForeignKey('students.Student', on_delete=models.CASCADE, related_name='report_card_overrides')
     academic_year = models.ForeignKey(
-        'academic_sessions.AcademicYear', on_delete=models.CASCADE, related_name='report_card_overrides',
+        'academic_sessions.AcademicYear', on_delete=models.RESTRICT, related_name='report_card_overrides',
     )
     # Details belong to the card's main (last) exam. `term` is the pre-0036 key, kept only
     # so rows that had no exam to map to are not lost.
@@ -1503,7 +1507,7 @@ class ReportCardOverride(models.Model):
         'examinations.Exam', on_delete=models.CASCADE, null=True, blank=True, related_name='report_card_overrides',
     )
     term = models.ForeignKey(
-        'academic_sessions.Term', on_delete=models.CASCADE, null=True, blank=True, related_name='report_card_overrides',
+        'academic_sessions.Term', on_delete=models.RESTRICT, null=True, blank=True, related_name='report_card_overrides',
     )
     issue_date = models.DateField(null=True, blank=True)
     signature_labels = models.JSONField(default=dict, blank=True)

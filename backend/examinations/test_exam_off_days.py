@@ -8,10 +8,16 @@ from unittest.mock import patch
 
 import pytest
 
+from academic_sessions.calendar_rules import StudentOffDays
+from academic_sessions.coverage_service import attendance_coverage
 from academic_sessions.models import SchoolCalendarEntry, SessionClass, StudentEnrollment
 from academics.models import ClassSubject, Subject
+from assistant.skills.lms_common import working_days
 from attendance.models import AttendanceRecord
 from examinations.models import Exam, ExamGroup, ExamSubject, ExamType
+from examinations.views import _build_date_sheet_grid
+from hr.performance.periods import load_calendar
+from reports.generators.student import StudentComprehensiveReportGenerator
 
 pytestmark = pytest.mark.django_db
 
@@ -269,3 +275,85 @@ class TestNames:
         assert names() == {school['a'].label, school['b'].label, 'Junior 1'}
         entry.session_classes.set([school['b']])
         assert names() == {school['b'].label, 'Junior 1'}
+
+
+class TestOneSectionOff:
+    """Section A is off on Tuesday 8 December; section B, of the same class, is not."""
+    DAY = date(2026, 12, 8)
+
+    @pytest.fixture
+    def entry(self, school):
+        entry = SchoolCalendarEntry.objects.create(
+            school=school['sa'], academic_year=school['year'], name='A only', entry_kind='OFF_DAY',
+            off_day_type='OTHER', scope='CLASS', start_date=self.DAY, end_date=self.DAY)
+        entry.classes.set([school['a'].class_obj_id])
+        entry.session_classes.set([school['a']])
+        return entry
+
+    def test_the_list_filter(self, entry, api, school):
+        def listed(section):
+            rows = api.get(f"{ENTRIES}?session_class_id={school[section].id}", school['tokens']['admin'], school['SID_A'])
+            return [e['id'] for e in rows.json()['results']]
+        assert (listed('a'), listed('b'), listed('whole')) == ([entry.id], [], [])
+
+    def test_clearing_every_section_is_refused(self, entry, api, school):
+        response = api.patch(f'{ENTRIES}{entry.id}/', {'scope': 'CLASS', 'session_class_ids': []},
+                             school['tokens']['admin'], school['SID_A'])
+        assert response.status_code == 400
+
+    def test_student_off_days(self, entry, school):
+        off = StudentOffDays(school['sa'].id, START, END)
+        cls = school['a'].class_obj_id
+        assert off.is_off(self.DAY, cls, school['a'].id)
+        assert not off.is_off(self.DAY, cls, school['b'].id)
+        assert not off.is_off(self.DAY, cls)  # a caller that knows only the class
+        assert self.DAY in off.dates(cls, school['a'].id) and self.DAY not in off.dates(cls)
+
+    def test_teacher_performance(self, entry, school):
+        cal, cls = load_calendar(school['sa'].id, START, END), school['a'].class_obj_id
+        assert self.DAY not in cal.class_working_days(cls, section_id=school['a'].id)
+        assert self.DAY in cal.class_working_days(cls, section_id=school['b'].id)
+
+    def test_student_report(self, entry, school):
+        report = StudentComprehensiveReportGenerator(school['sa'], {})
+        holidays = [report._resolve_holiday_dates([(2026, 12)], school['a'].class_obj_id, school[n].id) for n in 'ab']
+        assert holidays == [{self.DAY}, set()]
+
+    def test_assistant_lesson_plan_days(self, entry, school):
+        days = [working_days(school['sa'].id, school[n], START, END) for n in 'ab']
+        assert self.DAY not in days[0] and self.DAY in days[1]
+
+    def test_coverage_expects_the_open_sections_only(self, entry, school):
+        year = school['year']
+        SchoolCalendarEntry.objects.exclude(id=entry.id).delete()
+        year.start_date, year.end_date = START, END
+        AttendanceRecord.objects.create(
+            school=school['sa'], student=school['a_students'][0], academic_year=year, date=START, status='PRESENT')
+
+        def day():
+            days = attendance_coverage(school['sa'].id, year, today=END)['days']
+            return next(d for d in days if d['date'] == self.DAY)
+
+        before = day()
+        entry.session_classes.clear()  # now the whole class
+        assert day()['classes_expected'] == before['classes_expected'] - 1 or day()['state'] == 'off'
+        entry.is_active = False
+        entry.save()
+        assert day()['classes_expected'] == before['classes_expected'] + 1
+
+
+def test_date_sheet_has_a_column_per_section(create, api, school):
+    SessionClass.objects.filter(id=school['whole'].id).update(display_name='Junior 1')
+    group = create()
+    grid = _build_date_sheet_grid(group, school['sa'].id)
+    labels = {c['key']: c['label'] for c in grid['columns']}
+    assert sorted(labels.values()) == sorted([school['a'].label, school['b'].label, 'Junior 1'])
+    row = next(r for r in grid['rows'] if r['date'] == '2026-12-09')
+    cells = {labels[k]: v for k, v in row['cells'].items()}
+    assert cells[school['a'].label] and not cells[school['b'].label]
+
+    base, token, sid = f'/api/examinations/exam-groups/{group.id}/', school['tokens']['admin'], school['SID_A']
+    sheet_rows = api.get(f'{base}date-sheet/', token, sid).json()['subjects']
+    assert {c['class_name'] for s in sheet_rows for c in s['classes']} == set(labels.values())
+    for path in ('download-date-sheet/', 'download-date-sheet-pdf/'):
+        assert api.get(base + path, token, sid).status_code == 200

@@ -26,6 +26,7 @@ export interface CalendarEntry {
   off_day_type?: string | null;
   scope: 'SCHOOL' | 'CLASS';
   class_ids?: number[];
+  session_class_ids?: number[];
   class_names?: string[];
   exam_group_name?: string | null;
   start_date: string;
@@ -44,7 +45,7 @@ export interface EntryForm {
   start: string;
   end: string;
   color: string;
-  classIds: number[];
+  classIds: number[]; // ids of the picked ClassChoices
   students: boolean;
   staff: boolean;
 }
@@ -54,10 +55,24 @@ export const emptyEntryForm = (date: string): EntryForm => ({
   color: DEFAULT_EVENT_COLOR, classIds: [], students: true, staff: true,
 });
 
-export const entryToForm = (e: CalendarEntry): EntryForm => ({
+// A class picker option: one of this year's sections, or a master class when the year has none.
+export interface ClassChoice { id: number; classObj: number | null; isSession: boolean }
+
+// What to tick for a saved entry. It stores classes, plus the sections when only some of a class is
+// covered; section ids and class ids are unrelated numbers.
+export function pickedChoices(e: Pick<CalendarEntry, 'class_ids' | 'session_class_ids'>, choices: ClassChoice[]): number[] {
+  const classes = new Set(e.class_ids ?? []);
+  const sections = new Set(e.session_class_ids ?? []);
+  const narrowed = new Set(choices.filter((c) => c.isSession && sections.has(c.id)).map((c) => c.classObj));
+  return choices
+    .filter((c) => (c.isSession ? classes.has(c.classObj!) && (!narrowed.has(c.classObj) || sections.has(c.id)) : classes.has(c.id)))
+    .map((c) => c.id);
+}
+
+export const entryToForm = (e: CalendarEntry, choices: ClassChoice[]): EntryForm => ({
   name: e.name, description: e.description ?? '', kind: e.entry_kind, offType: e.off_day_type || 'OTHER', scope: e.scope,
   start: e.start_date, end: e.end_date, color: e.color || (e.entry_kind === 'OFF_DAY' ? DEFAULT_OFF_COLOR : DEFAULT_EVENT_COLOR),
-  classIds: e.class_ids ?? [], students: e.affects_students ?? true, staff: e.affects_staff ?? true,
+  classIds: pickedChoices(e, choices), students: e.affects_students ?? true, staff: e.affects_staff ?? true,
 });
 
 export function validateEntry(f: EntryForm): string | null {
@@ -70,7 +85,8 @@ export function validateEntry(f: EntryForm): string | null {
 }
 
 // Only an OFF day has a category and an applies-to choice; an event always applies to everyone.
-export function buildEntryPayload(yearId: number, f: EntryForm) {
+export function buildEntryPayload(yearId: number, f: EntryForm, choices: ClassChoice[]) {
+  const bySection = choices.some((c) => c.isSession);
   const off = f.kind === 'OFF_DAY';
   return {
     academic_year: yearId,
@@ -84,7 +100,8 @@ export function buildEntryPayload(yearId: number, f: EntryForm) {
     color: f.color,
     affects_students: off ? f.students : true,
     affects_staff: off ? f.staff : true,
-    class_ids: f.scope === 'CLASS' ? f.classIds : [],
+    // The server works out the classes from the sections.
+    ...(f.scope === 'CLASS' && bySection ? { session_class_ids: f.classIds } : { class_ids: f.scope === 'CLASS' ? f.classIds : [] }),
     is_active: true,
   };
 }
@@ -123,9 +140,6 @@ export function entryMeta(e: CalendarEntry): string {
 
 export const sortEntries = (list: CalendarEntry[]) =>
   [...list].sort((a, b) => a.start_date.localeCompare(b.start_date) || a.name.localeCompare(b.name));
-
-// A master class id from a class picker option: a section carries its class, a class is itself.
-export const masterClassId = (o: { id: number; classObj: number | null; isSession: boolean }) => (o.isSession ? o.classObj : o.id);
 
 // The server refuses overlaps and bad dates with a message; show the first one.
 export function entryErrorMessage(error: unknown, fallback: string): string {

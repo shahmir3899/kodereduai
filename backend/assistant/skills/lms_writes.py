@@ -207,7 +207,7 @@ def plan_lessons_from_book(ctx, class_name=None, subject_name=None, date_from=No
     units, book_title, kind = _book_units(ctx, targets[0][0], subject, book_id, chapters, unit, page_from, page_to, custom_units)
     rows, warnings = [], []
     for sc, tch in targets:
-        days = lc.working_days(ctx.school_id, sc.class_obj_id, d0, d1, skip_saturday)
+        days = lc.working_days(ctx.school_id, sc, d0, d1, skip_saturday)
         if not days:
             raise ProposalError(f'There are no school days for {lc.section_label(sc)} between {d0} and {d1}.')
         if len(units) > len(days):

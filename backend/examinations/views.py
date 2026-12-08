@@ -11,6 +11,7 @@ from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
 from pgvector.django import CosineDistance
+from academic_sessions.calendar_rules import sections_by_class
 from academic_sessions.roster import placement_roll
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -748,6 +749,7 @@ def _build_bulk_test_plan(request, data):
 class ExamTypeViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     required_module = 'examinations'
     queryset = ExamType.objects.all()
+    restricted_delete_hint = 'Rename it instead.'
     permission_classes = [IsAuthenticated, IsSchoolAdminOrReadOnly, HasSchoolAccess]
 
     def get_serializer_class(self):
@@ -764,8 +766,24 @@ class ExamTypeViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelView
         return super().get_queryset()
 
 
+def _exam_class_label(exam, year_sections):
+    """The class of an exam as its academic year names it. `year_sections`: calendar_rules.sections_by_class."""
+    if exam.session_class_id:
+        return exam.session_class.label
+    cls = exam.class_obj
+    sections = year_sections.get(cls.id)
+    if not sections:
+        return f'{cls.name} - {cls.section}' if cls.section else cls.name
+    if len(sections) == 1:
+        return sections[0].label
+    names = {sc.display_name for sc in sections}  # one paper for all sections of the class
+    return names.pop() if len(names) == 1 else ', '.join(sc.label for sc in sections)
+
+
 def _build_date_sheet_grid(group, school_id):
     """Pivot an ExamGroup's per-(class, subject) exam dates into a Date x Class grid.
+
+    One column per section where the exam is section-only, else one per class.
 
     Subjects with no exam_date yet can't be placed on a date-indexed grid, so
     they're returned separately as 'unscheduled' rather than silently dropped.
@@ -775,41 +793,48 @@ def _build_date_sheet_grid(group, school_id):
     exam_subjects = ExamSubject.objects.filter(
         exam__exam_group=group, exam__is_active=True,
         is_active=True, school_id=school_id,
-    ).select_related('subject', 'exam', 'exam__class_obj').order_by(
+    ).select_related('subject', 'exam', 'exam__class_obj', 'exam__session_class').order_by(
         'exam__class_obj__grade_level', 'exam__class_obj__name', 'subject__name',
     )
 
+    year_sections = sections_by_class(school_id, group.academic_year_id)
     columns_by_id = {}
-    cells = {}  # (date, class_id) -> [subject_name, ...]
+    cells = {}  # (date, column key) -> [subject_name, ...]
     unscheduled = []
 
     for es in exam_subjects:
         cls = es.exam.class_obj
-        if cls.id not in columns_by_id:
-            columns_by_id[cls.id] = {
+        section = es.exam.session_class
+        key = f'section-{section.id}' if section else cls.id
+        if key not in columns_by_id:
+            label = _exam_class_label(es.exam, year_sections)
+            named = [section] if section else year_sections.get(cls.id)
+            grade = named[0].grade_level if named else cls.grade_level
+            columns_by_id[key] = {
+                'key': key,
                 'class_id': cls.id,
-                'label': f'{cls.name} - {cls.section}' if cls.section else cls.name,
-                '_sort_key': (cls.grade_level if cls.grade_level is not None else 0, cls.name),
+                'label': label,
+                '_sort_key': (grade if grade is not None else 0, label),
             }
         if not es.exam_date:
             unscheduled.append({
                 'subject_name': es.subject.name,
-                'class_name': columns_by_id[cls.id]['label'],
+                'class_name': columns_by_id[key]['label'],
             })
             continue
-        cells.setdefault((es.exam_date, cls.id), []).append(es.subject.name)
+        cells.setdefault((es.exam_date, key), []).append(es.subject.name)
 
     columns = sorted(columns_by_id.values(), key=lambda c: c['_sort_key'])
     for col in columns:
         col.pop('_sort_key', None)
 
-    distinct_dates = sorted({exam_date for (exam_date, _class_id) in cells.keys()})
+    distinct_dates = sorted({exam_date for (exam_date, _key) in cells.keys()})
     rows = []
     for exam_date in distinct_dates:
         row_cells = {}
         for col in columns:
-            names = cells.get((exam_date, col['class_id']))
-            row_cells[col['class_id']] = ' / '.join(names) if names else ''
+            names = cells.get((exam_date, col['key']))
+            row_cells[col['key']] = ' / '.join(names) if names else ''
         rows.append({
             'date': exam_date.isoformat(),
             'day_name': exam_date.strftime('%A'),
@@ -1191,9 +1216,10 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 exam__is_active=True,
                 is_active=True,
                 school_id=school_id,
-            ).select_related('subject', 'exam', 'exam__class_obj').order_by(
-                'subject__name', 'exam__class_obj__grade_level',
+            ).select_related('subject', 'exam', 'exam__class_obj', 'exam__session_class').order_by(
+                'subject__name', 'exam__class_obj__grade_level', 'exam__session_class__section',
             )
+            year_sections = sections_by_class(school_id, group.academic_year_id)
 
             by_subject = {}
             for es in exam_subjects:
@@ -1209,7 +1235,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 by_subject[sid]['classes'].append({
                     'exam_subject_id': es.id,
                     'exam_id': es.exam_id,
-                    'class_name': es.exam.class_obj.name,
+                    'class_name': _exam_class_label(es.exam, year_sections),
                     'exam_date': str(es.exam_date) if es.exam_date else None,
                     'start_time': str(es.start_time) if es.start_time else None,
                     'end_time': str(es.end_time) if es.end_time else None,
@@ -1337,7 +1363,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
             ws.cell(row=row_idx, column=1, value=row['date']).border = thin_border
             ws.cell(row=row_idx, column=2, value=row['day_name']).border = thin_border
             for col_idx, col in enumerate(grid['columns'], 3):
-                value = row['cells'].get(col['class_id'], '')
+                value = row['cells'].get(col['key'], '')
                 cell = ws.cell(row=row_idx, column=col_idx, value=value or '-')
                 cell.alignment = Alignment(horizontal='center')
                 cell.border = thin_border

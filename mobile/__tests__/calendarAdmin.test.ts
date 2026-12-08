@@ -1,6 +1,6 @@
 import {
-  buildEntryPayload, emptyEntryForm, entryDatesLine, entryErrorMessage, entryMeta, entryToForm, listParams, masterClassId,
-  monthRange, offDayEffect, sortEntries, validateEntry, type CalendarEntry,
+  buildEntryPayload, emptyEntryForm, entryDatesLine, entryErrorMessage, entryMeta, entryToForm, listParams,
+  monthRange, offDayEffect, pickedChoices, sortEntries, validateEntry, type CalendarEntry,
 } from '../services/calendarAdmin';
 
 const form = (over: object = {}) => ({ ...emptyEntryForm('2026-12-25'), name: 'Quaid Day', ...over });
@@ -23,20 +23,36 @@ describe('validateEntry', () => {
 
 describe('buildEntryPayload', () => {
   it('sends an event as applying to everyone, with no category', () => {
-    expect(buildEntryPayload(46, form({ students: false, offType: 'EXAM_BREAK' }))).toEqual({
+    expect(buildEntryPayload(46, form({ students: false, offType: 'EXAM_BREAK' }), [])).toEqual({
       academic_year: 46, name: 'Quaid Day', description: '', entry_kind: 'EVENT', off_day_type: '', scope: 'SCHOOL',
       start_date: '2026-12-25', end_date: '2026-12-25', color: '#0ea5e9', affects_students: true, affects_staff: true, class_ids: [], is_active: true,
     });
   });
 
   it('sends an OFF day with its category and who it affects, and class ids only for a class scope', () => {
-    const p = buildEntryPayload(46, form({ kind: 'OFF_DAY', offType: 'NATIONAL_HOLIDAY', students: true, staff: false, scope: 'CLASS', classIds: [4, 5] }));
+    const p = buildEntryPayload(46, form({ kind: 'OFF_DAY', offType: 'NATIONAL_HOLIDAY', students: true, staff: false, scope: 'CLASS', classIds: [4, 5] }), []);
     expect(p).toMatchObject({ entry_kind: 'OFF_DAY', off_day_type: 'NATIONAL_HOLIDAY', affects_students: true, affects_staff: false, class_ids: [4, 5] });
-    expect(buildEntryPayload(46, form({ scope: 'SCHOOL', classIds: [4] })).class_ids).toEqual([]);
+    expect(buildEntryPayload(46, form({ scope: 'SCHOOL', classIds: [4] }), [])).toMatchObject({ class_ids: [] });
   });
 
   it('trims the text', () => {
-    expect(buildEntryPayload(46, form({ name: ' X ', description: ' d ' }))).toMatchObject({ name: 'X', description: 'd' });
+    expect(buildEntryPayload(46, form({ name: ' X ', description: ' d ' }), [])).toMatchObject({ name: 'X', description: 'd' });
+  });
+});
+
+describe('sections', () => {
+  const choices = [[10, 1], [15, 5], [22, 5]].map(([id, classObj]) => ({ id, classObj, isSession: true }));
+
+  it('sends the picked sections and leaves the classes to the server', () => {
+    const p = buildEntryPayload(46, form({ scope: 'CLASS', classIds: [15] }), choices);
+    expect(p).toMatchObject({ session_class_ids: [15] });
+    expect(p).not.toHaveProperty('class_ids');
+    expect(buildEntryPayload(46, form(), choices)).toMatchObject({ class_ids: [] });
+  });
+
+  it('ticks every section of a saved class, or only the one it covers', () => {
+    expect(pickedChoices({ class_ids: [1, 5] }, choices)).toEqual([10, 15, 22]);
+    expect(pickedChoices({ class_ids: [1, 5], session_class_ids: [22] }, choices)).toEqual([10, 22]);
   });
 });
 
@@ -47,7 +63,7 @@ describe('entryToForm and the OFF day effect', () => {
   };
 
   it('fills the form from a saved entry, with a default colour', () => {
-    expect(entryToForm(entry)).toMatchObject({ kind: 'OFF_DAY', offType: 'RELIGIOUS_HOLIDAY', classIds: [4], students: true, staff: false, color: '#dc2626' });
+    expect(entryToForm(entry, [{ id: 4, classObj: null, isSession: false }])).toMatchObject({ kind: 'OFF_DAY', offType: 'RELIGIOUS_HOLIDAY', classIds: [4], students: true, staff: false, color: '#dc2626' });
   });
 
   it('says what an OFF day does, and nothing for an event', () => {
@@ -76,11 +92,6 @@ describe('month and lines', () => {
   it('sorts by start date then name', () => {
     const mk = (id: number, name: string, d: string) => ({ id, name, start_date: d, end_date: d } as CalendarEntry);
     expect(sortEntries([mk(1, 'b', '2026-03-02'), mk(2, 'a', '2026-03-02'), mk(3, 'z', '2026-03-01')]).map((e) => e.id)).toEqual([3, 2, 1]);
-  });
-
-  it('takes the master class of a section or a class', () => {
-    expect(masterClassId({ id: 9, classObj: 4, isSession: true })).toBe(4);
-    expect(masterClassId({ id: 4, classObj: null, isSession: false })).toBe(4);
   });
 });
 

@@ -230,6 +230,14 @@ The last app is `EducationAI_v1.0.0_main_87d30838_20261201-1236.apk`. Run this s
 - [ ] Turn off the internet, type, Next: "No connection". Turn it on, Next: "Everything is saved". Reopen the subject: every mark is there.
 - [ ] Total only: change the total of a student marked by question: it warns first. Then Absent, and back.
 
+**Paper Builder fixes** (new 8 December)
+- [ ] Count and write: type picture names. The empty first part is replaced, and the sheet can be set Ready.
+- [ ] Name the pictures, and Circle, tick or colour: "Add pictures by name" fills the pictures.
+- [ ] Number bonds and Column sums: choosing the row shows the boxes of every sum.
+- [ ] Set a half-filled paper, then a worksheet, to Ready: a list says what is still to fill.
+- [ ] New worksheet: opens on the questions; "Plan the structure first" works and marks may stay empty.
+- [ ] A subject teacher who is not class teacher: Marks Entry lists the class and only its own section's students; another subject is not offered.
+
 ## 7. Performance feel
 
 1. Students list with the largest class: scrolling is smooth, more rows load near the end.

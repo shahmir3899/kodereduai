@@ -960,7 +960,7 @@
             {
               "type": "step",
               "number": 7,
-              "text": "Terms that overlap show a warning and are not saved until you click 'Save anyway'."
+              "text": "Terms that overlap show a warning and are not saved until you click 'Save anyway'. To rearrange terms, edit their names and dates; don't delete and add them again. A term that has exams can't be deleted."
             },
             {
               "type": "sub_section",
@@ -1068,7 +1068,7 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Use the year and month selectors to move around. Filter by class or 'Whole School' if you need to."
+              "text": "Use the year and month selectors to move around. Filter by section if you need to."
             },
             {
               "type": "step",
@@ -1078,7 +1078,7 @@
             {
               "type": "step",
               "number": 3,
-              "text": "Choose who it applies to, set the start and end date, and click 'Save'. It appears on the calendar."
+              "text": "Choose who it applies to: the whole school, or only the sections you tick (for example Class 2 - A but not Class 2 - B). Set the start and end date, and click 'Save'. It appears on the calendar."
             },
             {
               "type": "warning_box",
@@ -1228,7 +1228,7 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Choose the exam, the class and the subject. The class's students load automatically."
+              "text": "Choose the exam, the class and the subject. The class's students load automatically. Teachers see the classes they are class teacher of, and the classes they teach a subject in (their own subjects only)."
             },
             {
               "type": "step",
@@ -1519,6 +1519,14 @@
             {
               "type": "body_text",
               "text": "Practice or homework sheets. Create them by hand, from the question bank, or by scanning a printed sheet. Marks are optional. Each is Draft, Ready or Published."
+            },
+            {
+              "type": "body_text",
+              "text": "To plan the whole sheet first, click 'Plan the structure first', tap the question types you want, then 'Make the questions'. Or add questions one at a time."
+            },
+            {
+              "type": "body_text",
+              "text": "In picture questions, type the names (apple, star, fish) in 'Add pictures by name' instead of choosing each picture. If a sheet cannot be set to Ready, a yellow list shows what is still to fill."
             }
           ]
         },

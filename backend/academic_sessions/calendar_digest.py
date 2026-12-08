@@ -19,7 +19,7 @@ from datetime import datetime, time, timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
-from .calendar_rules import build_student_off_day_set
+from .calendar_rules import build_student_off_day_set, entry_class_names
 from .models import AcademicYear, SchoolCalendarEntry
 
 logger = logging.getLogger(__name__)
@@ -115,14 +115,17 @@ def _planning_line(school_id, academic_year):
 def _next_week_line(school_id, academic_year, week_monday):
     start = week_monday + timedelta(days=7)
     end = start + timedelta(days=6)
-    items = []
+    items, year_sections = [], {}
 
     for entry in SchoolCalendarEntry.objects.filter(
         school_id=school_id, academic_year=academic_year, is_active=True,
         entry_kind=SchoolCalendarEntry.EntryKind.OFF_DAY, affects_students=True,
         start_date__lte=end, end_date__gte=start,
-    ).order_by('start_date'):
-        items.append((entry.start_date, f'{entry.name} ({_span(max(entry.start_date, start), min(entry.end_date, end))})'))
+    ).prefetch_related('classes', 'session_classes').order_by('start_date'):
+        name = entry.name
+        if entry.scope == SchoolCalendarEntry.Scope.CLASS:
+            name += f' for {", ".join(entry_class_names(entry, year_sections))}'
+        items.append((entry.start_date, f'{name} ({_span(max(entry.start_date, start), min(entry.end_date, end))})'))
 
     from .planning_service import _module_on
     if _module_on(school_id, 'examinations'):

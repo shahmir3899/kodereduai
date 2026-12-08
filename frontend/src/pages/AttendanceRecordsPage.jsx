@@ -95,17 +95,16 @@ export default function AttendanceRecordsPage() {
     enabled: !!classId,
   })
   const enrolledStudents = studentsData?.data?.results || studentsData?.data || []
-  const masterClassId = enrolledStudents[0]?.class_obj
 
   // Sundays and holidays for the month (class-specific off days included),
   // so the register can shade them instead of showing "-" like a missed day.
   const { data: calendarData } = useQuery({
-    queryKey: ['registerCalendar', year, month, masterClassId, activeAcademicYear?.id],
+    queryKey: ['registerCalendar', year, month, classId, activeAcademicYear?.id],
     queryFn: () => sessionsApi.getCalendarMonthView({
       year,
       month: month + 1,
-      class_id: masterClassId || undefined,
-      academic_year: activeAcademicYear?.id || undefined,
+      // By section: an exam break can close 2-A and leave 2-B open.
+      ...(activeAcademicYear?.id ? { session_class_id: classId, academic_year: activeAcademicYear.id } : { class_id: classId }),
     }),
     enabled: !!classId,
     staleTime: 5 * 60_000,

@@ -1012,18 +1012,8 @@ export default function QuestionPaperBuilderPage() {
               subjectId={paperMetadata.subject}
               lessonPlanIds={selectedLessonPlanIds}
               onLessonPlanIdsChange={handleLessonPlanIdsChange}
-              onCapturedPaper={handleCapturedPaper}
-              onSaved={(paper) => {
-                setPaperTotal(paper?.total_marks ?? null)
-                hydrateOverusedQuestionCounts(paper)
-                setManualDraft((prev) => ({ ...prev, questions: (paper?.paper_questions || []).map(toQuestionDraft) }))
-                // Coverage follows the paper's questions, which the server updates on each block save.
-                queryClient.invalidateQueries({ queryKey: ['paperCoverageStats', draftId] })
-              }}
-            />
-
-            {draftId && wizardStep === FILL_STEP && (
-              <section className="mt-6 bg-white rounded-lg shadow-sm border border-gray-200">
+              footer={draftId && wizardStep === FILL_STEP && (
+              <section className="bg-white rounded-lg shadow-sm border border-gray-200">
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-gray-800">Curriculum Coverage</h3>
                   <button type="button" onClick={() => setCoverageCollapsed((prev) => !prev)} className="text-xs text-gray-500 hover:text-gray-700">
@@ -1039,7 +1029,7 @@ export default function QuestionPaperBuilderPage() {
                     ) : totalSLOCount === 0 ? (
                       <p className="text-xs text-gray-500 mb-3">Link lesson plans (in “From question bank”) to see which learning outcomes this paper covers.</p>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-1 gap-4">
                         <div>
                           <div className="flex items-center justify-between mb-1">
                             <p className="text-xs text-gray-600">Covered {coveredSLOCount} of {totalSLOCount} SLOs</p>
@@ -1106,6 +1096,16 @@ export default function QuestionPaperBuilderPage() {
                 )}
               </section>
             )}
+              onCapturedPaper={handleCapturedPaper}
+              onSaved={(paper) => {
+                setPaperTotal(paper?.total_marks ?? null)
+                hydrateOverusedQuestionCounts(paper)
+                setManualDraft((prev) => ({ ...prev, questions: (paper?.paper_questions || []).map(toQuestionDraft) }))
+                // Coverage follows the paper's questions, which the server updates on each block save.
+                queryClient.invalidateQueries({ queryKey: ['paperCoverageStats', draftId] })
+              }}
+            />
+
           </>
         )}
         </>

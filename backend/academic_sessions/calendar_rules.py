@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import timedelta
 
 from django.db.models import Q
@@ -55,21 +56,27 @@ def narrow_sections(school_id, academic_year_id, section_ids):
     return class_ids, narrowed
 
 
+def sections_by_class(school_id, academic_year_id):
+    """{master class id: [its active sections that year]}, sections in grade order."""
+    from .models import SessionClass
+
+    out = {}
+    for sc in SessionClass.objects.filter(
+        school_id=school_id, academic_year_id=academic_year_id, is_active=True, class_obj__isnull=False,
+    ).order_by('grade_level', 'display_name', 'section'):
+        out.setdefault(sc.class_obj_id, []).append(sc)
+    return out
+
+
 def entry_class_names(entry, cache):
     """The sections an entry covers, named as its own academic year names them.
 
     Entries store master classes, whose names can differ from the year's ("Nursery" is "Junior 1").
     `cache` is a dict shared across a list of entries, so each year's sections are read once.
     """
-    from .models import SessionClass
-
     year_id = entry.academic_year_id
     if year_id not in cache:
-        cache[year_id] = {}
-        for sc in SessionClass.objects.filter(
-            school_id=entry.school_id, academic_year_id=year_id, is_active=True, class_obj__isnull=False,
-        ):
-            cache[year_id].setdefault(sc.class_obj_id, []).append(sc)
+        cache[year_id] = sections_by_class(entry.school_id, year_id)
     narrowed = {}
     for sc in entry.session_classes.all():
         narrowed.setdefault(sc.class_obj_id, []).append(sc)
@@ -161,35 +168,65 @@ def build_off_day_date_set(school_id, date_from, date_to, class_id=None, class_i
     return off_dates
 
 
+class StudentOffDays:
+    """Students' off days over [date_from, date_to], for readers that ask about many sections.
+
+    One query, then answered from memory. Same rule as entry_covers(): a class that is off only in
+    some sections is off for those sections alone, never for a caller that knows just the class.
+    """
+
+    def __init__(self, school_id, date_from, date_to, academic_year_id=None):
+        self.school, self.classes, self.sections = set(), defaultdict(set), defaultdict(set)
+        if date_from > date_to:
+            return
+        cursor = date_from
+        while cursor <= date_to:
+            if cursor.weekday() == 6:
+                self.school.add(cursor)
+            cursor += timedelta(days=1)
+
+        entries = SchoolCalendarEntry.objects.filter(
+            school_id=school_id,
+            is_active=True,
+            entry_kind=SchoolCalendarEntry.EntryKind.OFF_DAY,
+            affects_students=True,
+            start_date__lte=date_to,
+            end_date__gte=date_from,
+        ).prefetch_related('classes', 'session_classes')
+        if academic_year_id:
+            entries = entries.filter(academic_year_id=academic_year_id)
+        for entry in entries:
+            start, end = max(entry.start_date, date_from), min(entry.end_date, date_to)
+            days = {start + timedelta(days=i) for i in range((end - start).days + 1)}
+            if entry.scope == SchoolCalendarEntry.Scope.SCHOOL:
+                self.school |= days
+                continue
+            narrowed = {sc.id: sc.class_obj_id for sc in entry.session_classes.all()}
+            for section_id in narrowed:
+                self.sections[section_id] |= days
+            for cls in entry.classes.all():
+                if cls.id not in narrowed.values():
+                    self.classes[cls.id] |= days
+
+    def is_off(self, day, class_id=None, section_id=None):
+        return (
+            day in self.school
+            or day in self.classes.get(class_id, ())
+            or day in self.sections.get(section_id, ())
+        )
+
+    def dates(self, class_id=None, section_id=None):
+        return (
+            self.school
+            | self.classes.get(int(class_id) if class_id else None, set())
+            | self.sections.get(int(section_id) if section_id else None, set())
+        )
+
+
 def build_student_off_day_set(school_id, date_from, date_to, class_id=None, session_class_id=None):
     """Sundays plus student-affecting OFF_DAY entries in [date_from, date_to], in one query.
 
     build_off_day_date_set() costs several queries per day, which is far too slow
     for a term-long window on every report-card load.
     """
-    off_dates = set()
-    if date_from > date_to:
-        return off_dates
-
-    cursor = date_from
-    while cursor <= date_to:
-        if cursor.weekday() == 6:
-            off_dates.add(cursor)
-        cursor += timedelta(days=1)
-
-    entries = SchoolCalendarEntry.objects.filter(
-        school_id=school_id,
-        is_active=True,
-        entry_kind=SchoolCalendarEntry.EntryKind.OFF_DAY,
-        affects_students=True,
-        start_date__lte=date_to,
-        end_date__gte=date_from,
-    ).prefetch_related('classes', 'session_classes')
-    for entry in entries:
-        if not entry_covers(entry, class_id, session_class_id):
-            continue
-        start = max(entry.start_date, date_from)
-        end = min(entry.end_date, date_to)
-        for i in range((end - start).days + 1):
-            off_dates.add(start + timedelta(days=i))
-    return off_dates
+    return StudentOffDays(school_id, date_from, date_to).dates(class_id, session_class_id)

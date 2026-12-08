@@ -151,7 +151,7 @@ class DateSheetPDFGenerator:
             )
             subject_cells = []
             for col in columns:
-                value = row['cells'].get(col['class_id'], '') or '-'
+                value = row['cells'].get(col['key'], '') or '-'
                 subject_cells.append(Paragraph(value.replace(' / ', '<br/>'), subject_cell_style))
             table_data.append([date_cell] + subject_cells)
 

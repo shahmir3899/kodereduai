@@ -7,7 +7,7 @@ attendance scores 6/8 instead of failing outright. A class counts as marked on a
 students has an AttendanceRecord for that date.
 
 Day states
-  off          Sunday or a student-affecting OFF day: nothing is expected
+  off          Sunday, a student-affecting OFF day, or every class off: nothing is expected
   upcoming     after today
   untracked    before the school's first attendance record of the year, or no classes to mark
   pending      today, not every class has marked yet (not counted either way until the day ends)
@@ -27,7 +27,7 @@ from django.utils import timezone
 
 from attendance.models import AttendanceRecord
 
-from .calendar_rules import build_student_off_day_set
+from .calendar_rules import StudentOffDays
 from .models import StudentEnrollment
 
 PACE_WINDOW = 20
@@ -51,14 +51,16 @@ def attendance_coverage(school_id, academic_year, today=None):
     today = today or timezone.localdate()
     start, end = academic_year.start_date, academic_year.end_date
 
-    off_days = build_student_off_day_set(school_id, start, end)
+    off_days = StudentOffDays(school_id, start, end)
 
     # Which classes exist this year, and until when each is expected to mark.
+    class_of = {}  # key -> master class id
     class_end = {}  # key -> None (runs to year end) or the last left_date among its students
     for row in StudentEnrollment.objects.filter(school_id=school_id, academic_year=academic_year).values(
         'session_class_id', 'class_obj_id', 'left_date',
     ):
         key = _class_key(row['session_class_id'], row['class_obj_id'])
+        class_of[key] = row['class_obj_id']
         left = row['left_date']
         if key not in class_end:
             class_end[key] = left
@@ -94,13 +96,18 @@ def attendance_coverage(school_id, academic_year, today=None):
 
     days = []
     for day in _daterange(start, end):
-        if day in off_days:
+        if off_days.is_off(day):
             state, expected, done, on_time = 'off', 0, 0, False
         elif day > today:
             state, expected, done, on_time = 'upcoming', 0, 0, False
         else:
-            expected_keys = [k for k, ended in class_end.items() if ended is None or day < ended]
-            if tracking_started is None or day < tracking_started or not expected_keys:
+            running = [k for k, ended in class_end.items() if ended is None or day < ended]
+            # A class or section that is off (an exam break) has no register to mark that day.
+            expected_keys = [k for k in running if not off_days.is_off(
+                day, class_of[k], k[1] if k[0] == 's' else None)]
+            if running and not expected_keys:
+                state, expected, done, on_time = 'off', 0, 0, False
+            elif tracking_started is None or day < tracking_started or not expected_keys:
                 state, expected, done, on_time = 'untracked', 0, 0, False
             else:
                 day_marks = marked.get(day, {})

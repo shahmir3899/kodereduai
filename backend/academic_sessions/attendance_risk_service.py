@@ -11,6 +11,8 @@ import logging
 from collections import defaultdict
 from datetime import date, timedelta
 
+from .calendar_rules import StudentOffDays
+
 logger = logging.getLogger(__name__)
 
 DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -116,7 +118,7 @@ class AttendanceRiskService:
         academic_year = AcademicYear.objects.filter(id=self.academic_year_id).first()
         year_start = academic_year.start_date if academic_year else today - timedelta(days=365)
         year_end = min(academic_year.end_date, today) if academic_year else today
-        off_day_index = self._build_off_day_index(year_start, year_end)
+        off_days = StudentOffDays(self.school_id, year_start, year_end, self.academic_year_id)
 
         # 2b. Approved parent leave shouldn't read as a red flag either — a
         # student on approved medical/planned leave is the opposite of an
@@ -129,12 +131,9 @@ class AttendanceRiskService:
         dated = DatedPlacements(self.school_id, student_ids, year_start, year_end)
 
         def is_off_day(student, rec_date):
-            if rec_date.weekday() == 6:  # Sunday
-                return True
-            if rec_date in off_day_index['school']:
-                return True
-            class_id = dated.class_id(student.id, rec_date) or placement_class_id(placement(student.id), student)
-            return rec_date in off_day_index['classes'].get(class_id, ())
+            seat = dated.get(student.id, rec_date) or placement(student.id)
+            return off_days.is_off(
+                rec_date, placement_class_id(seat, student), seat.session_class_id if seat else None)
 
         def is_approved_leave(sid, rec_date):
             return rec_date in leave_index.get(sid, ())
@@ -286,6 +285,8 @@ class AttendanceRiskService:
         from django.db.models import Q
         from students.models import Student
 
+        from .placement_service import DatedPlacements
+
         earlier = [
             (primary_id, seg)
             for primary_id, segments in (timelines or {}).items() if primary_id in student_map
@@ -301,10 +302,12 @@ class AttendanceRiskService:
             lower = max(d for d in (seg.start, year_start) if d is not None)
             query |= Q(student_id=seg.student_id, school_id=seg.school_id, date__gte=lower, date__lt=seg.end)
 
-        off_days = {}
+        off_days, seats = {}, {}
         for school_id in {seg.school_id for _, seg in earlier}:
-            off_days[school_id] = self._build_off_day_index(year_start, year_end, school_id=school_id, any_year=True)
+            # That branch has its own year record, so its calendar is matched by dates alone.
+            off_days[school_id] = StudentOffDays(school_id, year_start, year_end)
             old_ids = [seg.student_id for _, seg in earlier if seg.school_id == school_id]
+            seats[school_id] = DatedPlacements(school_id, old_ids, year_start, year_end)
             for old_id, dates in self._build_leave_index(old_ids, year_start, year_end, school_id=school_id).items():
                 leave_index[by_old[old_id]].update(dates)
 
@@ -312,57 +315,11 @@ class AttendanceRiskService:
         for old_id, school_id, rec_date, rec_status in AttendanceRecord.objects.filter(query).values_list(
             'student_id', 'school_id', 'date', 'status',
         ):
-            index = off_days[school_id]
-            if rec_date.weekday() == 6 or rec_date in index['school'] or rec_date in index['classes'].get(class_of.get(old_id), ()):
+            seat = seats[school_id].get(old_id, rec_date)
+            if off_days[school_id].is_off(rec_date, class_of.get(old_id), seat.session_class_id if seat else None):
                 continue
             rows.append((by_old[old_id], rec_date, rec_status))
         return rows
-
-    def _build_off_day_index(self, date_from: date, date_to: date, school_id=None, any_year=False) -> dict:
-        """
-        Expand active OFF_DAY calendar entries (affecting students) into date
-        sets, split into school-wide and per-class. One query regardless of
-        the date range's length or how many classes exist.
-        """
-        from .models import SchoolCalendarEntry
-
-        school_dates = set()
-        class_dates = defaultdict(set)
-
-        if date_from > date_to:
-            return {'school': school_dates, 'classes': class_dates}
-
-        entries = SchoolCalendarEntry.objects.filter(
-            school_id=school_id or self.school_id,
-            is_active=True,
-            entry_kind=SchoolCalendarEntry.EntryKind.OFF_DAY,
-            affects_students=True,
-            start_date__lte=date_to,
-            end_date__gte=date_from,
-        ).prefetch_related('classes', 'session_classes')
-        if not any_year:
-            # This branch's own calendar for this academic year. An earlier branch has its
-            # own year record, so its calendar is matched by dates instead (any_year).
-            entries = entries.filter(academic_year_id=self.academic_year_id)
-
-        for entry in entries:
-            start = max(entry.start_date, date_from)
-            end = min(entry.end_date, date_to)
-            if start > end:
-                continue
-            entry_dates = [start + timedelta(days=i) for i in range((end - start).days + 1)]
-
-            if entry.scope == SchoolCalendarEntry.Scope.SCHOOL:
-                school_dates.update(entry_dates)
-            else:
-                # A class only some sections of which are off is not off as a class.
-                narrowed = {sc.class_obj_id for sc in entry.session_classes.all()}
-                for class_obj in entry.classes.all():
-                    if class_obj.id in narrowed:
-                        continue
-                    class_dates[class_obj.id].update(entry_dates)
-
-        return {'school': school_dates, 'classes': class_dates}
 
     def _build_leave_index(self, student_ids: list, date_from: date, date_to: date, school_id=None) -> dict:
         """

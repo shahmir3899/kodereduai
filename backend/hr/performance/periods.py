@@ -31,12 +31,13 @@ class Calendar:
     staff_off: set = field(default_factory=set)
     student_off_school: set = field(default_factory=set)
     student_off_by_class: dict = field(default_factory=lambda: defaultdict(set))
+    student_off_by_section: dict = field(default_factory=lambda: defaultdict(set))
 
     def staff_working_days(self, start=None, end=None):
         return [d for d in daterange(start or self.start, end or self.end) if d not in self.staff_off]
 
-    def class_working_days(self, class_id, start=None, end=None):
-        class_off = self.student_off_by_class.get(class_id, set())
+    def class_working_days(self, class_id, start=None, end=None, section_id=None):
+        class_off = self.student_off_by_class.get(class_id, set()) | self.student_off_by_section.get(section_id, set())
         return [
             d for d in daterange(start or self.start, end or self.end)
             if d not in self.student_off_school and d not in class_off
@@ -44,7 +45,7 @@ class Calendar:
 
 
 def load_calendar(school_id, start, end):
-    """Two queries: the OFF_DAY entries overlapping the range, and their class links."""
+    """Three queries: the OFF_DAY entries overlapping the range, their classes and their sections."""
     from academic_sessions.models import SchoolCalendarEntry
 
     cal = Calendar(start=start, end=end)
@@ -66,10 +67,19 @@ def load_calendar(school_id, start, end):
 
     class_links = defaultdict(set)
     through = SchoolCalendarEntry.classes.through
+    class_entry_ids = [e['id'] for e in entries if e['scope'] == SchoolCalendarEntry.Scope.CLASS]
     for entry_id, class_id in through.objects.filter(
-        schoolcalendarentry_id__in=[e['id'] for e in entries if e['scope'] == SchoolCalendarEntry.Scope.CLASS]
+        schoolcalendarentry_id__in=class_entry_ids,
     ).values_list('schoolcalendarentry_id', 'class_id'):
         class_links[entry_id].add(class_id)
+
+    # A class off in only some sections is off for those sections, not for the whole class.
+    section_links = defaultdict(set)
+    for entry_id, section_id, class_id in SchoolCalendarEntry.session_classes.through.objects.filter(
+        schoolcalendarentry_id__in=class_entry_ids,
+    ).values_list('schoolcalendarentry_id', 'sessionclass_id', 'sessionclass__class_obj_id'):
+        section_links[entry_id].add(section_id)
+        class_links[entry_id].discard(class_id)
 
     for e in entries:
         days = set(daterange(max(e['start_date'], start), min(e['end_date'], end)))
@@ -82,6 +92,8 @@ def load_calendar(school_id, start, end):
         elif e['affects_students']:
             for class_id in class_links.get(e['id'], ()):
                 cal.student_off_by_class[class_id] |= days
+            for section_id in section_links.get(e['id'], ()):
+                cal.student_off_by_section[section_id] |= days
     return cal
 
 
