@@ -1,0 +1,24 @@
+#!/bin/sh
+# Refuses a commit that deletes mobile/package-lock.json. The file has vanished from disk
+# several times (cause still unknown) and "git add -A" in build-apk.ps1 and "git add ." in
+# push-all.bat then committed the deletion, which broke the next APK build.
+# Turned on by: git config core.hooksPath .githooks (build-apk.ps1 sets it if unset).
+# To really delete it once: set ALLOW_LOCK_DELETE=1 for that commit.
+
+LOCK=mobile/package-lock.json
+
+if [ "$ALLOW_LOCK_DELETE" = "1" ]; then
+    exit 0
+fi
+
+if git diff --cached --name-only --diff-filter=D -- "$LOCK" | grep -q .; then
+    echo ""
+    echo "COMMIT REFUSED: it deletes $LOCK."
+    echo "The APK build needs this file. Put it back and commit again:"
+    echo "    git restore --staged --worktree -- $LOCK"
+    echo "If you really mean to delete it, run the commit with ALLOW_LOCK_DELETE=1."
+    echo ""
+    exit 1
+fi
+
+exit 0

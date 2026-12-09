@@ -57,6 +57,43 @@ function GitQ {
     return $out
 }
 
+# package-lock.json has vanished from disk several times and the deletion then got committed,
+# which stopped the next build. This puts back the last committed copy, but only while
+# package.json still matches the commit that copy came from (otherwise the versions could be wrong).
+# Returns $true when the file is there afterwards.
+function Restore-LockFile($quiet) {
+    $lock = Join-Path $MobileDir 'package-lock.json'
+    if (Test-Path $lock) { return $true }
+    $root = "$(& git -C $MobileDir rev-parse --show-toplevel 2>$null)".Trim()
+    if (-not $root) { return $false }
+    $rel = 'mobile/package-lock.json'
+    $source = $null
+    & git -C $root cat-file -e ('HEAD:' + $rel) 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        $source = 'HEAD'
+    } else {
+        $deleted = "$(& git -C $root log -1 --diff-filter=D --format=%H -- $rel 2>$null)".Trim()
+        if ($deleted) { $source = $deleted + '^' }
+    }
+    if (-not $source) { return $false }
+    & git -C $root diff --quiet $source -- 'mobile/package.json' 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Warn ('package.json has changed since the last committed package-lock.json (' + $source + '), so it was not restored. Run: npm install --package-lock-only (in the mobile folder), then commit it.')
+        return $false
+    }
+    & git -C $root restore --source=$source -- $rel 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $lock)) { return $false }
+    if (-not $quiet) { Ok ('package-lock.json was missing; restored the committed copy from ' + $source) }
+    return $true
+}
+
+# Run after each build step to find out which step (if any) removes package-lock.json.
+function Watch-LockFile($afterStep) {
+    if (Test-Path (Join-Path $MobileDir 'package-lock.json')) { return }
+    Warn ('package-lock.json DISAPPEARED during: ' + $afterStep + '. Please tell Claude or a developer this step name.')
+    if (Restore-LockFile $false) { Info 'It was put back, so it will not be committed as deleted.' }
+}
+
 function Native-Version($cmd) {
     $line = (& cmd /c "$cmd 2>&1" | Select-Object -First 1)
     return "$line"
@@ -121,6 +158,21 @@ try {
     if ($freeGb -lt $MinFreeGb) { Stop-Build ("Only " + $freeGb + " GB free on drive " + $MobileDir.Substring(0, 1) + ". A build needs about " + $MinFreeGb + " GB.") }
     Ok ($freeGb.ToString() + " GB free")
     if ($MobileDir.Length -gt 90) { Warn ("This folder path is " + $MobileDir.Length + " characters long. Windows can fail on very long paths during the native build step.") }
+
+    # Before the commit step, so a missing lock file is put back instead of committed as deleted.
+    if (-not (Test-Path (Join-Path $MobileDir 'package-lock.json'))) {
+        if ($CheckOnly) { Warn 'package-lock.json is missing (a real run would restore the committed copy).' }
+        elseif (-not (Restore-LockFile $false)) { Warn 'package-lock.json is missing and could not be restored automatically.' }
+    }
+    # The repo hook in .githooks refuses commits that delete package-lock.json; git only runs it
+    # once core.hooksPath points there, and that setting is per clone.
+    if (-not $CheckOnly -and -not $NoGit) {
+        $hooksRoot = "$(& git -C $MobileDir rev-parse --show-toplevel 2>$null)".Trim()
+        if ($hooksRoot -and (Test-Path (Join-Path $hooksRoot '.githooks\pre-commit')) -and -not "$(& git -C $hooksRoot config --get core.hooksPath 2>$null)".Trim()) {
+            & git -C $hooksRoot config core.hooksPath .githooks
+            Ok 'turned on the repository git hooks (.githooks)'
+        }
+    }
 
     # ---------------------------------------------------------------- 2. git state
     $Branch = ''
@@ -301,13 +353,15 @@ try {
         $Dirty = @(GitQ status --porcelain).Count -gt 0
     }
 
+    Watch-LockFile 'the git steps (commit, merge, push)'
+
     # ---------------------------------------------------------------- 6. dependencies
     Step 'JavaScript dependencies'
     $lockFile = Join-Path $MobileDir 'package-lock.json'
     if (-not (Test-Path $lockFile)) { Stop-Build ('package-lock.json is missing.' + [Environment]::NewLine +
         '  Fix 1 (best, exact tested versions): find the last commit that had it, then restore it:' + [Environment]::NewLine +
         '      git log --oneline -- mobile/package-lock.json' + [Environment]::NewLine +
-        '      git show <commit-before-deletion>:mobile/package-lock.json > package-lock.json   (run inside the mobile folder)' + [Environment]::NewLine +
+        '      git restore --source=<commit-before-deletion> -- package-lock.json   (run inside the mobile folder; avoid "git show ... >", PowerShell writes it in an encoding npm cannot read)' + [Environment]::NewLine +
         '  Fix 2 (if it was never committed or Fix 1 fails): create a new one from package.json:' + [Environment]::NewLine +
         '      npm install --package-lock-only      (run inside the mobile folder; then commit it)' + [Environment]::NewLine +
         '  Then run build-apk.bat again.') }
@@ -333,6 +387,7 @@ try {
             Pop-Location
             if ($npmExit -ne 0) { Stop-Build 'npm ci failed.' }
             Ok 'npm ci done'
+            Watch-LockFile 'npm ci'
         }
     }
 
@@ -383,6 +438,7 @@ try {
         if ($preExit -ne 0) { Stop-Build 'expo prebuild failed.' }
         Set-Content -Path $StampFile -Value $hash -Encoding ascii
         Ok 'prebuild done'
+        Watch-LockFile 'expo prebuild'
     }
     # Gradle finds the SDK here; a wrong path in this file broke an earlier build.
     Set-Content -Path (Join-Path $AndroidDir 'local.properties') -Value ('sdk.dir=' + ($sdk -replace '\\', '/')) -Encoding ascii
@@ -395,6 +451,7 @@ try {
     & cmd /c '.\gradlew.bat assembleRelease'
     $gradleExit = $LASTEXITCODE
     Pop-Location
+    Watch-LockFile 'the Gradle build'
     if ($gradleExit -ne 0) { Stop-Build ("Gradle failed (exit " + $gradleExit + "). The reason is above, near the first line that says FAILED or What went wrong. Full log: " + $LogFile) }
 
     # ---------------------------------------------------------------- 10. check and publish
@@ -431,6 +488,7 @@ try {
     Push-Location $AndroidDir
     & cmd /c '.\gradlew.bat --stop' | Out-Null
     Pop-Location
+    Watch-LockFile 'copying the APK and stopping Gradle'
 
     $minutes = [math]::Round(((Get-Date) - $startedAt).TotalMinutes, 1)
     Write-Host ''

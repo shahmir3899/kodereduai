@@ -1,2 +1,4 @@
 # Force LF line endings for shell scripts (prevents CRLF issues on Linux/Render)
 *.sh text eol=lf
+# Git hooks run under sh, which breaks on CRLF
+.githooks/* text eol=lf
