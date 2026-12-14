@@ -76,8 +76,8 @@ describe('editing the subjects of an exam', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const m = require('../services/examsAdmin');
   it('starts from the saved marks, else the web defaults', () => {
-    expect(m.subjectToForm({ total_marks: '50.00', passing_marks: '20.00' })).toEqual({ total: '50', passing: '20' });
-    expect(m.subjectToForm({})).toEqual({ total: '100', passing: '33' });
+    expect(m.subjectToForm({ total_marks: '50.00', passing_marks: '20.00' })).toEqual({ total: '50', passing: '20', date: '', start: '', end: '' });
+    expect(m.subjectToForm({})).toEqual({ total: '100', passing: '33', date: '', start: '', end: '' });
   });
   it('refuses empty, zero and passing above total', () => {
     expect(m.validateSubjectMarks({ total: '', passing: '33' })).toMatch(/total/i);

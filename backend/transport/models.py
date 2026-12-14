@@ -209,7 +209,7 @@ class TransportAssignment(models.Model):
     )
     academic_year = models.ForeignKey(
         'academic_sessions.AcademicYear',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='transport_assignments',
     )
     student = models.ForeignKey(
@@ -219,12 +219,12 @@ class TransportAssignment(models.Model):
     )
     route = models.ForeignKey(
         TransportRoute,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='transport_assignments',
     )
     stop = models.ForeignKey(
         TransportStop,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='transport_assignments',
     )
     vehicle = models.ForeignKey(
@@ -274,7 +274,7 @@ class TransportAttendance(models.Model):
     )
     route = models.ForeignKey(
         TransportRoute,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='transport_attendance_records',
     )
     date = models.DateField(

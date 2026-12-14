@@ -942,6 +942,8 @@ export const examinationsApi = {
   uploadWordPaper: (form: FormData) => api.post('/api/examinations/paper-uploads/upload-docx/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }),
   // A paper's questions for marks entry: GET its rows, POST {rows, exam_subjects}.
   getPaperMarking: (id: number) => api.get(`/api/examinations/exam-papers/${id}/marking/`),
+  // Which subjects of an exam group (or one exam: for_exam) have a paper; refused for roles without papers.
+  getExamPaperStatus: (params: { group?: number; for_exam?: number }) => api.get('/api/examinations/exam-papers/exam-status/', { params }),
   savePaperMarking: (id: number, data: object) => api.post(`/api/examinations/exam-papers/${id}/marking/`, data),
   confirmPaperUpload: (id: number, data: object) => api.post(`/api/examinations/paper-uploads/${id}/confirm/`, data),
   // Whether "Read with AI" can be used (the server remembers that Google refused it).

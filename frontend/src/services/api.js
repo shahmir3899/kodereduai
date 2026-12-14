@@ -789,6 +789,7 @@ export const examinationsApi = {
   createExam: (data) => api.post('/api/examinations/exams/', data),
   updateExam: (id, data) => api.patch(`/api/examinations/exams/${id}/`, data),
   deleteExam: (id) => api.delete(`/api/examinations/exams/${id}/`),
+  clearExamMarks: (id, confirmName) => api.post(`/api/examinations/exams/${id}/clear_marks/`, { confirm_name: confirmName }),
   bulkDeleteExams: (ids) => api.post('/api/examinations/exams/bulk_delete/', { ids }),
   bulkTestPreview: (data) => api.post('/api/examinations/exams/bulk-test-preview/', data),
   bulkTestApply: (data) => api.post('/api/examinations/exams/bulk-test-apply/', data),

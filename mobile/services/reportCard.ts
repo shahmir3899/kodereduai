@@ -167,6 +167,35 @@ export function reportCardFileName(studentName: string | undefined, template: Re
   return `Report_Card_${name}_${template === 'traditional' ? 'Traditional' : 'Enhanced'}.pdf`;
 }
 
+// Each section of a class gets its own copy of an exam, and the server refuses a card for another
+// section's copy: ask for whole-class exams plus the picked section's only.
+export function reportCardExamParams(input: {
+  masterClassId: number | null; sessionClassId: number | null; yearId: number | null;
+}): Record<string, unknown> {
+  return {
+    class_obj: input.masterClassId,
+    session_class_id: input.sessionClassId || undefined,
+    academic_year: input.yearId,
+    page_size: 9999,
+  };
+}
+
+// The server's message for a refused card: `detail`, or the first field message such as
+// exam_ids. Undefined lets the error screen fall back to its own wording.
+export function reportCardLoadError(error: unknown): string | undefined {
+  const data = (error as { response?: { data?: unknown } } | null)?.response?.data;
+  if (!data || typeof data !== 'object') return undefined;
+  const obj = data as Record<string, unknown>;
+  const first = (v: unknown): string | undefined =>
+    typeof v === 'string' ? v : Array.isArray(v) && typeof v[0] === 'string' ? v[0] : undefined;
+  if (first(obj.detail)) return first(obj.detail);
+  for (const v of Object.values(obj)) {
+    const m = first(v);
+    if (m) return m;
+  }
+  return undefined;
+}
+
 // The server's own words for 400 and 404 when the card data cannot be loaded (a message in JSON,
 // or the same message as bytes), else a plain sentence.
 export function reportCardPdfError(error: unknown): string {

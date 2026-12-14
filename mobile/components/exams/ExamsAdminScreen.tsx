@@ -6,10 +6,12 @@ import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { listOf } from '../../services/academicYear';
 import { examinationsApi } from '../../services/api';
 import { useExamActions, useExamsPaged, useExamTypeList, useTermList } from '../../hooks/useExamsAdmin';
+import { useGroupPublishing } from '../../hooks/useExamGroups';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import { feeClassOptions } from '../../services/feeStructure';
 import {
-  bulkDeleteDone, toggleId, buildExamPayload, emptyExamForm, EXAM_FILTERS, EXAM_STATUSES, examShortcutParams, examToForm, isRemoved, marksProgress, populateText, reactivatePayload, statusTone, validateExam,
+  announceHint, bulkDeleteDone, datesPill, toggleId, buildExamPayload, emptyExamForm, EDITABLE_STATUSES, EXAM_FILTERS, examShortcutParams, examToForm, isRemoved, marksProgress,
+  populateText, reactivatePayload, resultsPill, testActions, validateExam, workingStatusText,
   type ExamForm, type ExamRow,
 } from '../../services/examsAdmin';
 import { inventoryErrorMessage } from '../../services/inventory';
@@ -26,6 +28,8 @@ import { confirm } from '../ui/confirm';
 import FormSheet from '../inventory/FormSheet';
 import ExamSubjectsEditor from './ExamSubjectsEditor';
 import BulkDeleteSheet from './BulkDeleteSheet';
+import ExamGroupsScreen from './ExamGroupsScreen';
+import StatusPill from '../ui/StatusPill';
 import { Colors, FontSize, Spacing, BorderRadius, GlyphSize } from '../../constants/colors';
 import AppList from '../ui/AppList';
 import RecordCard from '../ui/RecordCard';
@@ -54,19 +58,27 @@ function SubjectLines({ examId }: { examId: number }) {
   );
 }
 
-// Exams for the active academic year: create one per class, change dates or status, sync its
-// subjects from the class, delete one that has no marks. Admin and principal only. The multi-class
-// date sheet wizard, exam groups and exam types stay on the web.
-// `readOnly` is the manager's view: the server refuses every exam write for that role, so the list
-// shows each exam's details and subjects and offers no action.
+// The three views, as the web Exams page splits them: exam groups (one card per exam, all its
+// classes), tests (exams outside any group), and every class exam as a flat list for search and bulk delete.
+type View3 = 'groups' | 'tests' | 'all';
+const VIEWS: Array<{ value: View3; label: string }> = [
+  { value: 'groups', label: 'Exams' }, { value: 'tests', label: 'Tests' }, { value: 'all', label: 'All class exams' },
+];
+
+// Exams for the active academic year. Opens on the exam groups (dates and results publishing, Papers),
+// then tests with their own publish and announce actions, then every class exam. Writes are admin and
+// principal only. `readOnly` is the manager's view: the server refuses every exam write for that role,
+// so the lists show details and offer no action.
 export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const router = useRouter();
   const toast = useToast();
   const actions = useExamActions();
+  const pub = useGroupPublishing();
   const { current: year } = useAcademicYear();
+  const [view, setView] = useState<View3>('groups');
   const [status, setStatus] = useState('');
-  const query = useExamsPaged(status);
+  const query = useExamsPaged(status, view === 'tests', view !== 'groups');
   const types = useExamTypeList();
   const terms = useTermList();
   const sections = useAttendanceClassOptions().options;
@@ -163,34 +175,101 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
     } catch (err) { setBulkError(inventoryErrorMessage(err, 'Could not delete the exams.')); }
   };
 
+  // One test's own publishing, as on the web's Tests tab (a group's classes are done on its card).
+  const testAction = async (e: ExamRow, kind: 'pub' | 'unpub' | 'announce' | 'withdraw') => {
+    const ask = {
+      pub: { title: 'Publish the dates?', message: `Students, parents and teachers of ${e.class_name ?? 'this class'} will see the dates of ${e.name}.`, confirmLabel: 'Publish' },
+      unpub: { title: 'Hide the dates?', message: 'The dates are hidden from students and parents again.', confirmLabel: 'Hide' },
+      announce: { title: 'Announce results?', message: `Results of ${e.name} become visible to students and parents, who are notified.`, confirmLabel: 'Announce' },
+      withdraw: { title: 'Withdraw results?', message: 'Results and report cards of this test are hidden from students and parents again.', confirmLabel: 'Withdraw', destructive: true },
+    }[kind];
+    if (!(await confirm(ask))) return;
+    try {
+      if (kind === 'pub') await pub.publishExamSchedule.mutateAsync(e.id);
+      else if (kind === 'unpub') await pub.unpublishExamSchedule.mutateAsync(e.id);
+      else if (kind === 'announce') await pub.announceExam.mutateAsync(e.id);
+      else await pub.unpublishExam.mutateAsync(e.id);
+      toast.success(kind === 'pub' ? 'Dates published.' : kind === 'unpub' ? 'Dates hidden.' : kind === 'announce' ? 'Results announced.' : 'Results withdrawn.');
+    } catch (err) { toast.error(inventoryErrorMessage(err, 'Could not change this test.')); }
+  };
+  const pubBusy = Object.values(pub).some((m) => m.isPending);
+
+  const openExam = (e: ExamRow) => { setForm(examToForm(e)); setError(null); setEditing(e); };
+
   const header = (
     <View>
-      <SegmentedTabs tabs={EXAM_FILTERS} value={status} onChange={setStatus} scrollable />
+      <SegmentedTabs tabs={VIEWS} value={view} onChange={(v) => { setView(v as View3); setSelecting(false); setPicked([]); }} />
+      {view === 'groups' ? null : <SegmentedTabs tabs={EXAM_FILTERS} value={status} onChange={setStatus} scrollable />}
       {readOnly ? null : <>
-        <Button title="Date sheets and publishing" size="sm" variant="secondary" onPress={() => router.push('/(admin)/exam-groups' as Href)} />
-        <Button title="+ New exams for several classes" size="sm" onPress={() => router.push('/(admin)/exam-wizard' as Href)} />
-        <Button title="+ Create tests (one class, several subjects)" size="sm" variant="outline" onPress={() => router.push('/(admin)/bulk-tests' as Href)} />
+        {view === 'tests'
+          ? <Button title="+ Create tests (one class, several subjects)" size="sm" onPress={() => router.push('/(admin)/bulk-tests' as Href)} />
+          : <Button title="+ New exams for several classes" size="sm" onPress={() => router.push('/(admin)/exam-wizard' as Href)} />}
+        {view === 'all' ? <>
+          <View style={{ height: Spacing.sm }} />
+          <Button title="+ One exam for one class" size="sm" variant="outline" onPress={() => { setForm(emptyExamForm()); setError(null); setEditing('new'); }} />
+          <View style={{ height: Spacing.sm }} />
+          {selecting ? (
+            <View style={styles.selectBar}>
+              <Button title="Cancel" size="sm" variant="outline" onPress={() => { setSelecting(false); setPicked([]); }} />
+              <Button title={`Delete selected (${picked.length})`} size="sm" variant="danger" disabled={picked.length === 0} onPress={() => { setBulkError(null); setBulkOpen(true); }} />
+            </View>
+          ) : <Button title="Select exams to delete" size="sm" variant="ghost" onPress={() => setSelecting(true)} />}
+        </> : null}
         <View style={{ height: Spacing.sm }} />
-        <Button title="+ One exam for one class" size="sm" variant="outline" onPress={() => { setForm(emptyExamForm()); setError(null); setEditing('new'); }} />
-        <View style={{ height: Spacing.sm }} />
-        {selecting ? (
-          <View style={styles.selectBar}>
-            <Button title="Cancel" size="sm" variant="outline" onPress={() => { setSelecting(false); setPicked([]); }} />
-            <Button title={`Delete selected (${picked.length})`} size="sm" variant="danger" disabled={picked.length === 0} onPress={() => { setBulkError(null); setBulkOpen(true); }} />
-          </View>
-        ) : <Button title="Select exams to delete" size="sm" variant="ghost" onPress={() => setSelecting(true)} />}
       </>}
     </View>
   );
 
-  if (query.isLoading) return <View style={styles.container}><View style={styles.content}>{header}</View><Skeleton /></View>;
-  if (query.isError && !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  const existing = editing && editing !== 'new' ? editing : null;
+  const existingIsTest = !!existing && existing.exam_group == null;
+
+  const renderExam = (e: ExamRow) => {
+    const isTest = view === 'tests';
+    const t = testActions(e);
+    const working = workingStatusText(e);
+    const hint = isTest && !readOnly ? announceHint(e) : null;
+    const dates = datesPill(e);
+    return (
+      <RecordCard
+        icon="school-outline"
+        title={e.name}
+        subtitle={[e.class_name, e.exam_type_name, e.start_date ? `${day(e.start_date) || e.start_date}${e.end_date && e.end_date !== e.start_date ? ` to ${day(e.end_date) || e.end_date}` : ''}` : ''].filter(Boolean).join('  ·  ') || undefined}
+        meta={[marksProgress(e), working].filter(Boolean).join('  ·  ') || undefined}
+        status={isRemoved(e) ? { label: 'Removed', tone: 'neutral' } : resultsPill(e)}
+        selected={selecting ? picked.includes(e.id) : undefined}
+        onPress={() => { if (readOnly) setOpen(open === e.id ? null : e.id); else if (selecting) setPicked((p) => toggleId(p, e.id)); else openExam(e); }}
+        footer={
+          <View style={styles.footer}>
+            {isRemoved(e) ? null : <View style={styles.pillRow}><StatusPill label={dates.label} tone={dates.tone} /></View>}
+            {isTest && t.noSubjects ? <Text style={styles.warn}>No subjects, so marks entry will not work. Open it to add subjects.</Text> : null}
+            {isTest && !readOnly && !selecting && t.schedule ? (
+              <View style={styles.selectBar}>
+                <Button title={t.schedule === 'hide' ? 'Hide dates' : 'Publish dates'} size="sm" variant="outline" style={styles.half} disabled={pubBusy}
+                  onPress={() => testAction(e, t.schedule === 'hide' ? 'unpub' : 'pub')} />
+                {t.results === 'withdraw'
+                  ? <Button title="Withdraw results" size="sm" variant="outline" style={styles.half} disabled={pubBusy} onPress={() => testAction(e, 'withdraw')} />
+                  : <Button title="Announce results" size="sm" style={styles.half} disabled={pubBusy || !t.canAnnounce} onPress={() => testAction(e, 'announce')} />}
+              </View>
+            ) : null}
+            {hint ? <Text style={styles.sub}>{hint}</Text> : null}
+            {readOnly && open === e.id ? <SubjectLines examId={e.id} /> : null}
+          </View>
+        }
+      />
+    );
+  };
+
   if (!year) return <EmptyState title="No academic year" message="Create or activate an academic year on the web first." />;
 
-  const existing = editing && editing !== 'new' ? editing : null;
-
-  return (
-    <View style={styles.container}>
+  let body: React.ReactNode;
+  if (view === 'groups') {
+    body = <ExamGroupsScreen header={header} readOnly={readOnly} onOpenExam={readOnly ? undefined : (g) => openExam(g as unknown as ExamRow)} />;
+  } else if (query.isLoading) {
+    body = <View style={styles.content}>{header}<Skeleton /></View>;
+  } else if (query.isError && !query.data) {
+    body = <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  } else {
+    body = (
       <AppList
         contentContainerStyle={styles.content}
         data={rows}
@@ -199,23 +278,20 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
         ListHeaderComponent={header}
         onEndReached={() => query.hasNextPage && !query.isFetchingNextPage && query.fetchNextPage()}
         onEndReachedThreshold={0.5}
-        ListEmptyComponent={status === 'REMOVED' ? <EmptyState title="No removed exams" message="Exams you delete appear here, and can be brought back." /> : <EmptyState title="No exams" message="Create the first exam for this academic year." />}
+        ListEmptyComponent={status === 'REMOVED' ? <EmptyState title={view === 'tests' ? 'No removed tests' : 'No removed exams'} message="What you delete appears here, and can be brought back." />
+          : view === 'tests' ? <EmptyState title="No tests" message="Create tests for one class and several subjects." />
+          : <EmptyState title="No exams" message="Create the first exam for this academic year." />}
         ListFooterComponent={query.isFetchingNextPage ? <ActivityIndicator color={Colors.primary} style={{ margin: Spacing.lg }} /> : null}
-        renderItem={({ item: e }) => (
-          <RecordCard
-            icon="school-outline"
-            title={e.name}
-            subtitle={[e.class_name, e.exam_type_name, e.start_date ? `${day(e.start_date) || e.start_date}${e.end_date ? ` to ${day(e.end_date) || e.end_date}` : ''}` : ''].filter(Boolean).join('  ·  ') || undefined}
-            meta={marksProgress(e) || undefined}
-            status={{ label: isRemoved(e) ? 'Removed' : (EXAM_STATUSES.find((s) => s.value === e.status)?.label ?? e.status), tone: isRemoved(e) ? 'neutral' : statusTone(e.status) }}
-            selected={selecting ? picked.includes(e.id) : undefined}
-            onPress={() => { if (readOnly) setOpen(open === e.id ? null : e.id); else if (selecting) setPicked((p) => toggleId(p, e.id)); else { setForm(examToForm(e)); setError(null); setEditing(e); } }}
-            footer={readOnly && open === e.id ? <SubjectLines examId={e.id} /> : undefined}
-          />
-        )}
+        renderItem={({ item }) => renderExam(item)}
       />
+    );
+  }
 
-      {readOnly ? null : <FormSheet visible={editing !== null} title={existing ? 'Edit exam' : 'New exam'} onClose={() => setEditing(null)} onSubmit={save}
+  return (
+    <View style={styles.container}>
+      {body}
+
+      {readOnly ? null : <FormSheet visible={editing !== null} title={existing ? (existingIsTest ? 'Edit test' : 'Edit exam') : 'New exam'} onClose={() => setEditing(null)} onSubmit={save}
         submitLabel="Save" busy={actions.create.isPending || actions.update.isPending || actions.populate.isPending} error={error}>
         <Input label="Name" value={form.name} onChangeText={(v) => set('name', v)} />
         <Select label="Exam type" value={form.examType} onChange={(v) => set('examType', v)} placeholder="Choose a type"
@@ -228,15 +304,29 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
           options={(terms.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />
         <DateField label="Start date" value={form.start} onChange={(v) => set('start', v)} />
         <DateField label="End date" value={form.end} onChange={(v) => set('end', v)} />
-        <Select label="Status" value={form.status} onChange={(v) => set('status', v)} options={EXAM_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
+        {/* Results are announced only with Announce results (marks check, notifications); the server
+            refuses PUBLISHED through an edit, so the choice is not offered and an announced exam is locked. */}
+        {form.status === 'PUBLISHED'
+          ? <Text style={styles.locked}>Results announced. To change this, use Withdraw results{existingIsTest ? ' on the test card' : ' on the exam card'}.</Text>
+          : <Select label="Status" value={form.status} onChange={(v) => set('status', v)} options={EDITABLE_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />}
         <Input label="Failed subjects that fail the exam" value={form.failThreshold} onChangeText={(v) => set('failThreshold', v)} keyboardType="number-pad" />
         {existing && !isRemoved(existing) ? <Button title="Enter marks" variant="outline" size="sm" onPress={() => openShortcut(existing, '/(admin)/marks-entry')} /> : null}
         {existing && !isRemoved(existing) ? <Button title="View results" variant="outline" size="sm" onPress={() => openShortcut(existing, '/(admin)/results')} /> : null}
-        {existing && !isRemoved(existing) ? <ExamSubjectsEditor examId={existing.id} classObj={existing.class_obj} sessionClass={existing.session_class} /> : null}
+        {existing && !isRemoved(existing) ? (
+          <ExamSubjectsEditor examId={existing.id} classObj={existing.class_obj} sessionClass={existing.session_class}
+            withDates={existingIsTest}
+            onPeriod={existingIsTest ? async (p) => {
+              await actions.update.mutateAsync({ id: existing.id, data: p });
+              setForm((f) => ({ ...f, start: p.start_date, end: p.end_date }));
+            } : undefined} />
+        ) : null}
         {existing && !isRemoved(existing) ? <Button title="Sync subjects from the class" variant="outline" size="sm" onPress={() => sync(existing)} loading={busy} disabled={busy} /> : null}
-        {existing && !isRemoved(existing) ? <Button title="Delete exam" variant="danger" size="sm" onPress={() => remove(existing)} /> : null}
-        {existing && isRemoved(existing) ? <Button title="Reactivate exam" size="sm" onPress={() => reactivate(existing)} loading={actions.update.isPending} /> : null}
-        <Text style={styles.sub}>Exam types and the grade scale are on the web.</Text>
+        {existing && !isRemoved(existing) ? <Button title={existingIsTest ? 'Delete test' : 'Delete exam'} variant="danger" size="sm" onPress={() => remove(existing)} /> : null}
+        {existing && isRemoved(existing) ? <Button title={existingIsTest ? 'Reactivate test' : 'Reactivate exam'} size="sm" onPress={() => reactivate(existing)} loading={actions.update.isPending} /> : null}
+        <View style={styles.selectBar}>
+          <Button title="Exam types" size="sm" variant="ghost" onPress={() => { setEditing(null); router.push('/(admin)/exam-types' as Href); }} />
+          <Button title="Grade scale" size="sm" variant="ghost" onPress={() => { setEditing(null); router.push('/(admin)/grade-scale' as Href); }} />
+        </View>
       </FormSheet>}
       {readOnly ? null : <BulkDeleteSheet visible={bulkOpen} kind="exam" count={picked.length} busy={actions.bulkRemove.isPending} error={bulkError} onClose={() => setBulkOpen(false)} onConfirm={bulkDelete} />}
     </View>
@@ -251,4 +341,9 @@ const styles = StyleSheet.create({
   line: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border, paddingTop: 6 },
   lineName: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 2 },
+  footer: { gap: Spacing.xs, marginTop: Spacing.xs },
+  pillRow: { flexDirection: 'row' },
+  half: { flex: 1 },
+  warn: { fontSize: FontSize.sm, color: Colors.warning },
+  locked: { fontSize: FontSize.sm, color: Colors.success, marginVertical: Spacing.sm },
 });

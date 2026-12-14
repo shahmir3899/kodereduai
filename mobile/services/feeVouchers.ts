@@ -93,6 +93,8 @@ export interface VoucherSettings {
   voucher_note?: string | null;
   bank_accounts?: VoucherBank[];
   kuickpay_enabled?: boolean;
+  // Kuickpay on and the super admin has not allowed bank details: the bank box never prints.
+  bank_details_locked?: boolean;
 }
 export interface VoucherSettingsForm { dueDay: number; bankId: number | null; note: string }
 

@@ -29,6 +29,7 @@ import ErrorState from '../../../components/ui/ErrorState';
 import { useToast } from '../../../components/ui/Toast';
 import { confirm } from '../../../components/ui/confirm';
 import EmptyState from '../../../components/ui/EmptyState';
+import FaceEnrollCamera from '../../../components/attendance/FaceEnrollCamera';
 import { Colors, FontSize, Spacing, BorderRadius, GlyphSize } from '../../../constants/colors';
 
 interface Student {
@@ -55,6 +56,7 @@ export default function FaceEnrollment() {
   const [photo, setPhoto] = useState<string | null>(null);
   const [enrolling, setEnrolling] = useState(false);
   const [progress, setProgress] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [filter, setFilter] = useState<'' | CoverageState>('');
 
   // Master classes are persisted reference data, so the picker still opens offline.
@@ -93,13 +95,6 @@ export default function FaceEnrollment() {
     if (!result.canceled && result.assets[0]) setPhoto(result.assets[0].uri);
   };
 
-  // The phone's camera, front-facing portrait: what most enrolments should use.
-  const takePhoto = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) { toast.error('Allow the camera in your phone settings to take a photo.'); return; }
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.8, allowsEditing: true, aspect: [1, 1], cameraType: ImagePicker.CameraType.front });
-    if (!result.canceled && result.assets[0]) setPhoto(result.assets[0].uri);
-  };
 
   // The server works on the photo in the background: wait for its answer (a few seconds) and report it.
   const waitForOutcome = async (taskId: string) => {
@@ -205,8 +200,10 @@ export default function FaceEnrollment() {
               </View>
             ) : (
               <View style={styles.photoButtons}>
-                <Button title="Take a photo" variant="outline" onPress={takePhoto} />
+                <Button title="Take a photo" variant="outline" onPress={() => setCameraOpen(true)} />
                 <Button title="Pick from gallery" variant="ghost" size="sm" onPress={pickPhoto} />
+                <Text style={styles.tip}>The back camera opens first. Use the switch button in the camera to change.</Text>
+                <Text style={styles.sectionTitle}>Photos we need</Text>
                 {PORTRAIT_TIPS.map((t) => <Text key={t} style={styles.tip}>•  {t}</Text>)}
               </View>
             )}
@@ -302,6 +299,12 @@ export default function FaceEnrollment() {
           )}
         </View>
       )}
+      <FaceEnrollCamera
+        visible={cameraOpen}
+        studentName={studentsQ.data?.find((x) => x.id === selectedStudent)?.name}
+        onCapture={(uri) => { setPhoto(uri); setCameraOpen(false); }}
+        onClose={() => setCameraOpen(false)}
+      />
     </ScrollView>
   );
 }

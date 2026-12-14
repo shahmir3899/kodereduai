@@ -309,6 +309,11 @@
               "type": "info_box",
               "title": "Why two lists?",
               "text": "Master classes are the shared catalog and stay the same every year. Sections belong to one academic year."
+            },
+            {
+              "type": "info_box",
+              "title": "Can't delete?",
+              "text": "A session class (section) that has exams or students can't be deleted, and a class that has students can't either. Mark it inactive instead."
             }
           ],
           "video": "ch2-step-2-create-classes"
@@ -698,7 +703,7 @@
             {
               "type": "step",
               "number": 2,
-              "text": "Upload or capture a portrait with exactly one face, then click 'Enroll Face'."
+              "text": "Read the 'Photos we need' box, then upload or capture a portrait with exactly one face and click 'Enroll Face'. On a phone, use 'Use back camera' / 'Use front camera' under the live preview to switch cameras."
             },
             {
               "type": "step",
@@ -708,7 +713,7 @@
             {
               "type": "info_box",
               "title": "Photo tips",
-              "text": "Use a well-lit photo, facing the camera, without sunglasses or heavy shadows. A quality score above 70% works best. To undo an enrollment, click 'Remove' next to the student."
+              "text": "Head and shoulders, one face, facing the camera, good light from the front, no cap, mask or sunglasses. Group, blurry or dark photos and side views will not work. A quality score above 70% works best. To undo an enrollment, click 'Remove' next to the student."
             }
           ],
           "video": "ch4-step-1-enroll-student-faces"
@@ -1210,7 +1215,30 @@
             },
             {
               "type": "body_text",
-              "text": "A new exam starts as Scheduled. You move it forward as marks are entered and results are published."
+              "text": "A new exam starts as Scheduled. You can move it to In Progress, Marks Entry or Completed while marks are entered. Results are published only with 'Announce Results', not by editing the status."
+            },
+            {
+              "type": "sub_section",
+              "title": "Delete an exam that has marks"
+            },
+            {
+              "type": "body_text",
+              "text": "An exam or exam group whose exams already have marks can't be deleted, so marks are never lost by mistake. On such an exam, 'Delete' becomes 'Clear marks'."
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "Only the School Admin or the Principal can do this. Click 'Clear marks' on the exam."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "Type the exam name exactly and click 'Clear all marks'. This removes every mark in the exam, can't be undone, and is recorded in the admin log."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "The exam now shows 'Delete' again. Delete it as usual."
             }
           ],
           "video": "ch6-step-3-create-an-exam"
@@ -1436,12 +1464,12 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Paper Setup: choose the class and subject and give the paper a title. Next goes to 'Structure'."
+              "text": "Paper Setup: choose the class and subject. The title fills in from them; change it if you like. The paper is saved as a draft from here on, and changes save by themselves. 'Next: Structure' goes to the next step."
             },
             {
               "type": "step",
               "number": 2,
-              "text": "Structure (optional): list the questions you plan (type, parts, marks) or start from a template or an earlier paper, then 'Apply'. 'Skip' goes straight to writing questions."
+              "text": "Structure (optional): type the paper's total marks, then '+ Add questions' to list the questions you plan (type, parts, marks). Next to 'Start from:' you can take a template (Play Group: Mathematics or English) or 'Copy from a paper…'. The box beside the total shows how many marks are left. 'Make the questions' makes them all at once; 'Skip, add questions one by one' goes straight to writing questions."
             },
             {
               "type": "step",
@@ -1491,7 +1519,7 @@
             {
               "type": "step",
               "number": 12,
-              "text": "Print, download Word or the answer key once nothing is left to fill. All papers are listed under 'Question Papers' as Draft, Ready or Published."
+              "text": "Print, download Word or the answer key once nothing is left to fill. When the paper is finished, set Status to 'Ready': a Ready paper is locked until you click 'Edit again'. All papers are listed under 'Question Papers' as Draft, Ready or Published."
             },
             {
               "type": "step",
@@ -1616,6 +1644,11 @@
               "type": "info_box",
               "title": "Before you collect fees",
               "text": "Create at least one Cash account and one Bank account."
+            },
+            {
+              "type": "info_box",
+              "title": "Can't delete?",
+              "text": "An account that has fee payments, expenses, income or transfers can't be deleted. Mark it inactive instead."
             }
           ],
           "video": "ch7-setting-up-finance-accounts"
@@ -1685,7 +1718,7 @@
             {
               "type": "step",
               "number": 5,
-              "text": "Check the preview, then click 'Generate' and confirm. A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped. If some students have records but no Kuickpay number, click 'Issue missing numbers'. Printing vouchers also gives any missing numbers first. When it is done, click 'Print vouchers for <month>' to print that month's vouchers; the page also switches to that month. In the Print Vouchers window you can change the month and year too."
+              "text": "Check the preview, then click 'Generate' and confirm. A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped. If some students have records but no Kuickpay number, click 'Issue missing numbers'. Printing vouchers also gives any missing numbers first. When it is done, click 'Print vouchers for <month>' to print that month's vouchers; the page also switches to that month. In the Print Vouchers window you can change the month and year too. If your school uses Kuickpay, vouchers show only the Kuickpay number: bank details are hidden so parents do not transfer to the bank, which is not marked paid automatically. Ask Education AI support if you need them printed."
             },
             {
               "type": "sub_section",
@@ -1778,6 +1811,10 @@
               "type": "step",
               "number": 3,
               "text": "Click 'Update' and confirm with 'Yes', or click 'Pay Full' to take the whole balance. The status updates by itself (Paid, Partial, Unpaid or Advance)."
+            },
+            {
+              "type": "info_box",
+              "text": "To correct a payment already recorded, click the Received amount in the table and type the right total. In the phone app, tap 'Edit payment' on the fee to change the amount received, the account, the method or the date. Set the amount to 0 to reverse it. Money received through Kuickpay cannot be removed."
             }
           ],
           "roles": [
@@ -1847,6 +1884,11 @@
               "type": "step",
               "number": 4,
               "text": "Give them to students from Fee Setup > Student Discounts, which shows the effect on each student's fee."
+            },
+            {
+              "type": "info_box",
+              "title": "Can't delete?",
+              "text": "A discount or scholarship that is given to students can't be deleted, and a fee category students are signed up for can't either. Turn it off instead."
             }
           ],
           "video": "ch7-managing-discounts-scholarships"
@@ -2703,6 +2745,11 @@
               "type": "step",
               "number": 3,
               "text": "Click 'Add Stop'. The stop shows in the route with its order and times. 'Duplicate' copies a route with all its stops."
+            },
+            {
+              "type": "info_box",
+              "title": "Can't delete?",
+              "text": "A route or stop that has students assigned, or transport attendance, can't be deleted. Mark it inactive instead."
             }
           ],
           "video": "ch10-setting-up-routes"
@@ -4471,6 +4518,11 @@
               "type": "step",
               "number": 4,
               "text": "'AI Suggest' lists items for the kind of school you choose, such as Science Lab. Tick the ones you want and add them in one go."
+            },
+            {
+              "type": "info_box",
+              "title": "Can't delete?",
+              "text": "An item with stock movements or hand-outs can't be deleted, nor can a category that holds one. Mark it inactive instead."
             }
           ],
           "roles": [

@@ -151,6 +151,8 @@ class MessageListView(_AssistantView):
             'actions': [engine.serialize(a) for a in reply.actions.all()] if reply else [],
             'message': MessageSerializer(reply).data,
             'memory': memory.counter(conv),
+            'retry_after': result.retry_after,
+            'tokens': result.tokens,
         })
 
 
@@ -355,7 +357,8 @@ class CapabilitiesView(_AssistantView):
             return Response({'agents': [], 'suggestions': []})
         ordered = sorted(agents.values(), key=lambda a: a['name'])
         suggestions = [s for a in ordered for s in SUGGESTIONS.get(a['name'], [])[:2]][:8]
-        return Response({'agents': ordered, 'suggestions': suggestions, 'memory_limit': memory.WINDOW,
+        tokens = {'today': usage.user_tokens_today(request.user.pk), 'daily_cap': usage.user_cap(ctx.role)}
+        return Response({'agents': ordered, 'suggestions': suggestions, 'memory_limit': memory.WINDOW, 'tokens': tokens,
                          'voice': {'enabled': voice.available(), 'max_seconds': voice.MAX_SECONDS}})
 
 

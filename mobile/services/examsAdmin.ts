@@ -11,6 +11,25 @@ export function statusTone(status: string): 'neutral' | 'info' | 'warning' | 'su
   return status === 'SCHEDULED' ? 'neutral' : status === 'IN_PROGRESS' ? 'info' : status === 'MARKS_ENTRY' ? 'warning' : 'success';
 }
 
+// The Edit sheet's choices. PUBLISHED (results announced) is reached only with Announce results, which
+// checks the marks and notifies parents; the server refuses it through an edit.
+export const EDITABLE_STATUSES = EXAM_STATUSES.filter((s) => s.value !== 'PUBLISHED');
+
+// Two separate switches, named the way the web names them: the date sheet being visible
+// (schedule_published_at) and the results being announced (status PUBLISHED). The phone used to show
+// only `status` as "Scheduled"/"Published", which read as the opposite of the web's "Schedule: Published".
+type PillTone = 'neutral' | 'info' | 'warning' | 'success';
+export function resultsPill(e: Pick<ExamRow, 'status'>): { label: string; tone: PillTone } {
+  return e.status === 'PUBLISHED' ? { label: 'Results announced', tone: 'success' } : { label: 'Results pending', tone: 'neutral' };
+}
+export function datesPill(e: Pick<ExamRow, 'schedule_published_at'>): { label: string; tone: PillTone } {
+  return e.schedule_published_at ? { label: 'Dates published', tone: 'info' } : { label: 'Dates hidden', tone: 'neutral' };
+}
+// The in-between working statuses, shown as small text (Scheduled and Published are covered by the pills).
+export function workingStatusText(e: Pick<ExamRow, 'status'>): string | null {
+  return e.status === 'IN_PROGRESS' ? 'In progress' : e.status === 'MARKS_ENTRY' ? 'Marks entry' : e.status === 'COMPLETED' ? 'Completed' : null;
+}
+
 export interface ExamRow {
   id: number;
   name: string;
@@ -26,6 +45,8 @@ export interface ExamRow {
   start_date?: string | null;
   end_date?: string | null;
   status: string;
+  schedule_published_at?: string | null;
+  exam_group?: number | null;
   subjects_count?: number;
   marks_entered_count?: number;
   marks_expected_count?: number;
@@ -95,12 +116,39 @@ export function populateText(r: { added_count?: number; total_count?: number } |
 // The list filter: a status, or Removed (an exam that was deleted; the server only switches it off).
 export const EXAM_FILTERS = [
   { value: '', label: 'All' }, { value: 'SCHEDULED', label: 'Upcoming' }, { value: 'MARKS_ENTRY', label: 'Marks' },
-  { value: 'PUBLISHED', label: 'Published' }, { value: 'REMOVED', label: 'Removed' },
+  { value: 'DATES', label: 'Dates published' }, { value: 'PUBLISHED', label: 'Results out' }, { value: 'REMOVED', label: 'Removed' },
 ];
 
 export function examListParams(filter: string): Record<string, unknown> {
   if (filter === 'REMOVED') return { is_active: false };
+  if (filter === 'DATES') return { schedule_published: true };
   return filter ? { status: filter } : {};
+}
+
+// ─── Tests (exams outside any group) ────────────────────────────────────────────────────────
+
+// What a test card offers, mirroring the web's Tests tab. Announcing needs every mark in (the server
+// refuses otherwise), so the button says why it is off instead of failing after the tap.
+export function testActions(e: Pick<ExamRow, 'status' | 'schedule_published_at' | 'marks_entry_complete' | 'subjects_count' | 'is_active'>) {
+  const removed = e.is_active === false;
+  const announced = e.status === 'PUBLISHED';
+  return {
+    schedule: removed ? null : (e.schedule_published_at ? 'hide' as const : 'publish' as const),
+    results: removed ? null : (announced ? 'withdraw' as const : 'announce' as const),
+    canAnnounce: !removed && !announced && !!e.marks_entry_complete,
+    noSubjects: !removed && (e.subjects_count ?? 0) === 0,
+  };
+}
+
+export function announceHint(e: Pick<ExamRow, 'marks_entered_count' | 'marks_expected_count' | 'status' | 'marks_entry_complete'>): string | null {
+  if (e.status === 'PUBLISHED' || e.marks_entry_complete) return null;
+  return `Announce opens when every mark is in (${e.marks_entered_count ?? 0} of ${e.marks_expected_count ?? 0}).`;
+}
+
+// A test's period follows its subject dates, as on the web's test edit: first to last dated subject.
+export function testPeriod(rows: Array<{ exam_date?: string | null }>): { start_date: string; end_date: string } | null {
+  const dates = rows.map((r) => r.exam_date).filter((d): d is string => !!d).sort();
+  return dates.length ? { start_date: dates[0], end_date: dates[dates.length - 1] } : null;
 }
 
 export const reactivatePayload = () => ({ is_active: true });
@@ -152,17 +200,35 @@ export function bulkDeleteDone(kind: 'exam' | 'group', data: { requested_count?:
 
 export interface ExamSubjectRow {
   id: number; exam?: number; subject: number; subject_name: string;
-  exam_date?: string | null; total_marks?: number | string | null; passing_marks?: number | string | null;
+  exam_date?: string | null; start_time?: string | null; end_time?: string | null;
+  total_marks?: number | string | null; passing_marks?: number | string | null;
 }
 
-export interface SubjectMarksForm { total: string; passing: string }
+export interface SubjectMarksForm { total: string; passing: string; date?: string; start?: string; end?: string }
 
 export const DEFAULT_TOTAL_MARKS = '100';
 export const DEFAULT_PASSING_MARKS = '33';
 
-export const subjectToForm = (s: Pick<ExamSubjectRow, 'total_marks' | 'passing_marks'>): SubjectMarksForm => ({
+export const subjectToForm = (s: Pick<ExamSubjectRow, 'total_marks' | 'passing_marks'> & Partial<Pick<ExamSubjectRow, 'exam_date' | 'start_time' | 'end_time'>>): SubjectMarksForm => ({
   total: s.total_marks != null ? String(Number(s.total_marks)) : DEFAULT_TOTAL_MARKS,
   passing: s.passing_marks != null ? String(Number(s.passing_marks)) : DEFAULT_PASSING_MARKS,
+  date: s.exam_date ?? '', start: (s.start_time ?? '').slice(0, 5), end: (s.end_time ?? '').slice(0, 5),
+});
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// For a test (no date sheet): the subject's date and times are edited with its marks.
+export function validateSubjectSchedule(f: SubjectMarksForm): string | null {
+  const start = (f.start ?? '').trim(); const end = (f.end ?? '').trim();
+  if (start && !TIME.test(start)) return 'Enter the start time as HH:MM, for example 09:00.';
+  if (end && !TIME.test(end)) return 'Enter the end time as HH:MM, for example 11:00.';
+  if (start && end && end < start) return 'The end time must be after the start time.';
+  if ((start || end) && !f.date) return 'Pick the date first.';
+  return null;
+}
+
+export const subjectSchedulePayload = (f: SubjectMarksForm) => ({
+  exam_date: f.date || null, start_time: (f.start ?? '').trim() || null, end_time: (f.end ?? '').trim() || null,
 });
 
 const NUMBER = /^\d+(\.\d+)?$/;

@@ -21,8 +21,10 @@
 | GROQ_VISION_MODEL | No | llama-3.2-11b-vision-preview | Groq vision model ID |
 | EDU_CEREBRAS_API_KEY | No | - | Cerebras API key (second model provider for the assistant). Set it in the host's secret settings, never in the repo. Blank = Groq only. |
 | EDU_CEREBRAS_MODEL | No | gpt-oss-120b | Cerebras model for the assistant's main calls |
-| EDU_LLM_PRIMARY | No | cerebras | Provider tried first (`cerebras` or `groq`); the other is the fallback on a rate limit or outage |
-| EDU_LLM_CEREBRAS_ENABLED | No | true | Kill switch: `false` = Groq only, as before Cerebras was added |
+| EDU_LLM_PRIMARY | No | groq | Provider tried first (`cerebras` or `groq`); the other is the fallback on a rate limit or outage |
+| EDU_LLM_CEREBRAS_ENABLED | No | false | Kill switch: `false` = Groq only. Off by default since 2026-12-09 (Cerebras account out of credit, 402 on every call). Set `true` together with `EDU_LLM_PRIMARY=cerebras` only after topping up |
+| EDU_LLM_PROVIDERS_FILE | No | assistant/llm_providers.json | Provider list for the gateway: extra providers (address, key variable, models per task type, priority, enabled, `is_paid_fallback`) and every provider's privacy flags (`allows_training`, `zero_retention`) and `context_window`. Groq and Cerebras keep their settings from the variables above and are always tried first |
+| EDU_GOOGLE_AI_API_KEYS / EDU_OPENROUTER_API_KEYS / EDU_GITHUB_MODELS_API_KEYS | No | - | Keys for the extra providers in the file (off by default). Any key variable, Groq and Cerebras included, may hold several keys separated by commas: they are used in turn, a 429 pauses only that key, and a 401/403 drops it until restart |
 | EDU_LLM_CEREBRAS_RPM | No | 5 | Local per-process guard on Cerebras requests per minute (free trial allows 5) |
 | EDU_CEREBRAS_FAST_MODEL / EDU_GROQ_FAST_MODEL | No | (main model) | Optional smaller model for the router and summaries |
 | EDU_GROQ_REASONING_EFFORT / EDU_CEREBRAS_REASONING_EFFORT | No | low | `reasoning_effort` sent with each call; blank omits it for a model that rejects it |
@@ -287,6 +289,8 @@ If you deploy frontend by uploading build files to Apache/cPanel:
 
 - Model: users.User
 - Extends AbstractUser with role, phone, school FK
+
+Backups: a monthly copy of the live database and storage files is kept on the dev PC; see `docs/BACKUP_AND_RESTORE.md`.
 
 ## Local Development Setup
 

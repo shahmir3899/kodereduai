@@ -5,7 +5,8 @@ import { todayString, type ClassOption } from '../../services/attendanceEntry';
 import {
   MONTH_NAMES, PAYMENT_METHODS, STATUS_TABS, balanceOf, bulkDeleteFeesResultText, bulkDeleteFeesText, bulkPayPayload, bulkPayResultText, bulkPayText, bulkPayTotal, deletableIds, payableIds, skippedNote, validateBulkPay, buildPaymentPatch, canDeleteFee, canRecordPayment, categoryOptions, emptyPaymentForm,
   feeDescription, feeLabel, filterPayments, formatMoney, sortPayments, statusTone, stepFeeMonth, feeCollectLatestMonth, collectStartFromParams, summarize, validatePayment,
-  type FeePayment, type FeeTypeTab, type PaymentForm, type StatusTab, groupByStudent, groupStatus, shouldGroupByStudent } from '../../services/feeCollect';
+  type FeePayment, type FeeTypeTab, type PaymentForm, type StatusTab, groupByStudent, groupStatus, shouldGroupByStudent,
+  canEditPayment, receivedLine } from '../../services/feeCollect';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useAccounts, useBulkDeleteFees, useBulkPayFull, useDeleteFeePayment, useFeePayments, useRecordPayment } from '../../hooks/useFees';
 import { selectedAll, toggleAll, toggleId } from '../../services/questionExtras';
@@ -23,6 +24,7 @@ import { feeReportFileName, feeReportRequest } from '../../services/reports';
 import { staffLeaveErrorMessage } from '../../services/staffLeave';
 import FormSheet from '../inventory/FormSheet';
 import VoucherSheet from './VoucherSheet';
+import FeeEditPaymentSheet from './FeeEditPaymentSheet';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import SearchBar from '../ui/SearchBar';
 import SegmentedTabs from '../ui/SegmentedTabs';
@@ -74,6 +76,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
   const [reporting, setReporting] = useState(false);
   const [search, setSearch] = useState('');
   const [paying, setPaying] = useState<FeePayment | null>(null);
+  const [editing, setEditing] = useState<FeePayment | null>(null);
   const [form, setForm] = useState<PaymentForm | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -342,11 +345,17 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
                           <Amount label="Balance" value={formatMoney(balance)} color={balance > 0 ? Colors.error : Colors.textSecondary} />
                         </View>
                         <KuickpayReceivedLabel kuickpay={p.kuickpay} />
+                        {receivedLine(p) ? <Text style={styles.received}>{receivedLine(p)}</Text> : null}
                         {Number(p.previous_balance) > 0 ? <Text style={styles.carry}>Includes {formatMoney(Number(p.previous_balance))} carried forward</Text> : null}
                         <View style={styles.feeActions}>
                           {canManage && canDeleteFee(p) ? (
                             <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Delete fee: ${feeDescription(p)}`} style={[styles.delete, styles.feeAction]} onPress={() => { setDeleteError(null); setDeleting(p); }}>
                               <Text style={styles.deleteText}>Delete</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                          {canRecord && canEditPayment(p) ? (
+                            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit payment: ${feeLabel(p)}`} style={[styles.edit, styles.feeAction]} onPress={() => setEditing(p)}>
+                              <Text style={styles.editText}>Edit</Text>
                             </TouchableOpacity>
                           ) : null}
                           {canRecord && canRecordPayment(p) ? (
@@ -405,6 +414,7 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
                   <Amount label="Balance" value={formatMoney(balance)} color={balance > 0 ? Colors.error : Colors.textSecondary} />
                 </View>
                 <KuickpayReceivedLabel kuickpay={p.kuickpay} />
+                {receivedLine(p) ? <Text style={styles.received}>{receivedLine(p)}</Text> : null}
                 {p.kuickpay_consumer_number ? (
                   <View style={styles.consumerRow}>
                     <Text style={styles.consumerLabel}>Kuickpay No.</Text>
@@ -415,6 +425,11 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
                 {!selecting && canManage && canDeleteFee(p) ? (
                   <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Delete fee: ${feeDescription(p)}`} style={styles.delete} onPress={() => { setDeleteError(null); setDeleting(p); }}>
                     <Text style={styles.deleteText}>Delete this record</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {!selecting && canRecord && canEditPayment(p) ? (
+                  <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Edit payment: ${feeLabel(p)}`} style={styles.edit} onPress={() => setEditing(p)}>
+                    <Text style={styles.editText}>Edit payment</Text>
                   </TouchableOpacity>
                 ) : null}
                 {!selecting && canRecord && canRecordPayment(p) ? (
@@ -444,6 +459,8 @@ export default function FeeCollectScreen({ classOptions, canRecord = true, canMa
           placeholder={accounts.isLoading ? 'Loading...' : 'Select account'} />
         <Select label="Method" value={bulkMethod} options={PAYMENT_METHODS.map((m) => ({ value: m.value, label: m.label }))} onChange={(v) => setBulkMethod(String(v))} />
       </FormSheet>
+
+      <FeeEditPaymentSheet fee={editing} onClose={() => setEditing(null)} accounts={accounts.data ?? []} canEditDue={canManage} />
 
       <BottomSheet visible={!!paying && !!form} onClose={() => setPaying(null)} title="Record payment">
         {paying && form ? (
@@ -525,6 +542,9 @@ const styles = StyleSheet.create({
   consumerNumber: { fontSize: FontSize.sm },
   record: { marginTop: Spacing.sm, backgroundColor: Colors.primary, borderRadius: BorderRadius.md, paddingVertical: Spacing.sm, alignItems: 'center' },
   recordText: { color: Colors.textInverse, fontWeight: '700', fontSize: FontSize.sm },
+  edit: { marginTop: Spacing.sm, borderWidth: 1, borderColor: Colors.primary, borderRadius: BorderRadius.md, paddingVertical: Spacing.sm, alignItems: 'center' },
+  editText: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.sm },
+  received: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: Spacing.xs },
   sheet: { padding: Spacing.lg, paddingBottom: Spacing.xxxl },
   sheetWho: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
   sheetSub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2, marginBottom: Spacing.lg },

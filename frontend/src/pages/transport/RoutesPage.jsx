@@ -119,6 +119,7 @@ export default function RoutesPage() {
       toast.showSuccess('Route deleted')
       setDeleteConfirm(null)
     },
+    onError: (err) => { toast.showError(getErrorMessage(err, 'Failed to delete route')); setDeleteConfirm(null) },
   })
 
   const duplicateRouteMutation = useMutation({
@@ -159,6 +160,7 @@ export default function RoutesPage() {
       toast.showSuccess('Stop deleted')
       setDeleteStopConfirm(null)
     },
+    onError: (err) => { toast.showError(getErrorMessage(err, 'Failed to delete stop')); setDeleteStopConfirm(null) },
   })
 
   const routes = routesData?.data?.results || routesData?.data || []

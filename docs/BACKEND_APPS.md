@@ -367,6 +367,8 @@ school(FK), academic_year(FK nullable), student(FK SET_NULL nullable), fee_type 
 
 **Financial Record Safety:** FeePayment, FeeStructure, OnlinePayment, and StudentDiscount use `on_delete=SET_NULL` on student ForeignKeys. Deleting a student preserves all financial records (student field becomes NULL, displayed as "Deleted Student" in the UI).
 
+**Delete safety (RESTRICT):** links from records that hold history to the setup records they hang off use `on_delete=RESTRICT`, so deleting the setup record is refused (409 via `core.views.custom_exception_handler`) instead of erasing the history: Exam/ExamGroup/StudentTermAssessment/ReportCardOverride → Term, AcademicYear, ExamType; Exam → SessionClass; SessionClass/StudentDiscount/HostelAllocation/TransportAssignment → AcademicYear; Transfer → Account; StudentDiscount → Discount/Scholarship; StudentFeeEnrollment → fee categories; TransportAssignment/TransportAttendance → route, stop; StockTransaction/ItemAssignment → InventoryItem. RESTRICT, not PROTECT, so deleting a whole school still works. Checks that depend on the data (an exam with marks, a section with students, an account with payments) sit in the views (`core.views.DeleteBlocked`). See `docs/DELETE_SAFEGUARDS_PLAN.md`.
+
 ### Expense
 school(FK), category(FK nullable), amount, date, description, recorded_by(FK nullable), account(FK nullable), is_sensitive, created_at, updated_at
 

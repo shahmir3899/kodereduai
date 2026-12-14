@@ -171,3 +171,12 @@ export function conflictText(data: { detail?: string; conflicts?: Array<{ class_
 
 export const sectionLabels = (options: ClassOption[]): Record<number, string> =>
   Object.fromEntries(options.filter((o) => o.isSession).map((o) => [o.id, o.label]));
+
+// "+ New exam type" inside the wizard, as on the web: a name and a weight (100 when left empty).
+export function validateNewType(name: string, weight: string): string | null {
+  if (!name.trim()) return 'Enter the exam type name.';
+  const w = weight.trim();
+  if (w && (!/^\d+(\.\d+)?$/.test(w) || Number(w) <= 0 || Number(w) > 100)) return 'The weight is a number from 1 to 100.';
+  return null;
+}
+export const newTypePayload = (name: string, weight: string) => ({ name: name.trim(), weight: weight.trim() ? Number(weight) : 100 });

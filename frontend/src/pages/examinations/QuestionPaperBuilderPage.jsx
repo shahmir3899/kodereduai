@@ -959,7 +959,7 @@ export default function QuestionPaperBuilderPage() {
                 <p className="px-3 py-2 border border-gray-200 bg-gray-50 rounded-lg text-gray-800">
                   {paperTotal !== null && paperTotal !== undefined ? Number(paperTotal) : '—'}
                 </p>
-                <p className="text-xs text-gray-500 mt-1">Adds up from the questions in Build Paper.</p>
+                <p className="text-xs text-gray-500 mt-1">Adds up from the questions you plan.</p>
               </div>
 
               <Field label="Duration (minutes)">

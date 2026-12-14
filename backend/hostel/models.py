@@ -88,7 +88,7 @@ class HostelAllocation(models.Model):
         Room, on_delete=models.CASCADE, related_name='allocations',
     )
     academic_year = models.ForeignKey(
-        'academic_sessions.AcademicYear', on_delete=models.CASCADE,
+        'academic_sessions.AcademicYear', on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
     )
     allocated_date = models.DateField(auto_now_add=True)
     vacated_date = models.DateField(null=True, blank=True)

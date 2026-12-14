@@ -1,6 +1,7 @@
 import {
   MAX_EXAMS, adjacentEnrollment, attendanceNote, attendanceShares, examCell, examNote, examTotal, formatClassAvg,
-  formatIssueDate, formatPct, normalizeExamSelection, shortExamName, sortEnrollments, sortExams, stars, toggleExam,
+  formatIssueDate, formatPct, normalizeExamSelection, reportCardExamParams, reportCardLoadError, shortExamName, sortEnrollments,
+  sortExams, stars, toggleExam,
   type ReportExam,
 } from '../services/reportCard';
 
@@ -127,5 +128,22 @@ describe('formatting', () => {
       .toBe('Result is from Final. Earlier exams shown for reference: Quiz');
     expect(examNote({ earlier_exam_names: ['Quiz'], weighted: true, main_exam: { name: 'Final' } }))
       .toBe('Weighted result across: Quiz, Final');
+  });
+});
+
+describe('section exams and load errors', () => {
+  it('asks for the picked section so a sibling section\'s exam copy is not listed', () => {
+    expect(reportCardExamParams({ masterClassId: 8, sessionClassId: 22, yearId: 5 })).toEqual({
+      class_obj: 8, session_class_id: 22, academic_year: 5, page_size: 9999,
+    });
+    expect(reportCardExamParams({ masterClassId: 8, sessionClassId: null, yearId: 5 }).session_class_id).toBeUndefined();
+  });
+
+  it('shows the server message, from detail or a field such as exam_ids', () => {
+    expect(reportCardLoadError({ response: { data: { detail: 'Student not found.' } } })).toBe('Student not found.');
+    expect(reportCardLoadError({ response: { data: { exam_ids: ['One or more exams are not available for this student.'] } } }))
+      .toBe('One or more exams are not available for this student.');
+    expect(reportCardLoadError({ response: { data: '<html>' } })).toBeUndefined();
+    expect(reportCardLoadError(new Error('Network Error'))).toBeUndefined();
   });
 });

@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { useDateSheet, useDateSheetActions } from '../../hooks/useExamGroups';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import {
-  buildDateSheetEntry, periodEdgeTrims, sortRows, subjectsInSheet, toRows, unscheduledCount, validateDateSheetEdit, type DateSheetEdit, type DateSheetRow,
+  buildDateSheetEntry, periodEdgeTrims, periodExtensions, sortRows, subjectsInSheet, toRows, unscheduledCount, validateDateSheetEdit, type DateSheetEdit, type DateSheetRow,
 } from '../../services/examGroups';
 import { inventoryErrorMessage } from '../../services/inventory';
 import { OffDaySwitches } from './ExamOffDays';
@@ -62,6 +62,14 @@ export default function DateSheetScreen({ groupId }: { groupId: number }) {
   const subjects = subjectsInSheet(rows, q.data?.subjects ?? []);
   const window = q.data?.start_date && q.data?.end_date ? `${q.data.start_date} to ${q.data.end_date}` : null;
   const trims = periodEdgeTrims(q.data?.start_date, q.data?.end_date, rows);
+  const extend = periodExtensions(q.data?.start_date, q.data?.end_date);
+
+  const addDay = async (patch: { start_date?: string; end_date?: string }, which: string) => {
+    try {
+      await actions.trimPeriod.mutateAsync(patch);
+      toast.success(`Added a day ${which} the exam period.`);
+    } catch (e) { toast.error(inventoryErrorMessage(e, 'Could not change the exam period.')); }
+  };
 
   const trim = async (patch: { start_date?: string; end_date?: string }, which: string) => {
     try {
@@ -82,6 +90,12 @@ export default function DateSheetScreen({ groupId }: { groupId: number }) {
                 <View style={styles.trimRow}>
                   {trims.first ? <Button title={`Remove first day (${q.data?.start_date})`} size="sm" variant="ghost" disabled={actions.trimPeriod.isPending} onPress={() => trim(trims.first!, 'first')} /> : null}
                   {trims.last ? <Button title={`Remove last day (${q.data?.end_date})`} size="sm" variant="ghost" disabled={actions.trimPeriod.isPending} onPress={() => trim(trims.last!, 'last')} /> : null}
+                </View>
+              ) : null}
+              {extend.before && extend.after ? (
+                <View style={styles.trimRow}>
+                  <Button title={`+ Add day before (${extend.before.start_date})`} size="sm" variant="ghost" disabled={actions.trimPeriod.isPending} onPress={() => addDay(extend.before!, 'before')} />
+                  <Button title={`+ Add day after (${extend.after.end_date})`} size="sm" variant="ghost" disabled={actions.trimPeriod.isPending} onPress={() => addDay(extend.after!, 'after')} />
                 </View>
               ) : null}
               {missing > 0 ? <StatusPill label={`${missing} not scheduled yet`} tone="warning" /> : <StatusPill label="Every subject has a date" tone="success" />}

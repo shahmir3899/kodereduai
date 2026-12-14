@@ -4,7 +4,8 @@ import { useRouter, type Href } from 'expo-router';
 import { useExamGroups, useGroupBulkRemove, useGroupPublishing } from '../../hooks/useExamGroups';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import {
-  canAnnounce, groupProgress, progressText, progressTone, resultsReplyText, scheduleReplyText, type ExamGroupRow, type GroupExam,
+  announceLabel, canAnnounce, groupProgress, marksCompleteLine, partialResultsText, progressText, progressTone, resultsReplyText, scheduleReplyText, weightText,
+  type ExamGroupRow, type GroupExam,
 } from '../../services/examGroups';
 import { inventoryErrorMessage } from '../../services/inventory';
 import { examinationsApi } from '../../services/api';
@@ -19,11 +20,21 @@ import StatusPill from '../ui/StatusPill';
 import { useToast } from '../ui/Toast';
 import { confirm } from '../ui/confirm';
 import BulkDeleteSheet from './BulkDeleteSheet';
+import ExamPapersSheet from './ExamPapersSheet';
 import { Colors, FontSize, Spacing, GlyphSize } from '../../constants/colors';
 
+interface Props {
+  // Shown above the groups when this list is the Exams tab of the Exams screen.
+  header?: React.ReactNode;
+  // The manager's view: the server refuses every exam write for that role.
+  readOnly?: boolean;
+  // Tap a class inside a group to open that class exam (its Edit sheet on the Exams screen).
+  onOpenExam?: (exam: GroupExam) => void;
+}
+
 // Exam groups of the active year: edit the date sheet and publish the schedule or the results, for the
-// whole group or one class. Port of the Exams page on the web. Admin and principal only.
-export default function ExamGroupsScreen() {
+// whole group or one class. Port of the Exams page on the web. Writes are admin and principal only.
+export default function ExamGroupsScreen({ header, readOnly = false, onOpenExam }: Props = {}) {
   const q = useExamGroups();
   const toast = useToast();
   const remove = useGroupBulkRemove();
@@ -44,7 +55,8 @@ export default function ExamGroupsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} refreshControl={refreshControl}>
-      {(q.data?.length ?? 0) > 0 ? (selecting ? (
+      {header}
+      {readOnly ? null : (q.data?.length ?? 0) > 0 ? (selecting ? (
         <View style={styles.pair}>
           <Button title="Cancel" size="sm" variant="outline" style={styles.half} onPress={() => { setSelecting(false); setPicked([]); }} />
           <Button title={`Delete selected (${picked.length})`} size="sm" variant="danger" style={styles.half} disabled={picked.length === 0} onPress={() => { setError(null); setSheet(true); }} />
@@ -59,7 +71,7 @@ export default function ExamGroupsScreen() {
                 <Text style={styles.pickText}>Select {g.name}</Text>
               </TouchableOpacity>
             ) : null}
-            <GroupCard group={g} />
+            <GroupCard group={g} readOnly={readOnly} onOpenExam={onOpenExam} />
           </View>
         ))}
       </QueryBoundary>
@@ -68,15 +80,19 @@ export default function ExamGroupsScreen() {
   );
 }
 
-function GroupCard({ group }: { group: ExamGroupRow }) {
+function GroupCard({ group, readOnly, onOpenExam }: { group: ExamGroupRow; readOnly: boolean; onOpenExam?: (exam: GroupExam) => void }) {
   const router = useRouter();
   const toast = useToast();
   const pub = useGroupPublishing();
   const pdf = usePdfShare();
   const [open, setOpen] = useState(false);
   const [xlsx, setXlsx] = useState(false);
+  const [papers, setPapers] = useState(false);
   const exams = group.exams ?? [];
   const p = groupProgress(exams);
+  const marksLine = marksCompleteLine(exams);
+  const partial = partialResultsText(exams);
+  const weight = weightText(group.exam_type_weight);
 
   const fail = (e: unknown, fallback: string) => toast.error(inventoryErrorMessage(e, fallback));
 
@@ -122,14 +138,17 @@ function GroupCard({ group }: { group: ExamGroupRow }) {
   return (
     <Card style={styles.card}>
       <Text style={styles.name}>{group.name}</Text>
-      <Text style={styles.sub}>{[group.exam_type_name, group.term_name, group.start_date && group.end_date ? `${group.start_date} to ${group.end_date}` : null].filter(Boolean).join('  ·  ')}</Text>
+      <Text style={styles.sub}>{[[group.exam_type_name, weight].filter(Boolean).join(' '), group.term_name, `${group.classes_count || exams.length} class${(group.classes_count || exams.length) === 1 ? '' : 'es'}`, group.start_date && group.end_date ? `${group.start_date} to ${group.end_date}` : null].filter(Boolean).join('  ·  ')}</Text>
       <View style={styles.pills}>
-        <StatusPill label={progressText('Schedule', p.schedule, 'published', 'not published')} tone={progressTone(p.schedule)} />
+        <StatusPill label={progressText('Dates', p.schedule, 'published', 'not published')} tone={progressTone(p.schedule)} />
         <StatusPill label={progressText('Results', p.results, 'announced', 'not announced')} tone={progressTone(p.results)} />
       </View>
+      {partial ? <Text style={styles.partial}>{partial}</Text> : null}
+      {marksLine ? <Text style={[styles.marksLine, { color: marksLine.tone === 'success' ? Colors.success : Colors.warning }]}>{marksLine.text}</Text> : null}
 
-      <Button title="Edit date sheet" size="sm" variant="outline" onPress={() => router.push({ pathname: '/(admin)/date-sheet', params: { groupId: String(group.id) } } as unknown as Href)} />
-      <Button title="Date sheet PDF" size="sm" variant="outline" loading={pdf.busy} disabled={pdf.busy} style={{ marginTop: Spacing.sm }}
+      {readOnly ? null : <Button title="Edit date sheet" size="sm" variant="outline" onPress={() => router.push({ pathname: '/(admin)/date-sheet', params: { groupId: String(group.id) } } as unknown as Href)} />}
+      <Button title="Papers" size="sm" variant="outline" style={{ marginTop: Spacing.sm }} onPress={() => setPapers(true)} />
+      <Button title="Date sheet PDF" size="sm" variant="outline" loading={pdf.busy} disabled={pdf.busy}
         onPress={() => pdf.share(() => examinationsApi.downloadDateSheetPdf(group.id) as Promise<{ data: ArrayBuffer }>, dateSheetFileName(group.name))} />
       <Button title="Date sheet Excel" size="sm" variant="outline" loading={xlsx} disabled={xlsx}
         onPress={async () => {
@@ -138,30 +157,31 @@ function GroupCard({ group }: { group: ExamGroupRow }) {
           catch (e) { fail(e, 'Could not make the Excel file.'); }
           finally { setXlsx(false); }
         }} />
-      <View style={styles.pair}>
-        <Button title="Publish schedule" size="sm" style={styles.half} onPress={() => schedule(true)} disabled={busy} />
-        <Button title="Hide schedule" size="sm" variant="secondary" style={styles.half} onPress={() => schedule(false)} disabled={busy || p.schedule.done === 0} />
-      </View>
-      <View style={styles.pair}>
-        <Button title="Announce results" size="sm" style={styles.half} onPress={() => results(true)} disabled={busy || p.results.done === p.results.total} />
-        <Button title="Withdraw results" size="sm" variant="danger" style={styles.half} onPress={() => results(false)} disabled={busy || p.results.done === 0} />
-      </View>
+      {readOnly ? null : <>
+        <View style={styles.pair}>
+          <Button title={p.schedule.done > 0 && p.schedule.done < p.schedule.total ? 'Publish remaining dates' : 'Publish dates'} size="sm" style={styles.half} onPress={() => schedule(true)} disabled={busy || p.schedule.done === p.schedule.total} />
+          <Button title="Hide dates" size="sm" variant="secondary" style={styles.half} onPress={() => schedule(false)} disabled={busy || p.schedule.done === 0} />
+        </View>
+        <Button title={announceLabel(exams)} size="sm" onPress={() => results(true)} disabled={busy || !exams.some(canAnnounce)} />
+        <Button title="Withdraw results" size="sm" variant="danger" onPress={() => results(false)} disabled={busy || p.results.done === 0} />
+      </>}
+      <ExamPapersSheet groupId={group.id} groupName={group.name} visible={papers} onClose={() => setPapers(false)} />
 
       <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((o) => !o)} style={styles.toggle}>
         <Text style={styles.toggleText}>{open ? 'Hide classes' : `Classes (${exams.length})`}</Text>
       </TouchableOpacity>
       {open ? exams.map((e) => (
         <View key={e.id} style={styles.examRow}>
-          <View style={styles.who}>
-            <Text style={styles.examName}>{e.class_name ?? 'Class'}</Text>
-            <Text style={styles.sub}>{`${e.schedule_published_at ? 'Schedule published' : 'Schedule hidden'}  ·  ${e.status === 'PUBLISHED' ? 'Results announced' : e.marks_entry_complete ? 'Marks complete' : `Marks ${e.marks_entered_count ?? 0}/${e.marks_expected_count ?? 0}`}`}</Text>
-          </View>
-          <View style={styles.rowActions}>
+          <TouchableOpacity style={styles.who} disabled={!onOpenExam} accessibilityRole="button" accessibilityLabel={`Open ${e.class_name ?? 'class'} exam`} onPress={() => onOpenExam?.(e)}>
+            <Text style={[styles.examName, onOpenExam ? { color: Colors.primary } : null]}>{e.class_name ?? 'Class'}{onOpenExam ? '  ›' : ''}</Text>
+            <Text style={styles.sub}>{`${e.schedule_published_at ? 'Dates published' : 'Dates hidden'}  ·  ${e.status === 'PUBLISHED' ? 'Results announced' : e.marks_entry_complete ? 'Marks complete' : `Marks ${e.marks_entered_count ?? 0}/${e.marks_expected_count ?? 0}`}`}</Text>
+          </TouchableOpacity>
+          {readOnly ? null : <View style={styles.rowActions}>
             <Button title={e.schedule_published_at ? 'Hide' : 'Publish'} size="sm" variant="outline" disabled={busy} onPress={() => oneExam(e, e.schedule_published_at ? 'unpub' : 'pub')} />
             {e.status === 'PUBLISHED'
               ? <Button title="Withdraw" size="sm" variant="outline" disabled={busy} onPress={() => oneExam(e, 'withdraw')} />
               : <Button title="Announce" size="sm" variant="outline" disabled={busy || !canAnnounce(e)} onPress={() => oneExam(e, 'announce')} />}
-          </View>
+          </View>}
         </View>
       )) : null}
     </Card>
@@ -178,6 +198,8 @@ const styles = StyleSheet.create({
   name: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary },
   pills: { gap: Spacing.xs, alignItems: 'flex-start' },
+  partial: { fontSize: FontSize.sm, color: Colors.warning, backgroundColor: Colors.warningLight, padding: Spacing.sm, borderRadius: 8 },
+  marksLine: { fontSize: FontSize.sm },
   pair: { flexDirection: 'row', gap: Spacing.sm },
   half: { flex: 1 },
   toggle: { minHeight: 44, justifyContent: 'center' },

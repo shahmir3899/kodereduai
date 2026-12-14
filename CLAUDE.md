@@ -140,6 +140,7 @@ Helper script: `run_both_servers.bat` starts backend + main frontend in separate
   ```
 - Frontend pages live under `src/pages/` (one file per route), shared UI in `src/components/`, cross-cutting state in `src/contexts/`, reusable logic in `src/hooks/`.
 - List pages needing a mobile card view use the shared `src/components/cards/` system (`RecordCard`, `CardGrid`, `StatusPill`, `Avatar`, `ViewToggle` + `useViewPreference`) rather than a new ad hoc mobile-card `<div>` block — see `docs/CARD_SYSTEM.md`.
+- A new foreign key from a record that holds history (marks, money, attendance, enrollments) to a setup record it hangs off (term, year, section, account, category, route...) uses `on_delete=models.RESTRICT`, not `CASCADE`: a principal deleting terms to reorder them once erased a school's exams and marks (2026-12-01). See `docs/DELETE_SAFEGUARDS_PLAN.md`.
 - Comments in both backend and frontend explain *why* (a specific incident, a cost tradeoff, a non-obvious ordering requirement), not what the code does — follow that pattern rather than narrating logic.
 
 ## Tests
@@ -204,6 +205,7 @@ Read on demand from `docs/` (not preloaded — these are large):
 - `docs/MOBILE.md` — mobile app architecture, commands, release and Play checklist (open work: `MOBILE_WEB_BALANCE_PLAN.md`, device script: `MOBILE_QA.md`)
 - `docs/GUIDE_VIDEO_HOSTING.md` — where guide videos live (media host, file naming, variants, adding videos)
 - `docs/DEMO_SHOWCASE_DATA.md` — demo/showcase seed commands and cleanup rules
+- `docs/BACKUP_AND_RESTORE.md` — monthly backup of live Supabase data to `D:\Backups\EducationAI` (`scripts/backup/`), and how to restore lost rows without overwriting live data
 
 ## Test Accounts (Dev)
 

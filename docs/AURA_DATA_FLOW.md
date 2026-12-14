@@ -7,6 +7,9 @@ Cerebras and Groq still have to be read by the owner.
 
 | Call | Provider (normal order) | Notes |
 |---|---|---|
+Since 2026-12-09 Cerebras is off by default (`EDU_LLM_CEREBRAS_ENABLED=false`, `EDU_LLM_PRIMARY=groq`), so every call
+below goes to Groq only. The table shows the order when Cerebras is switched back on.
+
 | Routing (which agent?) | Groq, then Cerebras | tiny prompt: the user's message (first 500 chars) and agent names |
 | Tool loop (the answer) | Cerebras, then Groq | the big one: see below |
 | Conversation summary, spoken rewrite | Groq, then Cerebras | text of earlier messages / of one reply |
@@ -46,6 +49,7 @@ face-recognition data, payment-gateway secrets, other schools' data.
 | Turn Aura off for one school | `python manage.py assistant_switch --school-id N off` (no redeploy) |
 | Start a rollout with everything off | `EDU_ASSISTANT_DEFAULT_ENABLED=false`, then `assistant_switch ... on` per school (Demo School, then Focus) |
 | Change a person's daily allowance | `EDU_USER_DAILY_TOKENS` (staff, default 60000) and `EDU_ADMIN_DAILY_TOKENS` (school leaders, default 250000); 0 = no cap |
+| Turn Cerebras back on | top up the Cerebras account, then `EDU_LLM_CEREBRAS_ENABLED=true` and `EDU_LLM_PRIMARY=cerebras`, redeploy |
 | See the cost | `python manage.py llm_usage --days 7 [--school-id N] [--users]` and `llm_status` |
 
 ## Reading the terms: questions to answer
@@ -54,3 +58,26 @@ face-recognition data, payment-gateway secrets, other schools' data.
 2. Is a data-processing agreement available (student names and marks are children's data)?
 3. Where is the data processed (region)?
 4. Does a paid tier change any of the above (the free tier is what is used today)?
+
+## Token limits and the countdown (2026-12-09)
+
+Groq's free tier allows 8,000 tokens a minute for `gpt-oss-120b`, and it counts the reply length the app **asks for**
+(`max_tokens`) as well as the prompt. A second tool round asked for 5,322 tokens with 3,668 already used and was refused.
+
+| Safeguard | Where | Value |
+|---|---|---|
+| Out of credit (HTTP 402) | `providers._classify` -> kind `billing` | not retried; the provider rests for an hour |
+| Check before sending | `llm.estimate_tokens` / `llm.wait_for` | prompt chars / 4 + `max_tokens`, against what Groq's last answer said is left (refilled in a straight line until its reset time); a call that will not fit is not sent |
+| Busy answer | `llm.LLMBusy` (subclass of `LLMUnavailable`) | raised when every provider is rate-limited or out of room for at most 60 s; carries `retry_after` seconds |
+| Reply length per turn | `orchestrator.TURN_MAX_TOKENS` | 1000 (was 1500) |
+| History in the prompt | `orchestrator.HISTORY_CHAR_BUDGET` | 6000 chars of the last 10 messages, newest first; the last exchange always stays |
+| One tool result | `registry.MAX_RESULT_CHARS` | 6000 chars (was 12000); larger results ask the model to filter |
+
+What the screens get:
+- Stream: a `{type: 'wait', seconds}` event, then the `final` event with `retry_after` and the busy text. The plain
+  messages endpoint returns `retry_after` too.
+- Web and phone show "Aura is at its limit for this minute. Ready in 0:42". **Try again** (re-sends the same question)
+  and **Send** stay greyed out until the countdown ends.
+- Every `final` (and the capabilities endpoint) carries `tokens: {turn, today, daily_cap}`: the signed-in user's own
+  figures only, never the school's or the provider's. Every user sees the meter under the input:
+  "This message ~N tokens · last answer N · today N / cap" (the draft estimate is characters / 4).

@@ -3,7 +3,9 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { useRouter } from 'expo-router';
 import { useAcademicYear, useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useClassSubjectRows, useExamTypeList, useTermList, useWizardCreate } from '../../hooks/useExamsAdmin';
+import { useExamTypeActions } from '../../hooks/useExamSetup';
 import {
+  newTypePayload, validateNewType,
   autoFill, buildPairs, buildWizardPayload, conflictText, emptyDetails, scheduledCount, sectionLabels, subjectsBySection, suggestName,
   validateClasses, validateDetails, validateSheet, withDefaultSubjects, type DateSheet, type WizardDetails,
 } from '../../services/examWizard';
@@ -48,6 +50,8 @@ export default function ExamWizardScreen() {
   const [offDays, setOffDays] = useState<{ auto_off_days: boolean | null; off_after_last_paper: boolean }>({ auto_off_days: null, off_after_last_paper: false });
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const typeActions = useExamTypeActions();
+  const [newType, setNewType] = useState<{ name: string; weight: string } | null>(null);
   const set = <K extends keyof WizardDetails>(k: K, v: WizardDetails[K]) => setD((x) => ({ ...x, [k]: v }));
 
   const bySection = useMemo(() => subjectsBySection(rows.data ?? []), [rows.data]);
@@ -130,6 +134,30 @@ export default function ExamWizardScreen() {
       {step === 'details' ? (
         <View style={styles.gap}>
           <Select label="Exam type" value={d.examType} onChange={(v) => set('examType', v)} placeholder="Choose a type" options={(types.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+          {newType ? (
+            <Card style={styles.gap}>
+              <Input label="New exam type" value={newType.name} onChangeText={(v) => setNewType((n) => n && { ...n, name: v })} placeholder="For example Mid-Term" />
+              <Input label="Weight (%)" value={newType.weight} onChangeText={(v) => setNewType((n) => n && { ...n, weight: v })} keyboardType="decimal-pad" />
+              <View style={styles.typeRow}>
+                <Button title="Cancel" size="sm" variant="outline" onPress={() => setNewType(null)} />
+                <Button title="Add type" size="sm" loading={typeActions.create.isPending} onPress={async () => {
+                  const p = validateNewType(newType.name, newType.weight);
+                  if (p) return setError(p);
+                  try {
+                    const payload = newTypePayload(newType.name, newType.weight);
+                    const res = await typeActions.create.mutateAsync(payload);
+                    // The create reply carries no id (ExamTypeCreateSerializer), so pick the new type
+                    // out of the reloaded list by its name, which the server keeps unique per school.
+                    let id = (res.data as { id?: number })?.id;
+                    if (!id) id = (await types.refetch()).data?.find((t) => t.name.trim().toLowerCase() === payload.name.toLowerCase())?.id;
+                    if (id) set('examType', id);
+                    setNewType(null); setError(null);
+                    toast.success('Exam type added.');
+                  } catch (e) { setError(inventoryErrorMessage(e, 'Could not add the exam type.')); }
+                }} />
+              </View>
+            </Card>
+          ) : <Button title="+ New exam type" size="sm" variant="ghost" onPress={() => setNewType({ name: '', weight: '100' })} />}
           <Select label="Term (optional)" value={d.term} onChange={(v) => set('term', v)} placeholder="No term" options={(terms.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />
           <Input label="Exam name" value={d.name} onChangeText={(v) => { setNamed(true); set('name', v); }} />
           <DateField label="First exam day" value={d.start} onChange={(v) => set('start', v)} />
@@ -223,6 +251,7 @@ export default function ExamWizardScreen() {
 }
 
 const styles = StyleSheet.create({
+  typeRow: { flexDirection: 'row', gap: Spacing.sm, justifyContent: 'flex-end' },
   container: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg, paddingBottom: Spacing.xxxl, gap: Spacing.md },
   gap: { gap: Spacing.sm },

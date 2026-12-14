@@ -80,6 +80,7 @@ class TransportRouteViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.Mod
     CRUD for transport routes.
     Admins get full access; other authenticated users get read-only access.
     """
+    restricted_delete_hint = 'Mark it inactive instead.'
     required_module = 'transport'
     queryset = TransportRoute.objects.all()
     permission_classes = [IsAuthenticated, IsSchoolAdminOrReadOnly, HasSchoolAccess]
@@ -209,6 +210,7 @@ class TransportStopViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.Mode
     Filterable by route_id query parameter.
     Only admins can create/update/delete; others get read-only.
     """
+    restricted_delete_hint = 'Mark it inactive instead.'
     required_module = 'transport'
     queryset = TransportStop.objects.all()
     serializer_class = TransportStopSerializer

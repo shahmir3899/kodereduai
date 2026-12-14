@@ -131,9 +131,11 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead className="bg-gray-50 text-xs text-gray-600">
+      {/* Below 640 px each row wraps onto two lines (same inputs, no hidden twin table): as a table it was 484 px in
+          a 325 px box on a phone, with the Marks box half hidden and Remove off-screen (guide video R1, 2026-12-14). */}
+      <div className="sm:overflow-x-auto">
+        <table className="block sm:table min-w-full text-sm">
+          <thead className="hidden sm:table-header-group bg-gray-50 text-xs text-gray-600">
             <tr>
               <th className="px-3 py-2 text-left w-10">Q</th>
               <th className="px-3 py-2 text-left">Question type</th>
@@ -143,26 +145,27 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
               <th className="px-3 py-2" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="block sm:table-row-group">
             {rows.map((row, index) => {
               const spec = blockSpec(registry, row.type)
               const [list] = structureLists(spec)
               const choices = (spec?.fields || []).filter((field) => field.kind === 'choice' && !field.optional)
               return (
-                <tr key={row.key} className="border-t border-gray-100">
-                  <td className="px-3 py-2 text-gray-500">{index + 1}</td>
-                  <td className="px-3 py-2">
+                <tr key={row.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:table-row sm:p-0 border-t border-gray-100">
+                  <td className="sm:px-3 sm:py-2 text-gray-500">{index + 1}</td>
+                  <td className="flex-1 min-w-0 basis-3/4 sm:basis-auto sm:px-3 sm:py-2">
                     <span className="text-gray-900">{row.type === 'custom' ? partsLabel(row) : spec?.label || row.type}</span>
                     {row.blockId && <span className="ml-2 text-xs text-gray-400">in the {noun}</span>}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="sm:px-3 sm:py-2">
+                    <span className="sm:hidden mr-1 text-xs text-gray-500">Parts</span>
                     {list || (row.type === 'custom' && Number.isInteger(row.parts)) ? (
                       <NumberBox value={row.parts} onCommit={(value) => setRow(row.key, { parts: value })}
                         limits={{ min: 0, max: list?.max ?? 60, integer: true, fallback: 1 }}
                         readOnly={readOnly} className={`${inputClass} w-16`} ariaLabel={`Question ${index + 1} parts`} />
                     ) : <span className="text-gray-400">—</span>}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className={`${choices.length ? '' : 'hidden sm:table-cell'} sm:px-3 sm:py-2`}>
                     {choices.map((field) => (
                       <select key={field.name} aria-label={`Question ${index + 1} ${field.label}`} disabled={readOnly}
                         value={row.data?.[field.name] ?? field.default ?? field.choices[0]}
@@ -172,12 +175,13 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
                       </select>
                     ))}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="sm:px-3 sm:py-2">
+                    <span className="sm:hidden mr-1 text-xs text-gray-500">Marks</span>
                     <NumberBox value={isWorksheet ? row.marks || undefined : row.marks} onCommit={(value) => setRow(row.key, { marks: value })}
                       limits={{ min: 0, max: 1000, integer: false, optional: isWorksheet, fallback: 0 }} placeholder={isWorksheet ? 'none' : undefined}
                       readOnly={readOnly} className={`${inputClass} w-20`} ariaLabel={`Question ${index + 1} marks`} />
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap text-xs">
+                  <td className="ml-auto sm:ml-0 sm:px-3 sm:py-2 whitespace-nowrap text-xs">
                     {!readOnly && (
                       <>
                         <button type="button" aria-label="Move up" onClick={() => move(index, -1)} disabled={index === 0} className="px-1.5 text-gray-500 disabled:opacity-30">↑</button>
@@ -190,7 +194,7 @@ export default function StructureEditor({ blocks, registry, partKinds = null, ki
               )
             })}
             {rows.length === 0 && (
-              <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-500">No questions yet. {isWorksheet ? 'Add questions, or start from a template.' : 'Add a row, or start from a template or another paper.'}</td></tr>
+              <tr className="block sm:table-row"><td colSpan={6} className="block sm:table-cell px-3 py-6 text-center text-gray-500">No questions yet. {isWorksheet ? 'Add questions, or start from a template.' : 'Add a row, or start from a template or another paper.'}</td></tr>
             )}
           </tbody>
         </table>

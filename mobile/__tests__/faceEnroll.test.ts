@@ -1,6 +1,6 @@
 import {
   COVERAGE_FILTERS, buildEnrollPayload, coverageLine, coverageSummaryLine, duplicateOf, enrollErrorText, enrollOutcome, filterCoverage, isDuplicateMessage, overrideText,
-  photoMime, photoName, photosToAdd, type CoverageStudent,
+  photoMime, photoName, photosToAdd, savedFacing, otherFacing, switchLabel, PORTRAIT_TIPS, type CoverageStudent,
 } from '../services/faceEnroll';
 
 const row = (over: Partial<CoverageStudent> = {}): CoverageStudent => ({ student_id: 1, name: 'Sara', roll_number: 4, samples: 1, status: 'needs_more', ...over });
@@ -61,5 +61,25 @@ describe('enrolling from a photo', () => {
     expect(photoMime('file:///a/b/IMG_1.jpg')).toBe('image/jpeg');
     expect(photoName('file:///a/b/IMG_1.jpg?x=1', 'x.jpg')).toBe('IMG_1.jpg');
     expect(photoName('', 'fallback.jpg')).toBe('fallback.jpg');
+  });
+});
+
+describe('enrolment camera', () => {
+  it('opens the back camera unless front was the last choice', () => {
+    expect(savedFacing(null)).toBe('back');
+    expect(savedFacing('garbage')).toBe('back');
+    expect(savedFacing('front')).toBe('front');
+  });
+
+  it('switches between cameras and names the other one on the button', () => {
+    expect(otherFacing('back')).toBe('front');
+    expect(otherFacing('front')).toBe('back');
+    expect(switchLabel('back')).toBe('Use front camera');
+    expect(switchLabel('front')).toBe('Use back camera');
+  });
+
+  it('lists what makes a usable photo', () => {
+    expect(PORTRAIT_TIPS.join(' ')).toMatch(/exactly one face/);
+    expect(PORTRAIT_TIPS.join(' ')).toMatch(/group photos/);
   });
 });

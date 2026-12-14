@@ -623,9 +623,10 @@ CEREBRAS_MODEL = os.getenv('EDU_CEREBRAS_MODEL', 'gpt-oss-120b')
 # Blank = use the main model for the "fast" tier too (router, summaries). Set a smaller model to save tokens.
 CEREBRAS_FAST_MODEL = os.getenv('EDU_CEREBRAS_FAST_MODEL', '')
 GROQ_FAST_MODEL = os.getenv('EDU_GROQ_FAST_MODEL', '')
-# Kill switch: false = Groq only, exactly the behaviour before Cerebras was added.
-LLM_CEREBRAS_ENABLED = os.getenv('EDU_LLM_CEREBRAS_ENABLED', 'true').lower() in ('1', 'true', 'yes')
-LLM_PRIMARY = os.getenv('EDU_LLM_PRIMARY', 'cerebras')          # 'cerebras' or 'groq'
+# Kill switch: false = Groq only, exactly the behaviour before Cerebras was added. Off by default since 2026-12-09: the
+# Cerebras account ran out of credit (402 on every call) and, with no env var set on the server, it kept being tried first.
+LLM_CEREBRAS_ENABLED = os.getenv('EDU_LLM_CEREBRAS_ENABLED', 'false').lower() in ('1', 'true', 'yes')
+LLM_PRIMARY = os.getenv('EDU_LLM_PRIMARY', 'groq')              # 'cerebras' or 'groq'
 # Local guard so we do not burn a request on a certain 429 (per server process; a 429 still falls back).
 LLM_CEREBRAS_RPM = int(os.getenv('EDU_LLM_CEREBRAS_RPM', '5'))
 # Blank omits the field. Set per what `manage.py llm_probe` reports the provider accepts.
@@ -633,6 +634,9 @@ GROQ_REASONING_EFFORT = os.getenv('EDU_GROQ_REASONING_EFFORT', 'low')
 CEREBRAS_REASONING_EFFORT = os.getenv('EDU_CEREBRAS_REASONING_EFFORT', 'low')
 GROQ_MAX_TOKENS_PARAM = os.getenv('EDU_GROQ_MAX_TOKENS_PARAM', 'max_tokens')
 CEREBRAS_MAX_TOKENS_PARAM = os.getenv('EDU_CEREBRAS_MAX_TOKENS_PARAM', 'max_tokens')
+# More providers (Google AI Studio, OpenRouter, GitHub Models, paid fallbacks) and every provider's privacy flags live in
+# assistant/llm_providers.json; point this at another file to change them without a code change. Blank = that file.
+LLM_PROVIDERS_FILE = os.getenv('EDU_LLM_PROVIDERS_FILE', '')
 # ── Voice (speech-to-text through Groq Whisper) ─────────────────────────────────────────────────
 # Audio is sent to Groq for the request only; it is never stored. Kill switch: EDU_VOICE_ENABLED=false.
 VOICE_ENABLED = os.getenv('EDU_VOICE_ENABLED', 'true').lower() in ('1', 'true', 'yes')

@@ -16,11 +16,24 @@ export const SAMPLE_POSES = [
 ]
 export const SAMPLE_PROMPTS = SAMPLE_POSES.map((p) => p.prompt)
 
+// The details above describe the mirrored front-camera view. With the back
+// camera the preview is not mirrored, so the student's left shows on the
+// screen's right. The head-angle check reads the raw frame and needs no change.
+export function poseDetail(pose, mirrored = true) {
+  if (!pose || mirrored) return pose?.detail
+  return pose.detail
+    .replace('(the left side of the screen)', '(the right side of the screen on this camera)')
+    .replace('(the right side of the screen)', '(the left side of the screen on this camera)')
+}
+
+// Only true for the front camera's selfie view; hidden when the back camera is in use.
+export const MIRROR_TIP = 'The preview is a mirror: left on screen is the student’s left.'
+
 export const CAPTURE_TIPS = [
   'Face a window or light — avoid a bright light behind the student.',
   'Keep the whole face inside the oval, forehead to chin; remove caps and masks.',
   'Capture with the glasses the student normally wears. If they sometimes take them off, enroll once more without them.',
-  'The preview is a mirror: left on screen is the student’s left.',
+  MIRROR_TIP,
 ]
 
 // Head turn from the 68 face-api landmarks. Point 30 is the nose tip, points 0

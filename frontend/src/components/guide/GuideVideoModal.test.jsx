@@ -59,4 +59,17 @@ describe('GuideVideoModal', () => {
     fireEvent.click(screen.getByRole('button', { name: /Next video/ }))
     expect(onNext).toHaveBeenCalledWith('two')
   })
+
+  it('links the long walkthrough when the entry has one, and not otherwise', () => {
+    setup({ video: { ...video, walkthrough: { file: 'one.walkthrough.en.mp4', seconds: 584 } } })
+    const link = screen.getByRole('link', { name: 'Full walkthrough' })
+    expect(link.getAttribute('href')).toBe('/guide/one.walkthrough.en.mp4')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(screen.getByText(/10 min, English/)).toBeTruthy()
+  })
+
+  it('shows no walkthrough link for an ordinary video', () => {
+    setup()
+    expect(screen.queryByRole('link', { name: 'Full walkthrough' })).toBeNull()
+  })
 })

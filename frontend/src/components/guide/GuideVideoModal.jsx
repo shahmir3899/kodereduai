@@ -98,6 +98,18 @@ export default function GuideVideoModal({ video, lang, onLang, onClose, nextVide
       )}
 
       {video.summary && <p className="mt-3 text-sm text-gray-600">{video.summary}</p>}
+      {/* Guide videos stay short; a long demo of the same topic is linked rather than played here
+          (docs/GUIDE_VIDEO_REFRESH_PLAN.md, decision 1). It opens in a new tab, so the reader keeps this place. */}
+      {video.walkthrough?.file && (
+        <p className="mt-2 text-sm">
+          <a href={videoUrl(video.walkthrough.file)} target="_blank" rel="noopener noreferrer" className="text-primary-700 underline hover:text-primary-800">
+            Full walkthrough
+          </a>
+          <span className="text-gray-500">
+            {' '}({[video.walkthrough.seconds && `${Math.round(video.walkthrough.seconds / 60)} min`, 'English'].filter(Boolean).join(', ')})
+          </span>
+        </p>
+      )}
     </Modal>
   )
 }

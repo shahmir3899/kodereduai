@@ -36,11 +36,31 @@ def due_day_for(school):
     return min(max(day, 1), 28)
 
 
+def voucher_bank_rules(school):
+    """(locked, settlement_account_id) for the school's voucher bank box.
+
+    Locked = Kuickpay is on and a super admin has not allowed bank details: a parent who sees an IBAN
+    beside the Kuickpay number may transfer to it, and that payment never reaches Kuickpay.
+    The settlement account is never printed, whatever the switch says.
+    """
+    mapping = (
+        KuickpaySchoolMapping.objects.filter(school_id=school.id)
+        .values('is_enabled', 'allow_voucher_bank_details', 'settlement_account_id').first()
+    )
+    if not mapping:
+        return False, None
+    locked = mapping['is_enabled'] and not mapping['allow_voucher_bank_details']
+    return locked, mapping['settlement_account_id']
+
+
 def voucher_bank_account(school):
-    """The Bank account the school chose to print, or None (missing, inactive, not a bank)."""
+    """The Bank account to print, or None (none chosen, inactive, not a bank, locked, or the settlement account)."""
     config = getattr(school, 'finance_config', None) or {}
     account_id = config.get('voucher_bank_account_id')
     if not account_id:
+        return None
+    locked, settlement_id = voucher_bank_rules(school)
+    if locked or str(account_id) == str(settlement_id):
         return None
     return Account.objects.filter(
         id=account_id, school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,

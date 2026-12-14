@@ -6,6 +6,7 @@ from django.db.models import ProtectedError, RestrictedError
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import exception_handler
@@ -100,7 +101,36 @@ RESTRICTING_RECORDS = [
     ('ReportCardOverride', 'saved report card', 'saved report cards'),
     ('ReportCardPromotion', 'promotion result', 'promotion results'),
     ('StudentEnrollment', 'student', 'students'),
+    ('SessionClass', 'class section', 'class sections'),
+    ('Transfer', 'transfer', 'transfers'),
+    ('StudentDiscount', 'student discount', 'student discounts'),
+    ('StudentFeeEnrollment', 'student fee sign-up', 'student fee sign-ups'),
+    ('HostelAllocation', 'hostel allocation', 'hostel allocations'),
+    ('TransportAssignment', 'student on it', 'students on it'),
+    ('TransportAttendance', 'transport attendance record', 'transport attendance records'),
+    ('StockTransaction', 'stock movement', 'stock movements'),
+    ('ItemAssignment', 'item hand-out', 'item hand-outs'),
 ]
+
+
+class DeleteBlocked(APIException):
+    """A delete refused by a view check rather than a RESTRICT link, e.g. an exam that has marks."""
+    status_code = status.HTTP_409_CONFLICT
+    default_code = 'delete_blocked'
+
+
+def blocked_message(subject, found, hint=''):
+    """'Math Test has marks for 34 students, so it can't be deleted. Clear its marks first.'"""
+    what = ' and '.join(filter(None, [', '.join(found[:-1]), *found[-1:]])) or 'other records'
+    return f"{subject} has {what}, so it can't be deleted. {hint}".strip()
+
+
+def counted(n, one, many):
+    return f'{n} {one if n == 1 else many}'
+
+
+def delete_subject(obj, default='This record'):
+    return getattr(obj, 'name', None) or getattr(obj, 'label', None) or default
 
 
 def restricted_delete_message(exc, context):
@@ -108,15 +138,12 @@ def restricted_delete_message(exc, context):
     counts = Counter(type(obj).__name__ for obj in exc.restricted_objects)
     if counts['Exam']:
         counts.pop('ExamGroup', None)
-    found = [f'{counts[key]} {one if counts[key] == 1 else many}' for key, one, many in RESTRICTING_RECORDS if counts[key]]
+    found = [counted(counts[key], one, many) for key, one, many in RESTRICTING_RECORDS if counts[key]]
     view = context.get('view')
     subject = 'This record'
     if getattr(view, 'action', None) == 'destroy':
-        obj = view.get_queryset().filter(pk=view.kwargs.get('pk')).first()
-        subject = getattr(obj, 'name', None) or subject
-    hint = getattr(view, 'restricted_delete_hint', '')
-    what = ' and '.join(filter(None, [', '.join(found[:-1]), *found[-1:]])) or 'other records'
-    return f"{subject} has {what}, so it can't be deleted. {hint}".strip()
+        subject = delete_subject(view.get_queryset().filter(pk=view.kwargs.get('pk')).first())
+    return blocked_message(subject, found, getattr(view, 'restricted_delete_hint', ''))
 
 
 def custom_exception_handler(exc, context):

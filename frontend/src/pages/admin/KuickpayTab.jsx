@@ -156,6 +156,7 @@ export default function KuickpayTab() {
                   fields={[
                     { label: 'Settlement account', value: m.settlement_account },
                     { label: 'Due day', value: m.due_day },
+                    { label: 'Bank details on vouchers', value: m.allow_voucher_bank_details ? 'Allowed' : 'Hidden' },
                   ]}
                   actions={[{ label: 'Edit', tone: 'info', onClick: () => setMappingForm(m) }]}
                 >
@@ -167,8 +168,8 @@ export default function KuickpayTab() {
           table={(
             <Table
               empty={mappingsEmpty}
-              head={['School', 'Biller', 'Settlement account', 'Due day', 'Enabled', '']}
-              rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, <Pill key={m.id} ok={m.is_enabled} />, <RowActions key={`e${m.id}`}><EditButton onClick={() => setMappingForm(m)} /><EnableControl kind="mapping" item={m} confirm={confirm} billerOff={billerOff(m)} /></RowActions>])}
+              head={['School', 'Biller', 'Settlement account', 'Due day', 'Bank on vouchers', 'Enabled', '']}
+              rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, m.allow_voucher_bank_details ? 'Allowed' : 'Hidden', <Pill key={m.id} ok={m.is_enabled} />, <RowActions key={`e${m.id}`}><EditButton onClick={() => setMappingForm(m)} /><EnableControl kind="mapping" item={m} confirm={confirm} billerOff={billerOff(m)} /></RowActions>])}
             />
           )}
         />

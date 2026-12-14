@@ -42,7 +42,7 @@ const emptyVendorForm = { name: '', contact_person: '', phone: '', email: '', ad
 
 export default function InventoryItemsPage() {
   const queryClient = useQueryClient()
-  const { showSuccess, showWarning } = useToast()
+  const { showSuccess, showWarning, showError } = useToast()
   const { confirm, ConfirmModalRoot } = useConfirmModal()
   const { effectiveRole } = useAuth()
   // Finance manager and Driver can read inventory; every write returns 403 for them.
@@ -123,6 +123,7 @@ export default function InventoryItemsPage() {
       queryClient.invalidateQueries({ queryKey: ['inventoryItems'] })
       queryClient.invalidateQueries({ queryKey: ['inventoryDashboard'] })
     },
+    onError: (err) => showError(err.response?.data?.detail || 'Failed to delete item'),
   })
 
   // ---- Category Mutations ----
@@ -139,6 +140,7 @@ export default function InventoryItemsPage() {
   const deleteCategoryMutation = useMutation({
     mutationFn: (id) => inventoryApi.deleteCategory(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inventoryCategories'] }),
+    onError: (err) => showError(err.response?.data?.detail || 'Failed to delete category'),
   })
 
   // ---- Vendor Mutations ----

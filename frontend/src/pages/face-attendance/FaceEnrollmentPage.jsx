@@ -19,10 +19,11 @@ import {
   estimateQualityScore, getFramingHint, MIN_ENROLL_QUALITY_SCORE, LIVE_MOBILE_EMBEDDING_VERSION,
 } from '../../utils/faceApiLoader'
 import PoseIcon from './PoseIcon'
+import PhotoRequirements from './PhotoRequirements'
 import useCameraStream, { cameraButtonLabel } from '../../hooks/useCameraStream'
 import CameraPermissionNotice from '../../components/CameraPermissionNotice'
 import {
-  DEFAULT_SAMPLES_REQUIRED, SAMPLE_POSES, CAPTURE_TIPS, POSE_CHANGE_PAUSE_MS,
+  DEFAULT_SAMPLES_REQUIRED, SAMPLE_POSES, CAPTURE_TIPS, MIRROR_TIP, poseDetail, POSE_CHANGE_PAUSE_MS,
   enrollSamplesSequentially, enrollErrorMessage,
   headTurnRatio, classifyHeadTurn, poseVerdict,
 } from '../../utils/enrollSamples'
@@ -37,6 +38,19 @@ const LIVE_DETECTION_INTERVAL_MS = 500
 // the operator is still settling into position doesn't fire a premature
 // capture.
 const AUTO_CAPTURE_GOOD_STREAK = 2
+
+// Last camera picked on this device for enrolment. Staff on a phone usually
+// photograph the student, so the selfie camera made them turn the phone round;
+// a laptop only has the front camera, so it stays the default there.
+const ENROLL_CAMERA_KEY = 'faceEnrollCamera'
+
+function initialEnrollFacing() {
+  try {
+    const saved = window.localStorage.getItem(ENROLL_CAMERA_KEY)
+    if (saved === 'user' || saved === 'environment') return saved
+  } catch { /* private mode: fall through to the device default */ }
+  return window.matchMedia?.('(pointer: coarse)').matches ? 'environment' : 'user'
+}
 
 function initials(name) {
   return String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || '?'
@@ -470,14 +484,14 @@ export default function FaceEnrollmentPage() {
               <>
             <div>
               <label className="label">Student Photo</label>
-              <p className="text-xs text-gray-500 mb-2">
-                Upload a clear portrait photo with exactly one face visible.
-              </p>
+              <div className="mb-2"><PhotoRequirements mode="photo" /></div>
+              {/* No capture="user": that forced phones straight into the selfie
+                  camera. Without it the phone offers Camera or Files, and its own
+                  camera app has a switch button. */}
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                capture="user"
                 onChange={handleFileSelect}
                 className="w-full text-sm border border-gray-300 rounded-lg p-2"
               />
@@ -613,7 +627,10 @@ export function LiveEnrollCapture({
   const [poseHint, setPoseHint] = useState(null) // live "turn a bit more…" text while framing is good
   const [poseOk, setPoseOk] = useState(true)
   const [modelStatus, setModelStatus] = useState('loading') // loading | ready | error
-  const { videoRef, cameraStatus, requestCamera } = useCameraStream({ facingMode: 'user' })
+  const [facing, setFacing] = useState(initialEnrollFacing)
+  const mirrored = facing === 'user' // only the selfie camera is shown as a mirror
+  const { videoRef, cameraStatus, requestCamera, stopCamera } = useCameraStream({ facingMode: facing })
+  const [cameraCount, setCameraCount] = useState(0)
   const [captured, setCaptured] = useState(null) // { descriptor, qualityScore } | error
   const [liveFaceCount, setLiveFaceCount] = useState(0)
   const [liveFramingStatus, setLiveFramingStatus] = useState('none') // none | too-small | off-center | good | multi
@@ -669,6 +686,35 @@ export function LiveEnrollCapture({
   useEffect(() => {
     if (cameraStatus === 'idle') requestCamera()
   }, [cameraStatus, requestCamera])
+
+  // Device labels/count are only reliable once permission is granted, so the
+  // switch button appears then — and never on a laptop with a single camera.
+  useEffect(() => {
+    if (cameraStatus !== 'granted' || !navigator.mediaDevices?.enumerateDevices) return
+    let cancelled = false
+    navigator.mediaDevices.enumerateDevices()
+      .then((devices) => { if (!cancelled) setCameraCount(devices.filter((d) => d.kind === 'videoinput').length) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [cameraStatus])
+
+  const switchCamera = () => {
+    const next = facing === 'user' ? 'environment' : 'user'
+    try { window.localStorage.setItem(ENROLL_CAMERA_KEY, next) } catch { /* not saved, still switches */ }
+    setCaptured(null)
+    setFacing(next)
+  }
+
+  // Reopen the stream on a switch (requestCamera changes with facingMode).
+  // Compares with the last facing rather than skipping a "first run", so a
+  // StrictMode double-mount doesn't open the camera twice.
+  const openedFacingRef = useRef(facing)
+  useEffect(() => {
+    if (openedFacingRef.current === facing) return
+    openedFacingRef.current = facing
+    stopCamera()
+    requestCamera()
+  }, [facing, requestCamera, stopCamera])
 
   // Continuous lock-on/multi-face check while the preview is live. Runs as
   // its own effect (rather than a setInterval captured once like
@@ -872,11 +918,11 @@ export function LiveEnrollCapture({
     const scale = Math.max(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight)
     const offsetX = (video.clientWidth - video.videoWidth * scale) / 2
     const offsetY = (video.clientHeight - video.videoHeight * scale) / 2
-    // The preview is mirrored (see the video's scaleX(-1) below), so a box found
-    // at raw x must be drawn from the opposite edge to land on the same face.
+    // A mirrored preview (front camera) draws a box found at raw x from the
+    // opposite edge so it lands on the same face.
     const rawLeft = box.x * scale + offsetX
     return {
-      left: video.clientWidth - rawLeft - box.width * scale,
+      left: mirrored ? video.clientWidth - rawLeft - box.width * scale : rawLeft,
       top: box.y * scale + offsetY,
       width: box.width * scale,
       height: box.height * scale,
@@ -890,6 +936,7 @@ export function LiveEnrollCapture({
 
   return (
     <div className="space-y-3">
+      <PhotoRequirements mode="live" />
       {modelStatus === 'loading' && (
         <div className="p-2 bg-blue-50 border border-blue-200 rounded text-xs text-blue-700">
           Loading face recognition model&hellip;
@@ -917,7 +964,7 @@ export function LiveEnrollCapture({
       {multi && selectedStudent && currentPose && (
         <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg space-y-2" data-testid="sample-progress">
           <div className="flex items-start gap-3">
-            <PoseIcon pose={currentPose.id} className="w-14 h-14 shrink-0 text-blue-700 bg-white rounded-lg border border-blue-100" />
+            <PoseIcon pose={currentPose.id} mirrored={mirrored} className="w-14 h-14 shrink-0 text-blue-700 bg-white rounded-lg border border-blue-100" />
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between text-xs text-blue-900 font-medium">
                 <span>Pose {Math.min(samples.length + 1, samplesRequired)} of {samplesRequired}</span>
@@ -928,7 +975,7 @@ export function LiveEnrollCapture({
                 </span>
               </div>
               <p className="text-sm text-blue-900 font-semibold mt-0.5">{currentPose.prompt}</p>
-              <p className="text-xs text-blue-800 mt-0.5">{currentPose.detail}</p>
+              <p className="text-xs text-blue-800 mt-0.5">{poseDetail(currentPose, mirrored)}</p>
             </div>
           </div>
           {samples.length > 0 && (
@@ -936,7 +983,7 @@ export function LiveEnrollCapture({
               {samples.map((s, i) => (
                 <div key={i} className="text-center">
                   {s.thumb ? (
-                    <img src={s.thumb} alt={`Pose ${i + 1} saved`} className="w-14 h-10 object-cover rounded border border-green-300" style={{ transform: 'scaleX(-1)' }} />
+                    <img src={s.thumb} alt={`Pose ${i + 1} saved`} className="w-14 h-10 object-cover rounded border border-green-300" style={mirrored ? { transform: 'scaleX(-1)' } : undefined} />
                   ) : (
                     <div className="w-14 h-10 rounded border border-green-300 bg-green-50 text-green-700 text-[10px] flex items-center justify-center">✓</div>
                   )}
@@ -947,21 +994,22 @@ export function LiveEnrollCapture({
           )}
           {samples.length === 0 && !hasCapturedDescriptor && (
             <ul className="text-[11px] text-blue-800 list-disc pl-4 space-y-0.5" data-testid="capture-tips">
-              {CAPTURE_TIPS.map((tip) => <li key={tip}>{tip}</li>)}
+              {CAPTURE_TIPS.filter((tip) => mirrored || tip !== MIRROR_TIP).map((tip) => <li key={tip}>{tip}</li>)}
             </ul>
           )}
         </div>
       )}
 
       <div className="relative bg-black rounded-lg overflow-hidden aspect-video flex items-center justify-center">
-        {/* Mirrored like a selfie view so left/right movements feel natural. Display
-            only: face-api reads the raw frame, so the saved embedding is unaffected. */}
+        {/* Front camera is mirrored like a selfie view so left/right movements feel
+            natural; the rear camera is not. Display only: face-api reads the raw
+            frame, so the saved embedding is the same either way. */}
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted
-          style={{ transform: 'scaleX(-1)' }}
+          style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
           className={`w-full h-full object-cover ${cameraStatus === 'granted' ? '' : 'hidden'} ${captured?.frameUrl ? 'invisible' : ''}`}
         />
         {captured?.frameUrl && (
@@ -970,7 +1018,7 @@ export function LiveEnrollCapture({
               src={captured.frameUrl}
               alt="Captured face"
               className="absolute inset-0 w-full h-full object-cover"
-              style={{ transform: 'scaleX(-1)' }}
+              style={mirrored ? { transform: 'scaleX(-1)' } : undefined}
               data-testid="captured-still"
             />
             <span className="absolute top-2 left-2 text-[11px] text-white bg-black/60 px-2 py-1 rounded">
@@ -1053,7 +1101,17 @@ export function LiveEnrollCapture({
         )
       )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
+        {cameraStatus === 'granted' && cameraCount > 1 && !hasCapturedDescriptor && (
+          <button
+            type="button"
+            onClick={switchCamera}
+            className="px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs font-medium"
+            data-testid="switch-camera"
+          >
+            {mirrored ? 'Use back camera' : 'Use front camera'}
+          </button>
+        )}
         {cameraStatus !== 'granted' ? (
           <button
             onClick={requestCamera}

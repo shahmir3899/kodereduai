@@ -93,5 +93,5 @@ export async function streamMessage(conversationId: number, message: string, onE
 
 /** The plain endpoint's reply, shaped as the events the stream would have sent. */
 export function eventsFromReply(data: any): AssistantEvent[] {
-  return [{ type: 'final', content: data?.response ?? data?.message?.content ?? '', message: data?.message, memory: data?.memory, sub_agents: data?.sub_agents, tool_calls: data?.tool_calls }];
+  return [{ type: 'final', content: data?.response ?? data?.message?.content ?? '', message: data?.message, memory: data?.memory, sub_agents: data?.sub_agents, tool_calls: data?.tool_calls, retry_after: data?.retry_after, tokens: data?.tokens }];
 }

@@ -67,9 +67,19 @@ export default function useAssistant({ enabled }: { enabled: boolean }) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // True while the per-minute countdown runs, so Send and Try again stay greyed out until it ends.
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const ms = state.wait ? state.wait.until - Date.now() : 0;
+    setWaiting(ms > 0);
+    if (ms <= 0) return undefined;
+    const timer = setTimeout(() => setWaiting(false), ms);
+    return () => clearTimeout(timer);
+  }, [state.wait]);
+
   const send = useCallback(async (text: string) => {
     const message = text.trim();
-    if (!message || state.status === 'working') return;
+    if (!message || state.status === 'working' || waiting) return;
     let id = conversationId;
     try {
       if (!id) {
@@ -100,7 +110,7 @@ export default function useAssistant({ enabled }: { enabled: boolean }) {
         onEvent({ type: 'error', message: errorText(err, 'Aura could not answer.') });
       }
     }
-  }, [conversationId, state.status]);
+  }, [conversationId, state.status, waiting]);
 
   const runCardAction = useCallback(async (id: number, call: () => Promise<{ data: Card }>) => {
     setCardNotes((n) => ({ ...n, [id]: { busy: true, error: null } }));
@@ -156,7 +166,7 @@ export default function useAssistant({ enabled }: { enabled: boolean }) {
   }, [conversationId, newChat, refreshHistory]);
 
   return {
-    state, capabilities: capabilities.data, cardNotes, send, approve, reject, edit, newChat,
+    state, capabilities: capabilities.data, cardNotes, send, waiting, approve, reject, edit, newChat,
     conversationId, history, openConversation, pinConversation, removeConversation,
     pending: pendingCards(state).length,
   };

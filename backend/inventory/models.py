@@ -119,7 +119,7 @@ class ItemAssignment(models.Model):
         'schools.School', on_delete=models.CASCADE, related_name='item_assignments',
     )
     item = models.ForeignKey(
-        InventoryItem, on_delete=models.CASCADE, related_name='assignments',
+        InventoryItem, on_delete=models.RESTRICT, related_name='assignments',
     )
     assigned_to = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
@@ -169,7 +169,7 @@ class StockTransaction(models.Model):
         'schools.School', on_delete=models.CASCADE, related_name='stock_transactions',
     )
     item = models.ForeignKey(
-        InventoryItem, on_delete=models.CASCADE, related_name='transactions',
+        InventoryItem, on_delete=models.RESTRICT, related_name='transactions',
     )
     transaction_type = models.CharField(max_length=20, choices=TRANSACTION_TYPES)
     quantity = models.IntegerField(help_text='Positive for stock in, negative for stock out')

@@ -107,3 +107,14 @@ function loadImage(url) {
     img.src = url
   })
 }
+
+// Each section of a class gets its own copy of an exam, and the server refuses a card for another
+// section's copy: ask for whole-class exams plus the picked section's only.
+export function reportCardExamParams({ masterClassId, sessionClassId, yearId }) {
+  return {
+    class_obj: masterClassId,
+    session_class_id: sessionClassId || undefined,
+    academic_year: yearId,
+    page_size: 9999,
+  }
+}

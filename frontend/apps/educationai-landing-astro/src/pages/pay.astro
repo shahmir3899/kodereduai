@@ -34,6 +34,10 @@ const names = [...new Set(guide.partners.map((p) => p.name))];
         Your fee voucher has a Kuickpay consumer number. Pick your bank, wallet or a cash counter below to see where
         Kuickpay is and what to tap.
       </p>
+      <p class="mb-8 -mt-5 max-w-2xl rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        Pay with the Kuickpay consumer number (Bill Payment), not by sending money to the school's bank account or
+        IBAN. Only Kuickpay payments are marked paid automatically.
+      </p>
       <KuickpayPayGuide client:load lang="en" className="shadow-card" />
 
       <section class="mt-12" aria-labelledby="partners-heading">

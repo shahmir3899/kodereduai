@@ -56,6 +56,7 @@ export default function VoucherSheet({ visible, onClose, month, year, params, ca
 
   const changed = !!form && !!settings.data && settingsChanged(form, settings.data);
   const banks = settings.data?.bank_accounts ?? [];
+  const bankLocked = !!settings.data?.bank_details_locked;
 
   const saveSettings = async () => {
     if (!form) return;
@@ -158,10 +159,13 @@ export default function VoucherSheet({ visible, onClose, month, year, params, ca
           <Select label="Due day of the month" value={form.dueDay} disabled={!canEditSettings}
             onChange={(v) => setForm((f) => f && { ...f, dueDay: Number(v) })}
             options={Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))} />
-          <Select label="Bank account printed" value={form.bankId ?? -1} disabled={!canEditSettings}
+          <Select label="Bank account printed" value={form.bankId ?? -1} disabled={!canEditSettings || bankLocked}
             onChange={(v) => setForm((f) => f && { ...f, bankId: v === -1 ? null : Number(v) })}
             options={[{ value: -1, label: 'None' }, ...banks.map((b) => ({ value: b.id, label: bankLabel(b) }))]} />
-          {banks.length === 0 ? <Text style={styles.hint}>No bank account yet. Add one with bank details under Finance › Accounts.</Text> : null}
+          {bankLocked ? (
+            <Text style={styles.warn}>Bank details are hidden while Kuickpay is on, so parents pay with the Kuickpay number and the fee is marked paid automatically. Ask Education AI support if you need them printed.</Text>
+          ) : null}
+          {!bankLocked && banks.length === 0 ? <Text style={styles.hint}>No bank account yet. Add one with bank details under Finance › Accounts.</Text> : null}
           <Input label="Note on voucher (optional)" value={form.note} editable={canEditSettings} maxLength={NOTE_MAX}
             placeholder="e.g. A late fee of Rs 200 applies after the due date." onChangeText={(v) => setForm((f) => f && { ...f, note: v })} />
           {settings.data?.kuickpay_enabled ? (

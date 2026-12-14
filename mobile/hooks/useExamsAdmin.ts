@@ -8,16 +8,17 @@ import { useScopedPagedQuery, useScopedQuery } from './useScopedQuery';
 import { REFERENCE_STALE_MS } from '../services/queryRules';
 
 
-export function useExamsPaged(status: string) {
+// `ungrouped`: only exams outside any exam group, which the web calls tests.
+export function useExamsPaged(status: string, ungrouped = false, enabled = true) {
   const { current } = useAcademicYear();
-  return useScopedPagedQuery<ExamRow>('examsAdmin', ['paged', status, current?.id ?? null], async (page) => {
+  return useScopedPagedQuery<ExamRow>('examsAdmin', ['paged', status, ungrouped, current?.id ?? null], async (page) => {
     const data = (await examinationsApi.getExams({
-      page, page_size: 20, include_marks_status: true,
+      page, page_size: 20, include_marks_status: true, ...(ungrouped ? { ungrouped: true } : {}),
       ...examListParams(status), ...(current?.id ? { academic_year: current.id } : {}),
     })).data as { results?: ExamRow[]; next?: string | null; count?: number } | ExamRow[];
     if (Array.isArray(data)) return { results: data, next: null, count: data.length };
     return { results: data.results ?? [], next: data.next ?? null, count: data.count ?? 0 };
-  }, { enabled: !!current?.id });
+  }, { enabled: enabled && !!current?.id });
 }
 
 export function useExamTypeList() {

@@ -16,6 +16,7 @@ import ExamWizard from './ExamWizard'
 import ExamPaperStatusModal, { PaperCell, useExamPaperStatus } from './ExamPaperStatus'
 import FailThresholdExplainer from './FailThresholdExplainer'
 import BulkTestModal from './BulkTestModal'
+import ClearMarksModal from './ClearMarksModal'
 import { useConfirmModal } from '../../components/ConfirmModal'
 import Spinner from '../../components/ui/Spinner'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
@@ -971,6 +972,29 @@ export default function ExamsPage() {
     onError: (err) => setListError(err.response?.data?.detail || 'Failed to delete exam.'),
   })
 
+  // An exam with marks can't be deleted (the server refuses it), so its Delete becomes "Clear marks" first.
+  const [clearMarksExam, setClearMarksExam] = useState(null)
+  const examDeleteButton = (exam) => (exam.marks_entered_count > 0 ? (
+    isSchoolAdmin && (
+      <button
+        onClick={() => setClearMarksExam(exam)}
+        className="text-xs text-red-600 hover:underline"
+        title="Exams with marks can't be deleted. Clear the marks first."
+      >Clear marks</button>
+    )
+  ) : (
+    <button
+      onClick={async () => {
+        const ok = await confirm({ title: 'Delete Exam', message: `Delete "${exam.name}"?` })
+        // The count above covers only students still in the class; the server counts every mark, so a 409 here
+        // means marks remain (e.g. of a student who left) and the way out is the same Clear marks step.
+        if (ok) deleteMut.mutate(exam.id, { onError: (err) => { if (err.response?.status === 409 && isSchoolAdmin) setClearMarksExam(exam) } })
+      }}
+      className="text-xs text-red-600 hover:underline disabled:opacity-50"
+      disabled={isDeletingExam(exam.id)}
+    >{isDeletingExam(exam.id) ? 'Deleting...' : 'Delete'}</button>
+  ))
+
   const bulkDeleteExamsMut = useMutation({
     mutationFn: (ids) => examinationsApi.bulkDeleteExams(ids),
     onSuccess: () => {
@@ -1291,7 +1315,7 @@ export default function ExamsPage() {
     const n = selectedGroupIds.size
     const ok = await confirm({
       title: 'Delete Exam Groups',
-      message: `Delete ${n} selected exam group${n !== 1 ? 's' : ''}? This will also delete all their class exams and marks.`,
+      message: `Delete ${n} selected exam group${n !== 1 ? 's' : ''} and their class exams? Groups whose exams already have marks can't be deleted; clear the marks first.`,
     })
     if (ok) bulkDeleteGroupsMut.mutate([...selectedGroupIds])
   }
@@ -1300,7 +1324,7 @@ export default function ExamsPage() {
     const n = selectedExamIds.size
     const ok = await confirm({
       title: 'Delete Tests',
-      message: `Delete ${n} selected test${n !== 1 ? 's' : ''}?`,
+      message: `Delete ${n} selected test${n !== 1 ? 's' : ''}? Tests that already have marks can't be deleted; clear their marks first.`,
     })
     if (ok) bulkDeleteExamsMut.mutate([...selectedExamIds])
   }
@@ -1545,7 +1569,7 @@ export default function ExamsPage() {
                                 </button>
                               )}
                               <button
-                                onClick={async () => { const ok = await confirm({ title: 'Delete Exam Group', message: `Delete "${group.name}" and all its class exams?` }); if (ok) deleteGroupMut.mutate(group.id) }}
+                                onClick={async () => { const ok = await confirm({ title: 'Delete Exam Group', message: `Delete "${group.name}" and all its class exams? A group whose exams already have marks can't be deleted; clear the marks first.` }); if (ok) deleteGroupMut.mutate(group.id) }}
                                 className="text-xs px-2 py-1 text-red-600 hover:bg-red-50 rounded disabled:opacity-50"
                                 disabled={isDeletingGroup(group.id)}
                               >
@@ -1632,11 +1656,7 @@ export default function ExamsPage() {
                                               className="text-xs text-blue-600 hover:underline mr-2"
                                             >Reactivate</button>
                                           )}
-                                          <button
-                                            onClick={async () => { const ok = await confirm({ title: 'Delete Exam', message: `Delete "${exam.name}"?` }); if (ok) deleteMut.mutate(exam.id) }}
-                                            className="text-xs text-red-600 hover:underline disabled:opacity-50"
-                                            disabled={isDeletingExam(exam.id)}
-                                          >{isDeletingExam(exam.id) ? 'Deleting...' : 'Delete'}</button>
+                                          {examDeleteButton(exam)}
                                           </>)}
                                         </td>
                                       </tr>
@@ -1689,11 +1709,7 @@ export default function ExamsPage() {
                                       {exam.is_active ? null : (
                                         <button onClick={async () => { const ok = await confirm({ title: 'Reactivate Exam', message: `Reactivate "${exam.name}"?`, variant: 'primary', confirmLabel: 'Reactivate' }); if (ok) reactivateMut.mutate(exam.id) }} className="text-xs text-blue-600 hover:underline">Reactivate</button>
                                       )}
-                                      <button
-                                        onClick={async () => { const ok = await confirm({ title: 'Delete Exam', message: `Delete "${exam.name}"?` }); if (ok) deleteMut.mutate(exam.id) }}
-                                        className="text-xs text-red-600 hover:underline disabled:opacity-50"
-                                        disabled={isDeletingExam(exam.id)}
-                                      >{isDeletingExam(exam.id) ? 'Deleting...' : 'Delete'}</button>
+                                      {examDeleteButton(exam)}
                                       </>)}
                                     </div>
                                   </div>
@@ -1853,11 +1869,7 @@ export default function ExamsPage() {
                               className="text-xs text-blue-600 hover:underline mr-2"
                             >Reactivate</button>
                           )}
-                          <button
-                            onClick={async () => { const ok = await confirm({ title: 'Delete Exam', message: `Delete "${exam.name}"?` }); if (ok) deleteMut.mutate(exam.id) }}
-                            className="text-xs text-red-600 hover:underline disabled:opacity-50"
-                            disabled={isDeletingExam(exam.id)}
-                          >{isDeletingExam(exam.id) ? 'Deleting...' : 'Delete'}</button>
+                          {examDeleteButton(exam)}
                           </>)}
                         </td>
                       </tr>
@@ -1922,11 +1934,7 @@ export default function ExamsPage() {
                       ) : (
                         <button onClick={async () => { const ok = await confirm({ title: 'Reactivate Exam', message: `Reactivate "${exam.name}"?`, variant: 'primary', confirmLabel: 'Reactivate' }); if (ok) reactivateMut.mutate(exam.id) }} className="text-xs text-blue-600 hover:underline">Reactivate</button>
                       )}
-                      <button
-                        onClick={async () => { const ok = await confirm({ title: 'Delete Exam', message: `Delete "${exam.name}"?` }); if (ok) deleteMut.mutate(exam.id) }}
-                        className="text-xs text-red-600 hover:underline disabled:opacity-50"
-                        disabled={isDeletingExam(exam.id)}
-                      >{isDeletingExam(exam.id) ? 'Deleting...' : 'Delete'}</button>
+                      {examDeleteButton(exam)}
                       </>)}
                     </div>
                   </div>
@@ -2008,6 +2016,18 @@ export default function ExamsPage() {
       )}
 
       <ConfirmModalRoot />
+      {clearMarksExam && (
+        <ClearMarksModal
+          exam={clearMarksExam}
+          onClose={() => setClearMarksExam(null)}
+          onCleared={(n) => {
+            setClearMarksExam(null)
+            queryClient.invalidateQueries({ queryKey: ['exams'] })
+            queryClient.invalidateQueries({ queryKey: ['examGroups'] })
+            showSuccess(`${n} mark${n === 1 ? '' : 's'} cleared. The exam can now be deleted.`)
+          }}
+        />
+      )}
 
       {/* ── Bulk Delete Action Bar ── */}
       {activeTab === 'exams' && selectedGroupIds.size > 0 && (
@@ -2291,17 +2311,22 @@ export default function ExamsPage() {
 <input type="date" value={form.end_date} onChange={e => setForm(p => ({ ...p, end_date: e.target.value }))} className="input w-full" />
 </Field>
               </div>
-              {editId && (
+              {/* Results are published only with Announce Results (marks check + notifications);
+                  the server refuses PUBLISHED through an edit, so it is not offered here. */}
+              {editId && (form.status === 'PUBLISHED' ? (
+                <Field label="Status">
+                  <p className="text-sm text-purple-700">Results announced. To change this, use Unpublish Results (on the row, or under More for a whole exam group).</p>
+                </Field>
+              ) : (
                 <Field label="Status">
 <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value }))} className="input w-full">
                     <option value="SCHEDULED">Scheduled</option>
                     <option value="IN_PROGRESS">In Progress</option>
                     <option value="MARKS_ENTRY">Marks Entry</option>
                     <option value="COMPLETED">Completed</option>
-                    <option value="PUBLISHED">Published</option>
                   </select>
 </Field>
-              )}
+              ))}
               <div>
                 <label className="label">Fail overall if this many subjects (or more) are failed</label>
                 <input type="number" min="1" value={form.fail_threshold_subjects}

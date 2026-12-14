@@ -19,7 +19,7 @@ from finance.models import (
     Account, FeePayment, KuickpayBill, KuickpayBiller, KuickpaySchoolMapping, MonthlyFeeCategory,
 )
 from finance.student_balance import student_pending_fees
-from finance.vouchers import build_vouchers, compute_voucher, render_vouchers_pdf
+from finance.vouchers import build_vouchers, compute_voucher, render_vouchers_pdf, voucher_bank_account
 
 URL = '/api/finance/fee-payments/vouchers/'
 SETTINGS_URL = '/api/finance/voucher-settings/'
@@ -202,13 +202,14 @@ class TestVoucherSettings:
         bank = Account.objects.create(school=ctx['school'], name='HBL', account_type='BANK')
         biller = KuickpayBiller.objects.create(name='K', prefix='12345', mode='UAT', is_enabled=True)
         mapping = KuickpaySchoolMapping.objects.create(school=ctx['school'], biller=biller, settlement_account=bank)
-        resp = self.put(ctx, api, {'due_day': 20, 'voucher_bank_account_id': bank.id, 'voucher_note': 'Late fee Rs 200'})
+        printed = Account.objects.create(school=ctx['school'], name='MCB', account_type='BANK')
+        resp = self.put(ctx, api, {'due_day': 20, 'voucher_bank_account_id': printed.id, 'voucher_note': 'Late fee Rs 200'})
         assert resp.status_code == 200, resp.content
         assert resp.json()['due_day'] == 20
         mapping.refresh_from_db()
         assert mapping.due_day == 20
         ctx['school'].refresh_from_db()
-        assert ctx['school'].finance_config['voucher_bank_account_id'] == bank.id
+        assert ctx['school'].finance_config['voucher_bank_account_id'] == printed.id
 
     def test_rejects_bad_values(self, ctx, api):
         assert self.put(ctx, api, {'due_day': 31}).status_code == 400
@@ -220,6 +221,63 @@ class TestVoucherSettings:
     def test_finance_manager_reads_but_cannot_change(self, ctx, api):
         assert api.get(SETTINGS_URL, ctx['tokens']['finance_manager'], ctx['school'].id).status_code == 200
         assert self.put(ctx, api, {'due_day': 5}, user='finance_manager').status_code == 403
+
+
+class TestVoucherBankLock:
+    """While Kuickpay is on, the bank box prints only if a super admin allowed it; the settlement account never."""
+
+    @pytest.fixture
+    def kp(self, ctx):
+        school = ctx['school']
+        settlement = Account.objects.create(school=school, name='Settlement', account_type='BANK', iban='PK00BKIP0001')
+        printed = Account.objects.create(school=school, name='MCB', account_type='BANK', account_number='999')
+        biller = KuickpayBiller.objects.create(name='K', prefix='12345', mode='UAT', is_enabled=True)
+        mapping = KuickpaySchoolMapping.objects.create(
+            school=school, biller=biller, settlement_account=settlement, is_enabled=True)
+        return {'settlement': settlement, 'printed': printed, 'mapping': mapping}
+
+    def put(self, ctx, api, data):
+        return TestVoucherSettings.put(None, ctx, api, data)
+
+    def test_kuickpay_on_hides_a_chosen_bank_account(self, ctx, api, kp):
+        school = ctx['school']
+        school.finance_config = {'voucher_bank_account_id': kp['printed'].id}
+        school.save()
+        assert voucher_bank_account(school) is None
+        body = api.get(SETTINGS_URL, ctx['tokens']['admin'], school.id).json()
+        assert body['bank_details_locked'] is True
+        assert body['voucher_bank_account_id'] is None
+
+    def test_school_cannot_pick_a_bank_while_locked_but_can_clear_it(self, ctx, api, kp):
+        resp = self.put(ctx, api, {'voucher_bank_account_id': kp['printed'].id})
+        assert resp.status_code == 400 and 'Kuickpay' in resp.json()['detail']
+        assert self.put(ctx, api, {'voucher_bank_account_id': None, 'due_day': 12}).status_code == 200
+
+    def test_super_admin_allowing_it_prints_the_bank(self, ctx, api, kp):
+        kp['mapping'].allow_voucher_bank_details = True
+        kp['mapping'].save()
+        assert self.put(ctx, api, {'voucher_bank_account_id': kp['printed'].id}).status_code == 200
+        ctx['school'].refresh_from_db()
+        assert voucher_bank_account(ctx['school']) == kp['printed']
+        body = api.get(SETTINGS_URL, ctx['tokens']['admin'], ctx['school'].id).json()
+        assert body['bank_details_locked'] is False
+        assert kp['settlement'].id not in [b['id'] for b in body['bank_accounts']]
+
+    def test_settlement_account_is_never_printed(self, ctx, api, kp):
+        kp['mapping'].allow_voucher_bank_details = True
+        kp['mapping'].save()
+        assert self.put(ctx, api, {'voucher_bank_account_id': kp['settlement'].id}).status_code == 400
+        school = ctx['school']
+        school.finance_config = {'voucher_bank_account_id': kp['settlement'].id}  # saved before this rule
+        school.save()
+        assert voucher_bank_account(school) is None
+
+    def test_kuickpay_off_leaves_the_school_choice_alone(self, ctx, api, kp):
+        kp['mapping'].is_enabled = False
+        kp['mapping'].save()
+        assert self.put(ctx, api, {'voucher_bank_account_id': kp['printed'].id}).status_code == 200
+        ctx['school'].refresh_from_db()
+        assert voucher_bank_account(ctx['school']) == kp['printed']
 
 
 class TestVoucherPreviewAndDueDate:

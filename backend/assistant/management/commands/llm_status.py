@@ -23,3 +23,9 @@ class Command(BaseCommand):
             percent = f' ({info["percent"]}% of {info["budget"]:,})' if info['percent'] is not None else ''
             self.stdout.write(f'\n{name}: {state}\n  model: {info["model"]}   fast model: {info["fast_model"]}\n'
                               f'  tokens today: {info["tokens_today"]:,}{percent}')
+            health = snap['health'].get(name) or {}
+            flags = ', '.join(f for f in ('paid_fallback', 'allows_training', 'zero_retention') if health.get(f)) or 'none'
+            self.stdout.write(f'  status: {health.get("status")}   flags: {flags}')
+            for key in health.get('keys', []):
+                wait = f' ({key["cooldown_seconds"]}s)' if key['cooldown_seconds'] else ''
+                self.stdout.write(f'    key {key["alias"]}: {key["status"]}{wait}')

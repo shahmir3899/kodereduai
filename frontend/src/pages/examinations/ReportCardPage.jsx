@@ -8,7 +8,7 @@ import { examinationsApi, sessionsApi, schoolsApi } from '../../services/api'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../components/Toast'
-import { DEFAULT_SIGNATURE_LABELS, formatIssueDate } from './reportCardData'
+import { DEFAULT_SIGNATURE_LABELS, formatIssueDate, reportCardExamParams } from './reportCardData'
 import BulkReportCardModal from './BulkReportCardModal'
 import MarksTable from './ReportCardMarksTable'
 import { ExamPicker, StudentPicker } from './ReportCardFilters'
@@ -17,7 +17,7 @@ import { MONTH_NAMES } from './reportCardTemplates/stars'
 import ClassSelector from '../../components/ClassSelector'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
 import useTeacherScopedClasses from '../../hooks/useTeacherScopedClasses'
-import { buildSessionOrMasterClassParams, getClassSelectorScope, resolveClassIdToMasterClassId } from '../../utils/classScope'
+import { buildSessionOrMasterClassParams, getClassSelectorScope, resolveClassIdToMasterClassId, resolveSessionClassId } from '../../utils/classScope'
 import Spinner from '../../components/ui/Spinner'
 
 const PROMOTION_OPTIONS = [
@@ -129,9 +129,10 @@ export default function ReportCardPage() {
   })
 
   const masterClassId = resolveClassIdToMasterClassId(classId, yearId, sessionClasses)
+  const sessionClassId = resolveSessionClassId(classId, yearId, sessionClasses)
   const { data: examsRes } = useQuery({
-    queryKey: ['reportCardExams', masterClassId, yearId],
-    queryFn: () => examinationsApi.getExams({ class_obj: masterClassId, academic_year: yearId, page_size: 9999 }),
+    queryKey: ['reportCardExams', masterClassId, sessionClassId, yearId],
+    queryFn: () => examinationsApi.getExams(reportCardExamParams({ masterClassId, sessionClassId, yearId })),
     enabled: !!masterClassId && !!yearId,
     staleTime: 5 * 60_000,
   })

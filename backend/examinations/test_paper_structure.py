@@ -134,3 +134,18 @@ class TestTypeGroups:
         assert [g['id'] for g in body['type_groups']][:3] == ['writing', 'numbers', 'pictures']
         count = next(b for b in body['blocks'] if b['type'] == 'count_write')
         assert count['group'] == 'numbers' and count['hint']
+
+
+class TestQuestionCount:
+    def test_block_paper_counts_its_questions_not_headings(self, paper):
+        """The Question Papers list read paper_questions only, so block papers showed "Questions 0"."""
+        document = _half_written()
+        document['blocks'].insert(0, {'id': 'h', 'type': 'section_heading', 'title': 'Section A', 'data': {}})
+        paper.document = document
+        paper.save(update_fields=['document'])
+        assert ExamPaper.objects.get(id=paper.id).question_count == 3
+
+    def test_old_paper_still_counts_paper_questions(self, paper):
+        paper.document = {}
+        paper.save(update_fields=['document'])
+        assert ExamPaper.objects.get(id=paper.id).question_count == PaperQuestion.objects.filter(exam_paper=paper).count()

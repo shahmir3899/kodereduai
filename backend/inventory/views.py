@@ -35,6 +35,7 @@ from .serializers import (
 
 class InventoryCategoryViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     """CRUD for inventory categories."""
+    restricted_delete_hint = 'Mark it inactive instead.'
     required_module = 'inventory'
     queryset = InventoryCategory.objects.all()
     permission_classes = [IsAuthenticated, InventoryRoleAccessPermission, HasSchoolAccess]
@@ -99,6 +100,7 @@ class InventoryItemViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.Mode
     Filterable by category_id, is_active, search.
     Custom action: low_stock — returns items below minimum_stock.
     """
+    restricted_delete_hint = 'Mark it inactive instead.'
     required_module = 'inventory'
     queryset = InventoryItem.objects.all()
     permission_classes = [IsAuthenticated, InventoryRoleAccessPermission, HasSchoolAccess]

@@ -4,6 +4,8 @@ All endpoints require JWT auth (`Authorization: Bearer <token>`) and school cont
 
 Pagination: All list endpoints return `{count, next, previous, results}`. Default page_size=20. Use `?page_size=N`.
 
+Refused deletes: a DELETE that would erase history answers **409** with `{detail}` naming what holds it, e.g. *"Class 5 - A has 3 exams, so it can't be deleted. Mark it inactive instead."* This covers terms, academic years, exam types, class sections (exams or students), exams and exam groups with marks (single and `bulk_delete`, all or nothing), accounts (payments, expenses, income, transfers), discounts and scholarships given to students, fee categories with sign-ups, transport routes and stops with students or attendance, and inventory items and categories with stock movements or hand-outs. See `docs/DELETE_SAFEGUARDS_PLAN.md`.
+
 ## Auth
 | Method | URL | Description |
 |--------|-----|-------------|
@@ -178,7 +180,7 @@ Pagination: All list endpoints return `{count, next, previous, results}`. Defaul
 | GET | /api/finance/siblings/{student_id}/ | Sibling detection |
 | GET | /api/finance/kuickpay-status/ | Super admin only. Kuickpay settings (present/absent, never values), billers, school mappings, recent payments and callbacks, `check_digit_schemes` |
 | POST, PATCH | /api/finance/kuickpay-admin/billers/[{id}/] | Super admin only. name, prefix (digits, max 5), mode, consumer_number_length (max 18), check_digit_scheme, institution_id, credentials_key. Prefix/mode/length/scheme locked once the biller has bills. `is_enabled` read-only here (use set-enabled). No delete. Logged to the activity log |
-| POST, PATCH | /api/finance/kuickpay-admin/mappings/[{id}/] | Super admin only. school (create only), biller (when the school has open bills, `current_bills: keep|reissue` is required: keep their numbers, or reissue untouched ones from the new biller now), settlement_account (school's own Bank account, via `KuickpaySchoolMapping.clean()`), due_day 1-28. `is_enabled` read-only here (use set-enabled). No delete. Logged |
+| POST, PATCH | /api/finance/kuickpay-admin/mappings/[{id}/] | Super admin only. school (create only), biller (when the school has open bills, `current_bills: keep|reissue` is required: keep their numbers, or reissue untouched ones from the new biller now), settlement_account (school's own Bank account, via `KuickpaySchoolMapping.clean()`), due_day 1-28, allow_voucher_bank_details (default false: while the mapping is on, vouchers print no bank box). `is_enabled` read-only here (use set-enabled). No delete. Logged |
 | POST | /api/finance/kuickpay-admin/{billers,mappings}/{id}/set-enabled/ | Super admin only. Body `{enabled: bool}`. Switching on runs go-live checks (biller: length/format; PROD also integration on, credentials + amount unit set, HTTPS required; mapping: `KuickpaySchoolMapping.clean()`), else 400 `{problems: [...]}`. Switching off is never blocked. Logged |
 | GET | /api/finance/kuickpay-admin/mappings/{id}/switch-preview/ | Super admin only. `{open_bills, untouched, with_payment}` for the school, shown before a biller switch |
 | GET | /api/finance/kuickpay-admin/bank-accounts/?school={id} | Super admin only. That school's active Bank accounts, for the mapping form |
@@ -296,8 +298,9 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | GET | /api/examinations/paper-parts/ | | Question Parts: every part kind with its fields, the picker groups and the built-in designs: the 20 old types' plus 29 made only of parts (`"new": true`, Phases 5 and 6) (`paper_blocks/parts.py`, `designs.py`) |
 | GET/POST | /api/examinations/question-designs/ | | Designs saved for the whole school (parts, content removed). POST: any teacher; body {name, parts, based_on} |
 | PATCH/DELETE | /api/examinations/question-designs/{id}/ | | Rename / delete: the teacher who saved it, or an admin / principal |
-| GET/POST | /api/examinations/exams/ | academic_year, exam_type | POST auto-creates ExamSubjects from class's assigned subjects |
+| GET/POST | /api/examinations/exams/ | academic_year, exam_type, ungrouped, schedule_published, include_marks_status | POST auto-creates ExamSubjects from class's assigned subjects. Create/update refuse `status` to or from `PUBLISHED` (400): use announce/unpublish results. `marks_entered_count` counts only marks of students in the expected roster (active enrollment, admitted by the exam's last day) |
 | POST | /api/examinations/exams/{id}/publish/ | | |
+| POST | /api/examinations/exams/{id}/clear_marks/ | | School admin / principal only. Body: `{confirm_name}`, which must equal the exam name exactly (400 otherwise). Removes every mark of the exam, logs `clear_marks` in the admin log, returns `{marks_removed}`. The way to free an exam with marks for DELETE (409 until then) |
 | POST | /api/examinations/exams/{id}/generate-comments/ | | Generate AI report card comments. Body: {force: bool}. force=true regenerates all |
 | GET | /api/examinations/exams/{id}/results/ | | Includes ai_comment per mark |
 | GET | /api/examinations/exams/{id}/class_summary/ | | |

@@ -290,7 +290,13 @@ def set_voucher_settings(ctx, due_day=None, bank_account_name=None, note=None):
         rows.append({'field': 'Due day', 'from': str(cfg.get('due_day', 10)), 'to': str(day)})
         data['due_day'] = day
     if bank_account_name is not None:
-        banks = list(Account.objects.filter(school_id=ctx.school_id, is_active=True, account_type='BANK'))
+        from finance.vouchers import voucher_bank_rules
+        locked, settlement_id = voucher_bank_rules(school)
+        if locked:
+            raise ProposalError('Bank details are hidden on vouchers while Kuickpay is on; '
+                                'only Education AI support can allow them.')
+        banks = list(Account.objects.filter(school_id=ctx.school_id, is_active=True, account_type='BANK')
+                     .exclude(id=settlement_id))
         want = lc.tokens(bank_account_name)
         hits = [a for a in banks if all(w in lc.tokens(a.name) for w in want)]
         if len(hits) != 1:

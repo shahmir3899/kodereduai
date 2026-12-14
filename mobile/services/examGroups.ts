@@ -19,6 +19,7 @@ export interface ExamGroupRow {
   start_date?: string | null;
   end_date?: string | null;
   classes_count?: number;
+  exam_type_weight?: string | number | null;
   exams?: GroupExam[];
 }
 
@@ -64,6 +65,79 @@ export function resultsReplyText(r: PublishReply, announcing: boolean): { text: 
 // before the call instead of after.
 export function canAnnounce(e: GroupExam): boolean {
   return e.status !== 'PUBLISHED' && !!e.marks_entry_complete;
+}
+
+// ─── Group card lines (same rules as the web Exams page, ExamsPage.jsx group header) ─────────
+
+const classLabel = (e: GroupExam) => e.class_name ?? 'Class';
+
+// "10%" for the exam type's weight; nothing when the type has none.
+export function weightText(w: string | number | null | undefined): string | null {
+  if (w == null || w === '') return null;
+  const n = Number(w);
+  return Number.isFinite(n) ? `${n}%` : null;
+}
+
+// "Marks complete: 3/9 classes, ready classes can be announced now". Hidden once every class is announced.
+export function marksCompleteLine(exams: GroupExam[] = []): { text: string; tone: 'warning' | 'success' } | null {
+  if (exams.length === 0 || exams.every((e) => e.status === 'PUBLISHED')) return null;
+  const pending = exams.filter((e) => e.status !== 'PUBLISHED' && !e.marks_entry_complete);
+  const ready = exams.filter((e) => e.status !== 'PUBLISHED' && e.marks_entry_complete);
+  const head = `Marks complete: ${exams.length - pending.length}/${exams.length} classes`;
+  if (pending.length === 0) return { text: `${head}, ready to announce`, tone: 'success' };
+  return { text: `${head}, ${ready.length > 0 ? 'ready classes can be announced now' : 'enter marks to announce results'}`, tone: 'warning' };
+}
+
+// Results out for some classes only: name the ones still pending.
+export function partialResultsText(exams: GroupExam[] = []): string | null {
+  const announced = exams.filter((e) => e.status === 'PUBLISHED');
+  if (announced.length === 0 || announced.length === exams.length) return null;
+  const pending = exams.filter((e) => e.status !== 'PUBLISHED').map(classLabel).join(', ');
+  return `Results announced for ${announced.length} of ${exams.length} classes. Pending: ${pending}.`;
+}
+
+export function announceLabel(exams: GroupExam[] = []): string {
+  const notAnnounced = exams.filter((e) => e.status !== 'PUBLISHED');
+  const ready = notAnnounced.filter((e) => e.marks_entry_complete);
+  return ready.length > 0 && ready.length < notAnnounced.length ? `Announce ready classes (${ready.length} of ${notAnnounced.length})` : 'Announce results';
+}
+
+// ─── Papers (which subjects have a paper) ──────────────────────────────────────────────────
+
+export type PaperState = 'ready' | 'draft' | 'empty' | 'missing';
+export interface PaperStatusRow {
+  exam_subject: number; exam: number; class_name?: string | null; subject_name: string;
+  total_marks?: number | string | null; state: PaperState;
+  papers: Array<{ id: number; title?: string; state: PaperState; total_marks?: number | string | null }>;
+}
+
+export const PAPER_STATES: Record<PaperState, { label: string; tone: 'success' | 'info' | 'warning' | 'error' }> = {
+  ready: { label: 'Ready', tone: 'success' }, draft: { label: 'Draft', tone: 'info' },
+  empty: { label: 'Empty draft', tone: 'warning' }, missing: { label: 'No paper', tone: 'error' },
+};
+
+export function paperSummary(rows: PaperStatusRow[]): string {
+  if (rows.length === 0) return 'This exam has no subjects yet.';
+  const missing = rows.filter((r) => r.state === 'missing' || r.state === 'empty').length;
+  return missing ? `${missing} of ${rows.length} subjects still need a paper.` : 'Every subject has a paper.';
+}
+
+// Rows grouped by class exam, in the server's order.
+export function papersByClass(rows: PaperStatusRow[]): Array<{ exam: number; className: string; rows: PaperStatusRow[] }> {
+  const out: Array<{ exam: number; className: string; rows: PaperStatusRow[] }> = [];
+  for (const r of rows) {
+    let g = out.find((x) => x.exam === r.exam);
+    if (!g) { g = { exam: r.exam, className: r.class_name ?? 'Class', rows: [] }; out.push(g); }
+    g.rows.push(r);
+  }
+  return out;
+}
+
+// The paper's marks differ from the exam subject's total: worth a note next to the badge.
+export function paperMarksNote(r: PaperStatusRow): string | null {
+  const p = r.papers[0];
+  if (!p || r.state === 'empty' || p.total_marks == null || r.total_marks == null) return null;
+  return Number(p.total_marks) !== Number(r.total_marks) ? `${Number(p.total_marks)} marks, exam is out of ${Number(r.total_marks)}` : null;
 }
 
 // ─── Date sheet ────────────────────────────────────────────────────────────────────────────
@@ -143,6 +217,14 @@ const addDays = (iso: string, n: number): string => {
 // The exam period can lose its first or last day only when nothing is scheduled on that day and the
 // period is longer than one day, as on the web date sheet (a day in the middle cannot be removed: the
 // group stores only a start and an end date). Returns the PATCH body for each edge, or null.
+// The web's "+ Add Date": one more day at either end of the exam period, saved straight away
+// (the phone has no unsaved rows). Nothing when the group has no period yet.
+export function periodExtensions(start: string | null | undefined, end: string | null | undefined):
+  { before: { start_date: string } | null; after: { end_date: string } | null } {
+  if (!start || !end) return { before: null, after: null };
+  return { before: { start_date: addDays(start, -1) }, after: { end_date: addDays(end, 1) } };
+}
+
 export function periodEdgeTrims(start: string | null | undefined, end: string | null | undefined, rows: DateSheetRow[]):
   { first: { start_date: string } | null; last: { end_date: string } | null } {
   if (!start || !end || start >= end) return { first: null, last: null };

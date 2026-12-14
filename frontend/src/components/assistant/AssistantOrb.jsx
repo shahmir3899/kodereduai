@@ -4,6 +4,7 @@ import ActionCard from './ActionCard'
 import StepTrail from './StepTrail'
 import TalkMode from './TalkMode'
 import VoiceBar from './VoiceBar'
+import { TokenMeter, WaitNotice } from './TokenMeter'
 import { themeFor } from './agentTheme'
 import { isAssistantEnabled } from './flag'
 import { KeyboardIcon, MicIcon } from './icons'
@@ -156,7 +157,7 @@ export default function AssistantOrb({ userId }) {
   const draftIsVoice = useRef(false)          // the words in the box came from the microphone
   const speakNext = useRef(false)             // the next reply answers a spoken question
   const spokenId = useRef(null)
-  const { state, capabilities, cardNotes, send, approve, reject, edit, newChat, pending, conversationId, history, openConversation, pinConversation, renameConversation, removeConversation } = useAssistant({ enabled, open })
+  const { state, capabilities, cardNotes, send, waiting, approve, reject, edit, newChat, pending, conversationId, history, openConversation, pinConversation, renameConversation, removeConversation } = useAssistant({ enabled, open })
   const [showHistory, setShowHistory] = useState(false)
   const [showPrefs, setShowPrefs] = useState(false)
   const speech = useSpeech()
@@ -443,6 +444,7 @@ export default function AssistantOrb({ userId }) {
                   </div>
                 )}
 
+                <WaitNotice wait={state.wait} onRetry={(text) => sendMessage(text)} disabled={working} />
                 {state.status === 'error' && (
                   <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{state.error}</p>
                 )}
@@ -499,12 +501,13 @@ export default function AssistantOrb({ userId }) {
                       maxLength={2000}
                       className="max-h-28 flex-1 resize-none rounded-2xl bg-slate-100 px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
                     />
-                    <button type="submit" disabled={working || transcribing || !draft.trim()} className="rounded-full bg-blue-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
+                    <button type="submit" disabled={working || waiting || transcribing || !draft.trim()} className="rounded-full bg-blue-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40">
                       Send
                     </button>
                   </>
                 )}
               </form>
+              {!recording && <TokenMeter draft={draft} tokens={state.tokens || capabilities.tokens} />}
               {voice.supported && !recording && (
                 <label className="flex items-center gap-2 border-t border-slate-100 px-3 py-1 text-[11px] text-slate-500">
                   <input type="checkbox" checked={autoSend} onChange={(e) => toggleAutoSend(e.target.checked)} />

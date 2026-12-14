@@ -602,6 +602,20 @@ class SchoolCalendarEntryViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
 class SessionClassViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
     queryset = SessionClass.objects.all()
     permission_classes = [IsAuthenticated, IsSchoolAdminOrReadOnly, HasSchoolAccess]
+    restricted_delete_hint = 'Mark it inactive instead.'
+
+    def perform_destroy(self, instance):
+        # StudentEnrollment.session_class is SET_NULL, so a delete would quietly drop every student's
+        # placement in this section; exams are held by a RESTRICT link instead.
+        from core.views import DeleteBlocked, blocked_message, counted
+
+        exams = instance.exams.count()
+        students = instance.enrollments.values('student_id').distinct().count()
+        found = [counted(n, one, many) for n, one, many in
+                 [(exams, 'exam', 'exams'), (students, 'student', 'students')] if n]
+        if found:
+            raise DeleteBlocked(blocked_message(instance.label, found, self.restricted_delete_hint))
+        instance.delete()
 
     def get_serializer_class(self):
         if self.action in ('create', 'update', 'partial_update'):

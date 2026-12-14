@@ -90,13 +90,26 @@ export const enrollErrorText = (e: unknown, fallback = 'Enrolment failed.'): str
 
 // ── The photo itself ──────────────────────────────────────────────────────────────────────────
 
-// A portrait photo for enrolment: square, front-facing, one face.
+// A portrait photo for enrolment: square, front-facing, one face. Same rules as
+// the web's "Photos we need" box (frontend PhotoRequirements.jsx) — keep in step.
 export const PORTRAIT_TIPS = [
-  'One face only, looking at the camera.',
-  'Good light on the face, no strong shadow.',
-  'No hat, mask or sunglasses.',
+  'One student only: exactly one face in the picture.',
+  'Head and shoulders, with the face filling most of the frame.',
+  'Looking at the camera, eyes open, face not covered by hair.',
+  'Good light from the front, not in front of a bright window or lamp.',
+  'No cap, mask or sunglasses. Normal glasses the student always wears are fine.',
+  'Not accepted: group photos, blurry or dark photos, side views.',
   'Take a second and third photo from a slightly different angle.',
 ];
+
+// Enrolment uses its own camera screen, not the phone's camera app: some Android
+// camera apps ignore the camera asked for and opened the selfie camera anyway.
+// Back camera first (staff photograph the student); the last choice is kept.
+export type CameraFacing = 'back' | 'front';
+export const ENROLL_CAMERA_KEY = 'faceEnrollCamera';
+export const savedFacing = (raw: string | null | undefined): CameraFacing => (raw === 'front' ? 'front' : 'back');
+export const otherFacing = (f: CameraFacing): CameraFacing => (f === 'back' ? 'front' : 'back');
+export const switchLabel = (f: CameraFacing): string => (f === 'back' ? 'Use front camera' : 'Use back camera');
 
 // What to do before taking a class group photo.
 export const GROUP_TIPS = [

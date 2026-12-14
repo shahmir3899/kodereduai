@@ -127,6 +127,16 @@ describe('VoucherModal', () => {
     }))
   })
 
+  it('locks the bank account and says why while Kuickpay hides bank details', async () => {
+    financeApi.getVoucherSettings.mockResolvedValue({ data: { ...settings, kuickpay_enabled: true, bank_details_locked: true } })
+    renderWithProviders(
+      <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
+    )
+    expect(await screen.findByText(/Bank details are hidden while Kuickpay is on/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Bank account printed')).toBeDisabled()
+    expect(screen.getByLabelText('Due day of the month')).not.toBeDisabled()
+  })
+
   it('settings are read-only for non-admins', async () => {
     renderWithProviders(
       <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings={false} />,

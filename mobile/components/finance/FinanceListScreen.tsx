@@ -11,7 +11,7 @@ import Select from '../ui/Select';
 import { confirm } from '../ui/confirm';
 import { useToast } from '../ui/Toast';
 import { staffLeaveErrorMessage } from '../../services/staffLeave';
-import { balanceOf, formatMoney, type FeePayment, type FeeStatus } from '../../services/feeCollect';
+import { balanceOf, formatMoney, receivedLine, type FeePayment, type FeeStatus } from '../../services/feeCollect';
 import { useExpenseCategories, useFinanceList } from '../../hooks/useFinanceManager';
 import { categoryShares, monthRange } from '../../services/financeManager';
 import { schoolToday } from '../../services/schoolTime';
@@ -109,6 +109,7 @@ function FeesList() {
             <Text style={styles.sub} numberOfLines={1}>
               {[p.class_name, p.fee_type_display ?? p.fee_type, p.month ? `${p.month}/${p.year}` : p.year].filter(Boolean).join('  ·  ')}
             </Text>
+            {receivedLine(p) ? <Text style={styles.sub} numberOfLines={2}>Received {formatMoney(Number(p.amount_paid))}  ·  {receivedLine(p)}</Text> : null}
           </View>
           <View style={styles.right}>
             <Text style={styles.amount}>{formatMoney(balanceOf(p))}</Text>

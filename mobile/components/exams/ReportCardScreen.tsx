@@ -6,7 +6,7 @@ import { classParams, todayString, type ClassOption } from '../../services/atten
 import {
   DEFAULT_SIGNATURE_LABELS, PODIUM, adjacentEnrollment, attendanceNote, attendanceShares, examCell, examNote, examTotal,
   formatClassAvg, formatIssueDate, formatPct, normalizeExamSelection, shortExamName, sortEnrollments, sortExams, stars,
-  toggleExam, REPORT_TEMPLATES, normalizeTemplate, reportCardFileName, reportCardPdfError, reportCardQueryParams,
+  toggleExam, REPORT_TEMPLATES, normalizeTemplate, reportCardFileName, reportCardPdfError, reportCardQueryParams, reportCardExamParams, reportCardLoadError,
   type Attendance, type EnrollmentRef, type ExamRef, type ReportExam, type ReportTemplate,
 } from '../../services/reportCard';
 import { shareReportFile } from '../../services/reportShare';
@@ -92,8 +92,10 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
   const option = classes.options.find((o) => o.id === classId) ?? null;
   const masterClassId = option ? (option.classObj ?? option.id) : null;
 
-  const examsQ = useScopedQuery('reportCardExams', [masterClassId, yearId], async () =>
-    listOf<ExamRef>((await examinationsApi.getExams({ class_obj: masterClassId, academic_year: yearId, page_size: 9999 })).data),
+  const sessionClassId = option?.classObj ? option.id : null;
+
+  const examsQ = useScopedQuery('reportCardExams', [masterClassId, sessionClassId, yearId], async () =>
+    listOf<ExamRef>((await examinationsApi.getExams(reportCardExamParams({ masterClassId, sessionClassId, yearId }))).data),
   { enabled: !!masterClassId && !!yearId, staleTime: 60_000 });
   const exams = useMemo(() => sortExams(examsQ.data ?? []), [examsQ.data]);
 
@@ -183,7 +185,7 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
       ) : reportQ.isLoading ? (
         <Skeleton />
       ) : reportQ.isError && !report ? (
-        <ErrorState message={(reportQ.error as any)?.response?.data?.detail} onRetry={() => reportQ.refetch()} />
+        <ErrorState error={reportQ.error} message={reportCardLoadError(reportQ.error)} onRetry={() => reportQ.refetch()} />
       ) : report ? (
         <>
           <Card style={styles.pdfBar}>

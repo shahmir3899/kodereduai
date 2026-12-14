@@ -84,6 +84,12 @@ Phase 3 must not stack a discount on top of an already-reduced override without 
   copied to the Kuickpay mapping so the bank and the paper voucher never show different due dates.
 - Voucher: separate "Pay at bank" box (bank, account title, account no., IBAN) and "Pay via Kuickpay" box
   (consumer number) shown only when Kuickpay is on for the school.
+- **Bank box lock (added 2026-12-09).** A parent paid by Raast to the IBAN printed on a Branch 2 voucher (the
+  Kuickpay settlement account); Kuickpay never saw it, so the fee stayed unpaid. Now, while the school's
+  Kuickpay mapping is on, the bank box is hidden unless a super admin ticks
+  `KuickpaySchoolMapping.allow_voucher_bank_details` (migration finance 0036). The settlement account is never
+  printed and cannot be picked. `GET voucher-settings/` returns `bank_details_locked`; the web and phone
+  settings grey out the bank picker with a note. Rule lives in `finance.vouchers.voucher_bank_rules`.
 
 - Layout: A4 portrait, each student = one strip with School copy | Student copy, dashed cut lines.
   **3 students per page** (strip ~99 mm tall). If a student has many fee lines the strip grows.

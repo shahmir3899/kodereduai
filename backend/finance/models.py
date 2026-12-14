@@ -157,12 +157,12 @@ class Transfer(models.Model):
     )
     from_account = models.ForeignKey(
         Account,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='transfers_out'
     )
     to_account = models.ForeignKey(
         Account,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='transfers_in'
     )
     amount = models.DecimalField(
@@ -460,10 +460,10 @@ class StudentFeeEnrollment(models.Model):
     school = models.ForeignKey('schools.School', on_delete=models.CASCADE, related_name='fee_enrollments')
     student = models.ForeignKey('students.Student', on_delete=models.CASCADE, related_name='fee_enrollments')
     monthly_category = models.ForeignKey(
-        MonthlyFeeCategory, on_delete=models.CASCADE, null=True, blank=True, related_name='enrollments',
+        MonthlyFeeCategory, on_delete=models.RESTRICT, null=True, blank=True, related_name='enrollments',
     )
     annual_category = models.ForeignKey(
-        AnnualFeeCategory, on_delete=models.CASCADE, null=True, blank=True, related_name='enrollments',
+        AnnualFeeCategory, on_delete=models.RESTRICT, null=True, blank=True, related_name='enrollments',
     )
     academic_year = models.ForeignKey(
         'academic_sessions.AcademicYear', on_delete=models.SET_NULL, null=True, blank=True,
@@ -1319,19 +1319,19 @@ class StudentDiscount(models.Model):
         Discount,
         null=True,
         blank=True,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='student_assignments',
     )
     scholarship = models.ForeignKey(
         Scholarship,
         null=True,
         blank=True,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
         related_name='student_assignments',
     )
     academic_year = models.ForeignKey(
         'academic_sessions.AcademicYear',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # blocks the delete instead of erasing this history (docs/DELETE_SAFEGUARDS_PLAN.md)
     )
     approved_by = models.ForeignKey(
         'users.User',
@@ -1664,6 +1664,9 @@ class KuickpaySchoolMapping(models.Model):
     # Day of the billing month printed as the bill's due date (Kuickpay requires one; fee rows have none).
     # Capped at 28 so it exists in every month.
     due_day = models.PositiveSmallIntegerField(default=10)
+    # Off by default: a printed IBAN next to the Kuickpay number led a parent to transfer straight to the
+    # bank (2026-12-09), which Kuickpay never reports, so the fee stayed unpaid. Only a super admin opens it.
+    allow_voucher_bank_details = models.BooleanField(default=False)
     is_enabled = models.BooleanField(default=False)
     enabled_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

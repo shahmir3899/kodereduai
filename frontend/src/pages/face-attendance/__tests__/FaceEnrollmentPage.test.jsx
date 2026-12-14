@@ -68,7 +68,17 @@ function mockGetUserMedia(implementation) {
   })
 }
 
+// The shared matchMedia polyfill answers true for any non-width query, which
+// would read as a touch phone; these tests default to a laptop unless they say so.
+let touchDevice = false
+const polyfilledMatchMedia = window.matchMedia
+window.matchMedia = (query) => (query.includes('pointer')
+  ? { ...polyfilledMatchMedia(query), matches: touchDevice }
+  : polyfilledMatchMedia(query))
+
 beforeEach(() => {
+  touchDevice = false
+  window.localStorage.removeItem('faceEnrollCamera')
   mockNavigate.mockClear()
   mockDetectSingleFace.mockReset()
   mockDetectSingleFaceLandmarks.mockReset().mockResolvedValue(null)
@@ -83,6 +93,15 @@ beforeEach(() => {
 })
 
 describe('FaceEnrollmentPage', () => {
+  it('lists the photo rules and lets the phone choose its camera in Photo Upload', async () => {
+    renderWithProviders(<FaceEnrollmentPage />)
+    const rules = await screen.findByTestId('photo-requirements')
+    expect(rules).toHaveTextContent(/exactly one face/i)
+    expect(rules).toHaveTextContent(/group photos/i)
+    // capture="user" forced the selfie camera on phones.
+    expect(document.querySelector('input[type="file"]')).not.toHaveAttribute('capture')
+  })
+
   it('renders page title and class selector', async () => {
     renderWithProviders(<FaceEnrollmentPage />)
 
@@ -330,6 +349,60 @@ describe('FaceEnrollmentPage', () => {
       expect(screen.getByTestId('capture-tips')).toHaveTextContent(/glasses/i)
       expect(screen.getByRole('img', { name: 'front pose' })).toBeInTheDocument()
       expect(screen.getByTestId('sample-progress')).toHaveTextContent('Look straight at the camera')
+    })
+
+    it('switches to the back camera when the device has two, unmirrored and remembered', async () => {
+      const getUserMedia = vi.fn(() => Promise.resolve({ getTracks: () => [] }))
+      Object.defineProperty(window.navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia,
+          enumerateDevices: () => Promise.resolve([{ kind: 'videoinput' }, { kind: 'videoinput' }]),
+        },
+      })
+      window.localStorage.removeItem('faceEnrollCamera')
+      const user = userEvent.setup()
+      renderWithProviders(<FaceEnrollmentPage />)
+      await selectClassAndStudent(user)
+      await user.selectOptions(screen.getByLabelText('Poses per student'), '3')
+
+      expect(getUserMedia.mock.calls[0][0]).toEqual({ video: { facingMode: 'user' } }) // laptop default
+      expect(screen.getByTestId('capture-tips')).toHaveTextContent(/mirror/i)
+
+      await user.click(await screen.findByTestId('switch-camera'))
+      await waitFor(() => expect(getUserMedia).toHaveBeenLastCalledWith({ video: { facingMode: 'environment' } }))
+      expect(document.querySelector('video').style.transform).toBe('')
+      expect(screen.getByTestId('capture-tips')).not.toHaveTextContent(/mirror/i)
+      expect(screen.getByTestId('switch-camera')).toHaveTextContent('Use front camera')
+      expect(window.localStorage.getItem('faceEnrollCamera')).toBe('environment')
+      window.localStorage.removeItem('faceEnrollCamera')
+    })
+
+    it('opens the back camera first on a phone', async () => {
+      touchDevice = true
+      const getUserMedia = vi.fn(() => Promise.resolve({ getTracks: () => [] }))
+      mockGetUserMedia(getUserMedia)
+      const user = userEvent.setup()
+      renderWithProviders(<FaceEnrollmentPage />)
+      await selectClassAndStudent(user)
+      expect(getUserMedia.mock.calls[0][0]).toEqual({ video: { facingMode: 'environment' } })
+      expect(document.querySelector('video').style.transform).toBe('')
+    })
+
+    it('hides the camera switch on a device with one camera', async () => {
+      Object.defineProperty(window.navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          getUserMedia: vi.fn(() => Promise.resolve({ getTracks: () => [] })),
+          enumerateDevices: () => Promise.resolve([{ kind: 'videoinput' }, { kind: 'audioinput' }]),
+        },
+      })
+      const user = userEvent.setup()
+      renderWithProviders(<FaceEnrollmentPage />)
+      await selectClassAndStudent(user)
+      await waitFor(() => expect(screen.getByText('Capture Face')).toBeInTheDocument())
+      expect(screen.queryByTestId('switch-camera')).not.toBeInTheDocument()
+      expect(screen.getByTestId('photo-requirements')).toHaveTextContent(/3 shots/)
     })
 
     it('guides three poses by default and enrolls each as its own sample', async () => {

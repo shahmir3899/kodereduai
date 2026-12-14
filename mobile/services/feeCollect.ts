@@ -40,6 +40,7 @@ export interface FeePayment {
   account?: number | null;
   account_name?: string | null;
   collected_by_name?: string | null;
+  notes?: string | null;
   kuickpay?: KuickpayReceived | null;
   // The Kuickpay consumer number to quote when paying this month's fee; null where none applies.
   kuickpay_consumer_number?: string | null;
@@ -217,6 +218,79 @@ export function buildPaymentPatch(p: Pick<FeePayment, 'amount_paid'>, form: Paym
     payment_date: form.date,
     receipt_number: form.receipt.trim(),
     notes: form.notes.trim(),
+  };
+}
+
+// "Account: Meezan Bank  ·  By: ali  ·  2026-12-02" for a fee with money received: where the
+// money went and who took it, as the web fee table shows. null when nothing was received.
+export function receivedLine(p: Pick<FeePayment, 'amount_paid' | 'account_name' | 'collected_by_name' | 'payment_date'>): string | null {
+  if (num(p.amount_paid) <= 0) return null;
+  return [
+    `Account: ${p.account_name || 'not set'}`,
+    p.collected_by_name ? `By: ${p.collected_by_name}` : '',
+    p.payment_date || '',
+  ].filter(Boolean).join('  ·  ');
+}
+
+// Edit payment: corrects a fee that already has money on it (the web's click-to-edit cells).
+// Unlike Record payment, the amount is the TOTAL received, so it can be lowered or set to 0.
+// An advance (overpaid) record is left alone, as on the web.
+export const canEditPayment = (p: Pick<FeePayment, 'amount_paid' | 'status'>): boolean => num(p.amount_paid) > 0 && p.status !== 'ADVANCE';
+
+// Money confirmed through Kuickpay can never be edited away (the server refuses it too).
+export const kuickpayFloor = (p: Pick<FeePayment, 'kuickpay'>): number => num(p.kuickpay?.received);
+
+export interface EditPaymentForm {
+  received: string;
+  due: string;
+  previousBalance: string;
+  method: string;
+  account: number | null;
+  date: string;
+  receipt: string;
+  notes: string;
+}
+
+const money = (v: number | string | null | undefined) => String(Math.round(num(v) * 100) / 100);
+
+export function editPaymentForm(p: FeePayment, today: string): EditPaymentForm {
+  return {
+    received: money(p.amount_paid),
+    due: money(p.amount_due),
+    previousBalance: money(p.previous_balance),
+    method: p.payment_method || 'CASH',
+    account: p.account ?? null,
+    date: p.payment_date || today,
+    receipt: p.receipt_number || '',
+    notes: p.notes || '',
+  };
+}
+
+const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+// null when fine. canEditDue: admin and principal may also correct the amount due and previous balance.
+export function validateEditPayment(form: EditPaymentForm, p: FeePayment, today: string, canEditDue: boolean): string | null {
+  if (!AMOUNT.test(form.received.trim())) return 'Enter the amount received (0 to reverse it)';
+  if (canEditDue && !AMOUNT.test(form.due.trim())) return 'Enter the amount due';
+  if (canEditDue && !AMOUNT.test(form.previousBalance.trim())) return 'Enter the previous balance (0 if none)';
+  const received = Number(form.received);
+  const floor = kuickpayFloor(p);
+  if (floor > 0 && received < floor) return `Cannot be less than ${formatMoney(floor)}, already paid through Kuickpay`;
+  if (received > 0 && !form.account) return 'Please select an account';
+  if (received > 0 && !form.date) return 'Please pick the payment date';
+  if (form.date && form.date > today) return 'The payment date cannot be in the future';
+  return null;
+}
+
+export function buildEditPatch(form: EditPaymentForm, canEditDue: boolean): Record<string, unknown> {
+  return {
+    amount_paid: Number(form.received),
+    payment_method: form.method,
+    ...(form.account ? { account: form.account } : {}),
+    ...(form.date ? { payment_date: form.date } : {}),
+    receipt_number: form.receipt.trim(),
+    notes: form.notes.trim(),
+    ...(canEditDue ? { amount_due: Number(form.due), previous_balance: Number(form.previousBalance) } : {}),
   };
 }
 

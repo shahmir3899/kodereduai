@@ -130,7 +130,9 @@ class ExamTypeSerializer(serializers.ModelSerializer):
 class ExamTypeCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamType
-        fields = ['name', 'weight', 'is_final']
+        # id is in the reply so a caller can select the type it just made (the exam wizards do).
+        fields = ['id', 'name', 'weight', 'is_final']
+        read_only_fields = ['id']
 
     def validate_name(self, value):
         school_id = self.context.get('school_id')
@@ -204,6 +206,22 @@ class ExamCreateSerializer(serializers.ModelSerializer):
             if data['start_date'] > data['end_date']:
                 raise serializers.ValidationError(
                     {'end_date': 'End date must be on or after start date.'}
+                )
+        # PUBLISHED means "results announced". Setting it through a plain edit skipped the
+        # announce step (marks-complete check, parent notifications), and both the web and
+        # phone edit forms offered it as an ordinary status. Unchanged PUBLISHED is fine:
+        # the web edit form sends the current status back on every save.
+        if 'status' in data:
+            published = Exam.Status.PUBLISHED
+            current = getattr(self.instance, 'status', None)
+            new = data['status']
+            if new == published and current != published:
+                raise serializers.ValidationError(
+                    {'status': 'Results are published with Announce Results, not by editing the status.'}
+                )
+            if current == published and new != published:
+                raise serializers.ValidationError(
+                    {'status': 'Results are announced. Use Withdraw Results (Unpublish Results) to change this.'}
                 )
         return data
 

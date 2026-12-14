@@ -1,0 +1,64 @@
+{
+  "_readme": [
+    "The model providers the gateway may use (assistant/provider_config.py reads this file; EDU_LLM_PROVIDERS_FILE points elsewhere).",
+    "groq and cerebras are built in: their keys, models and order still come from settings (EDU_GROQ_*, EDU_CEREBRAS_*, EDU_LLM_PRIMARY).",
+    "Here they only carry the privacy flags and context window. They are always tried before the other free providers.",
+    "Other providers are tried by priority (lower first); is_paid_fallback ones only after every free one has failed.",
+    "api_key_env names an environment variable; it may hold several keys separated by commas, used in turn.",
+    "allows_training / zero_retention are the owner's reading of each provider's terms. sensitive=True calls skip",
+    "allows_training providers and use only zero_retention or paid ones; with none set up, a sensitive call refuses to run.",
+    "Model ids change often: check them with the provider before enabling an entry."
+  ],
+  "providers": [
+    {
+      "name": "groq",
+      "builtin": true,
+      "allows_training": false,
+      "zero_retention": false,
+      "context_window": null
+    },
+    {
+      "name": "cerebras",
+      "builtin": true,
+      "allows_training": false,
+      "zero_retention": false,
+      "context_window": null
+    },
+    {
+      "name": "google_ai_studio",
+      "enabled": false,
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key_env": "EDU_GOOGLE_AI_API_KEYS",
+      "models": {"fast": "gemini-2.5-flash-lite", "default": "gemini-2.5-flash", "reasoning": "gemini-2.5-pro"},
+      "priority": 30,
+      "is_paid_fallback": false,
+      "allows_training": true,
+      "zero_retention": false,
+      "context_window": null
+    },
+    {
+      "name": "openrouter",
+      "enabled": false,
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_env": "EDU_OPENROUTER_API_KEYS",
+      "models": {"fast": "meta-llama/llama-3.3-70b-instruct:free", "default": "meta-llama/llama-3.3-70b-instruct:free", "reasoning": "deepseek/deepseek-r1:free"},
+      "priority": 40,
+      "is_paid_fallback": false,
+      "allows_training": true,
+      "zero_retention": false,
+      "context_window": null
+    },
+    {
+      "name": "github_models",
+      "enabled": false,
+      "base_url": "https://models.inference.ai.azure.com",
+      "api_key_env": "EDU_GITHUB_MODELS_API_KEYS",
+      "models": {"fast": "gpt-4o-mini", "default": "gpt-4o-mini", "reasoning": "gpt-4o"},
+      "priority": 50,
+      "is_paid_fallback": false,
+      "allows_training": true,
+      "zero_retention": false,
+      "context_window": null
+    }
+  ]
+}

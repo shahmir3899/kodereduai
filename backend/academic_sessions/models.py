@@ -220,7 +220,7 @@ class SessionClass(models.Model):
     )
     academic_year = models.ForeignKey(
         AcademicYear,
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,  # a year's sections hold its exams and enrollments; see core.views.DeleteBlocked
         related_name='session_classes',
     )
     class_obj = models.ForeignKey(

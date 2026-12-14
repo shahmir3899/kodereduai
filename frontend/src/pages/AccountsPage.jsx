@@ -167,6 +167,7 @@ export default function AccountsPage() {
       queryClient.invalidateQueries({ queryKey: ['accounts'] })
       queryClient.invalidateQueries({ queryKey: ['accountBalances'] })
     },
+    onError: (err) => toast.showError(err.response?.data?.detail || 'Failed to delete account'),
   })
 
   const createTransferMutation = useMutation({

@@ -90,7 +90,7 @@ class TestUsageRows:
         user = seed_data['users']['admin']
         replies = iter([ProviderError('cerebras', 'rate_limit', 'slow'), answer(50)])
 
-        def fake(provider, payload):
+        def fake(provider, payload, **kw):
             r = next(replies)
             if isinstance(r, Exception):
                 raise r

@@ -12,6 +12,12 @@ from .models import AgentAction, AgentMessage
 logger = logging.getLogger(__name__)
 
 MAX_ROUNDS = 8
+# Groq's free tier counts the reply length we ASK for against its 8K tokens/minute, so 1500 made a second tool round
+# fail on 2026-12-09 (3.9K prompt + 1.5K asked > what was left). 1000 still fits a full table answer.
+TURN_MAX_TOKENS = 1000
+# Older chat messages beyond this many characters (~1.5K tokens) are dropped from the prompt, newest kept; the running
+# summary still carries them.
+HISTORY_CHAR_BUDGET = 6000
 
 SYSTEM_PROMPT = """You are Aura from Education AI, the assistant for a school management platform. If asked who you are, say you are Aura from Education AI.
 School: {school_name}. Today: {today}. The user's role: {role}.
@@ -46,6 +52,29 @@ How to work:
 {role_block}{pref_block}{summary_block}{state_block}"""
 
 UNAVAILABLE = "The assistant is temporarily unavailable. Please try again in a moment."
+BUSY = "Aura has reached its limit for this minute. Please try again in about {seconds} seconds."
+
+
+def _trim_history(history):
+    """Newest messages first until the character budget is used; always keeps the last exchange."""
+    kept, used = [], 0
+    for m in reversed(history):
+        size = len(m.content or '')
+        if kept and len(kept) >= 2 and used + size > HISTORY_CHAR_BUDGET:
+            break
+        kept.append(m)
+        used += size
+    kept.reverse()
+    return kept
+
+
+def _token_meter(ctx, before):
+    """The user's own figures only: this question and today, against their daily allowance."""
+    try:
+        today = usage.user_tokens_today(ctx.user.pk)
+    except Exception:
+        return None
+    return {'turn': max(today - before, 0), 'today': today, 'daily_cap': usage.user_cap(ctx.role)}
 
 
 @dataclass
@@ -54,6 +83,8 @@ class TurnResult:
     sub_agents: list = field(default_factory=list)
     tool_calls: list = field(default_factory=list)
     proposals: list = field(default_factory=list)   # AgentAction ids prepared this turn
+    retry_after: int = None                         # seconds until Aura has room again (busy answer only)
+    tokens: dict = None                             # the user's own token figures
 
 
 def _system_prompt(ctx, conversation):
@@ -155,7 +186,11 @@ def iter_turn(conversation, user_message: str, ctx: registry.ToolContext):
     from . import engine
 
     guards.check_input(ctx, user_message)   # raises GuardRefusal before anything is saved
-    history = memory.window_messages(conversation)
+    history = _trim_history(memory.window_messages(conversation))
+    try:
+        tokens_before = usage.user_tokens_today(ctx.user.pk)
+    except Exception:
+        tokens_before = 0
     AgentMessage.objects.create(conversation=conversation, role=AgentMessage.Role.USER, content=user_message)
 
     messages = [{'role': 'system', 'content': _system_prompt(ctx, conversation)}]
@@ -166,6 +201,7 @@ def iter_turn(conversation, user_message: str, ctx: registry.ToolContext):
     denied = False
     choices = []
     content = ''
+    retry_after = None
     saved = False
     try:
         yield {'type': 'start'}      # the client can show "working" before the router has even answered
@@ -178,7 +214,7 @@ def iter_turn(conversation, user_message: str, ctx: registry.ToolContext):
         try:
             for _ in range(MAX_ROUNDS):
                 with usage.scope(ctx.school_id, ctx.user.pk):
-                    reply = llm.complete(messages, tools=specs)
+                    reply = llm.complete(messages, tools=specs, max_tokens=TURN_MAX_TOKENS)
                 if not reply.tool_calls:
                     content = reply.content
                     break
@@ -240,16 +276,21 @@ def iter_turn(conversation, user_message: str, ctx: registry.ToolContext):
                 # Ran out of rounds: ask for an answer from what was already gathered.
                 messages.append({'role': 'user', 'content': 'Answer now using only the tool results above.'})
                 with usage.scope(ctx.school_id, ctx.user.pk):
-                    content = llm.complete(messages).content
+                    content = llm.complete(messages, max_tokens=TURN_MAX_TOKENS).content
 
             if not content and steps:
                 messages.append({'role': 'user', 'content': 'Summarize the tool results above in a clear, direct answer.'})
                 with usage.scope(ctx.school_id, ctx.user.pk):
-                    content = llm.complete(messages).content
+                    content = llm.complete(messages, max_tokens=TURN_MAX_TOKENS).content
+        except llm.LLMBusy as busy:
+            retry_after = busy.retry_after
+            content = BUSY.format(seconds=retry_after)
+            yield {'type': 'wait', 'seconds': retry_after}
         except llm.LLMUnavailable:
             content = UNAVAILABLE
 
-        content = _keep_latin(messages, user_message, content)
+        if retry_after is None:
+            content = _keep_latin(messages, user_message, content)
         content = guards.check_output(ctx, content) if content else content
         content = content or "I couldn't put together an answer. Please rephrase your question."
         reply = _save_reply(conversation, user_message, content, sub_agents, steps, proposals)
@@ -258,7 +299,8 @@ def iter_turn(conversation, user_message: str, ctx: registry.ToolContext):
         # Buttons only when the reply really is a question and nothing is waiting for approval.
         offer = choices if choices and '?' in content and not proposals else []
         yield {'type': 'final', 'content': content, 'sub_agents': sub_agents, 'tool_calls': steps,
-               'proposals': proposals, 'choices': offer, 'ask_feedback': ask_feedback}
+               'proposals': proposals, 'choices': offer, 'ask_feedback': ask_feedback,
+               'retry_after': retry_after, 'tokens': _token_meter(ctx, tokens_before)}
     finally:
         if not saved:       # the client left mid-turn: keep the record whole
             _save_reply(conversation, user_message, content or '(The reply was interrupted.)', sub_agents, steps, proposals)
@@ -308,4 +350,4 @@ def run_turn(conversation, user_message: str, ctx: registry.ToolContext) -> Turn
         if event['type'] == 'final':
             final = event
     return TurnResult(content=final['content'], sub_agents=final['sub_agents'], tool_calls=final['tool_calls'],
-                      proposals=final['proposals'])
+                      proposals=final['proposals'], retry_after=final.get('retry_after'), tokens=final.get('tokens'))

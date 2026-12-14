@@ -1,12 +1,13 @@
 // Tiny head-and-arrow pictogram for each enrollment pose. Drawn as the student
 // appears on the (mirrored) screen, so an arrow pointing left means "toward the
-// left side of the screen" — the student's own left.
+// left side of the screen" — the student's own left. With the back camera the
+// screen is not a mirror, so the icon is flipped to keep matching the preview.
 const ARROW = { left: 'M22 30 H10 M14 26 L10 30 L14 34', right: 'M38 30 H50 M46 26 L50 30 L46 34' }
 
-export default function PoseIcon({ pose, className = 'w-12 h-12' }) {
+export default function PoseIcon({ pose, className = 'w-12 h-12', mirrored = true }) {
   const turned = pose === 'left' ? -4 : pose === 'right' ? 4 : 0
   return (
-    <svg viewBox="0 0 60 60" className={className} role="img" aria-label={`${pose} pose`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg viewBox="0 0 60 60" className={className} style={mirrored ? undefined : { transform: 'scaleX(-1)' }} role="img" aria-label={`${pose} pose`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       {/* head */}
       <ellipse cx={30 + turned} cy="28" rx="11" ry="14" />
       {/* shoulders */}

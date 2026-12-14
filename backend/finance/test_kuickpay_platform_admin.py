@@ -150,6 +150,21 @@ class TestMappings:
         res = kp['client'].patch(url, {'due_day': 5}, format='json')
         assert res.status_code == 200, res.data
 
+    def test_bank_details_on_vouchers_start_hidden_and_the_switch_is_audited(self, kp):
+        res = kp['client'].post(MAPPINGS, {
+            'school': kp['school'].id, 'biller': kp['biller'].id, 'settlement_account': kp['bank'].id,
+        }, format='json')
+        assert res.status_code == 201, res.data
+        mapping = KuickpaySchoolMapping.objects.get(school=kp['school'])
+        assert mapping.allow_voucher_bank_details is False
+
+        res = kp['client'].patch(f'{MAPPINGS}{mapping.id}/', {'allow_voucher_bank_details': True}, format='json')
+        assert res.status_code == 200, res.data
+        mapping.refresh_from_db()
+        assert mapping.allow_voucher_bank_details is True
+        log = AdminActionLog.objects.get(action='kuickpay_mapping_update')
+        assert log.metadata['changes']['allow_voucher_bank_details'] == [False, True]
+
 
 class TestBankAccounts:
     def test_lists_only_that_schools_active_bank_accounts(self, kp):

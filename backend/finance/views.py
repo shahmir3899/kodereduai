@@ -1948,15 +1948,20 @@ class FeeVoucherSettingsView(ModuleAccessMixin, APIView):
     permission_classes = [IsAuthenticated, FinanceRoleAccessPermission, HasSchoolAccess]
 
     def _payload(self, school):
-        from .vouchers import due_day_for
+        from .vouchers import due_day_for, voucher_bank_rules
         from schools.models import default_finance_config
         config = {**default_finance_config(), **(school.finance_config or {})}
         config['due_day'] = due_day_for(school)
+        locked, settlement_id = voucher_bank_rules(school)
         banks = Account.objects.filter(
             school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
-        ).order_by('name')
+        ).exclude(id=settlement_id).order_by('name')
+        if locked or (settlement_id and str(config.get('voucher_bank_account_id')) == str(settlement_id)):
+            # Show what will actually print, so the screen never promises a bank box the PDF leaves out.
+            config['voucher_bank_account_id'] = None
         return {
             **config,
+            'bank_details_locked': locked,
             'bank_accounts': [
                 {'id': a.id, 'name': a.name, 'bank_name': a.bank_name, 'account_title': a.account_title,
                  'account_number': a.account_number, 'iban': a.iban}
@@ -1993,7 +1998,15 @@ class FeeVoucherSettingsView(ModuleAccessMixin, APIView):
             config['due_day'] = due_day
 
         if 'voucher_bank_account_id' in data:
+            from .vouchers import voucher_bank_rules
             account_id = data['voucher_bank_account_id'] or None
+            locked, settlement_id = voucher_bank_rules(school)
+            if account_id is not None and locked:
+                return Response({'detail': 'Bank details are hidden on vouchers while Kuickpay is on. '
+                                           'Ask Education AI support to allow them.'}, status=400)
+            if account_id is not None and str(account_id) == str(settlement_id):
+                return Response({'detail': 'The Kuickpay settlement account cannot be printed on vouchers.'},
+                                status=400)
             if account_id is not None:
                 ok = Account.objects.filter(
                     id=account_id, school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
@@ -2111,6 +2124,7 @@ def _seed_monthly_categories(school_id):
 
 class AnnualFeeCategoryViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     """CRUD for school annual fee categories with suggested defaults."""
+    restricted_delete_hint = 'Mark it inactive instead.'
     required_module = 'finance'
     queryset = AnnualFeeCategory.objects.all()
     serializer_class = AnnualFeeCategorySerializer
@@ -2154,6 +2168,7 @@ class AnnualFeeCategoryViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.
 
 class MonthlyFeeCategoryViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     """CRUD for school monthly fee categories with suggested defaults."""
+    restricted_delete_hint = 'Mark it inactive instead.'
     required_module = 'finance'
     queryset = MonthlyFeeCategory.objects.all()
     serializer_class = MonthlyFeeCategorySerializer
@@ -2576,9 +2591,23 @@ def _person_name(user):
 class AccountViewSet(ListETagMixin, ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     """CRUD for accounts + balance computation."""
     required_module = 'finance'
+    restricted_delete_hint = 'Mark it inactive instead.'
     queryset = Account.objects.all()
     permission_classes = [IsAuthenticated, FinanceRoleAccessPermission, HasSchoolAccess]
 
+    def perform_destroy(self, instance):
+        # Payments, expenses and income only lose their account (SET_NULL), which silently breaks the
+        # balances; transfers are held by a RESTRICT link instead.
+        from core.views import DeleteBlocked, blocked_message, counted
+
+        found = [counted(n, one, many) for n, one, many in [
+            (instance.fee_payments.count(), 'fee payment', 'fee payments'),
+            (instance.expenses.count(), 'expense', 'expenses'),
+            (instance.other_incomes.count(), 'income entry', 'income entries'),
+        ] if n]
+        if found:
+            raise DeleteBlocked(blocked_message(instance.name, found, self.restricted_delete_hint))
+        instance.delete()
 
     def get_serializer_class(self):
         if self.action == 'create':
@@ -4231,6 +4260,7 @@ class FeePredictorView(ModuleAccessMixin, APIView):
 
 class DiscountViewSet(ModuleAccessMixin, viewsets.ModelViewSet):
     """CRUD for discount rules."""
+    restricted_delete_hint = 'Turn it off instead.'
     required_module = 'finance'
     queryset = Discount.objects.all()
     serializer_class = DiscountSerializer
@@ -4281,6 +4311,7 @@ class DiscountViewSet(ModuleAccessMixin, viewsets.ModelViewSet):
 
 class ScholarshipViewSet(ModuleAccessMixin, viewsets.ModelViewSet):
     """CRUD for scholarship programs."""
+    restricted_delete_hint = 'Turn it off instead.'
     required_module = 'finance'
     queryset = Scholarship.objects.all()
     serializer_class = ScholarshipSerializer

@@ -27,8 +27,9 @@ FINANCE_ROLES = ADMINS + (FINANCE_MANAGER,)
 # Parents and students never get write tools, whatever a tool declares.
 NO_WRITE_ROLES = ('PARENT', 'STUDENT')
 
-# Keeps one runaway tool result from filling the model's context.
-MAX_RESULT_CHARS = 12000
+# Keeps one runaway tool result from filling the model's context. 6000 (~1.5K tokens), down from 12000: a 3K-token result
+# plus the prompt used up most of Groq's 8K tokens/minute in one round.
+MAX_RESULT_CHARS = 6000
 
 
 class ProposalError(Exception):

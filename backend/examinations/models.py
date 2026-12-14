@@ -8,7 +8,8 @@ from pgvector.django import VectorField
 
 # RESTRICT, not CASCADE, on every link to a term, year or exam type below: deleting one took a school's
 # published exams and marks with it (2026-12-01, terms deleted and re-added to rearrange them).
-# RESTRICT rather than PROTECT so that deleting a whole school still works.
+# RESTRICT rather than PROTECT so that deleting a whole school still works. A class section is held the
+# same way: deleting one also took its exams and marks (docs/DELETE_SAFEGUARDS_PLAN.md).
 
 class ExamType(models.Model):
     """Defines exam categories for a school (e.g., Mid-Term, Final Exam)."""
@@ -149,7 +150,7 @@ class Exam(models.Model):
     )
     session_class = models.ForeignKey(
         'academic_sessions.SessionClass',
-        on_delete=models.CASCADE,
+        on_delete=models.RESTRICT,
         null=True,
         blank=True,
         related_name='exams',
@@ -785,6 +786,12 @@ class ExamPaper(models.Model):
     @property
     def question_count(self):
         """Total number of questions in the paper."""
+        # Block papers keep their questions in `document`, not in paper_questions: the Question Papers list showed
+        # "Questions 0" for every paper made in the new builder (found while re-recording the guide, 2026-12-14).
+        blocks = (self.document or {}).get('blocks') if isinstance(self.document, dict) else None
+        if blocks:
+            from .paper_blocks.registry import is_question
+            return sum(1 for block in blocks if isinstance(block, dict) and is_question(block))
         return self.paper_questions.count()
 
     @property

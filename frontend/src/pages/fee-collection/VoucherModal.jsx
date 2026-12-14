@@ -213,6 +213,7 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
 
   const count = studentIds ? studentIds.length : null
   const banks = settings?.bank_accounts || []
+  const bankLocked = !!settings?.bank_details_locked
 
   return (
     <Modal
@@ -306,7 +307,7 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
               <select
                 className="input"
                 value={form.voucher_bank_account_id}
-                disabled={!canEditSettings}
+                disabled={!canEditSettings || bankLocked}
                 onChange={(e) => setForm((f) => ({ ...f, voucher_bank_account_id: e.target.value }))}
               >
                 <option value="">None</option>
@@ -316,7 +317,13 @@ export default function VoucherModal({ open, onClose, month: startMonth, year: s
               </select>
             </label>
           </div>
-          {banks.length === 0 && (
+          {bankLocked && (
+            <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+              Bank details are hidden while Kuickpay is on, so parents pay with the Kuickpay number and the fee is
+              marked paid automatically. Ask Education AI support if you need them printed.
+            </p>
+          )}
+          {!bankLocked && banks.length === 0 && (
             <p className="mt-1 text-xs text-gray-500">No bank account yet. Add one with bank details under Finance → Accounts.</p>
           )}
           <label className="mt-3 block">

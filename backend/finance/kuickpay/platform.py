@@ -68,7 +68,8 @@ class KuickpayPlatformStatusView(APIView):
             'id': m.id, 'school_id': m.school_id, 'school': m.school.name,
             'biller': str(m.biller), 'biller_id': m.biller_id,
             'settlement_account': m.settlement_account.name, 'settlement_account_id': m.settlement_account_id,
-            'due_day': m.due_day, 'is_enabled': m.is_enabled, 'has_bills': m.school_id in billed_schools,
+            'due_day': m.due_day, 'allow_voucher_bank_details': m.allow_voucher_bank_details,
+            'is_enabled': m.is_enabled, 'has_bills': m.school_id in billed_schools,
         } for m in KuickpaySchoolMapping.objects.select_related('school', 'biller', 'settlement_account')]
 
     @staticmethod

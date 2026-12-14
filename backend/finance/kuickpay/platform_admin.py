@@ -93,7 +93,8 @@ class KuickpayMappingWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = KuickpaySchoolMapping
-        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day', 'is_enabled', 'current_bills']
+        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day', 'allow_voucher_bank_details',
+                  'is_enabled', 'current_bills']
         read_only_fields = ['id', 'is_enabled']
         extra_kwargs = {'due_day': {'min_value': 1, 'max_value': 28}}
 

@@ -55,6 +55,18 @@ describe('StructureEditor', () => {
     expect(blocks[1].data.mode).toBe('length')
   })
 
+  it('wraps each row on a phone instead of scrolling a wide table', () => {
+    // As a table the structure was 484 px in a 325 px box on a phone: the Marks box was half hidden (R1, 2026-12-14).
+    const { container } = renderStructure()
+    fireEvent.click(screen.getByRole('button', { name: 'Play Group: Mathematics' }))
+    expect(container.querySelector('table').className).toContain('block sm:table')
+    expect(container.querySelector('thead').className).toContain('hidden sm:table-header-group')
+    const row = screen.getByLabelText('Question 1 marks').closest('tr')
+    expect(row.className).toContain('flex-wrap')
+    expect(row.textContent).toContain('Marks')
+    expect(screen.getAllByLabelText(/^Question \d marks$/)).toHaveLength(3)   // one box per row, no hidden twin
+  })
+
   it('asks before removing a question that was already written', () => {
     const onApply = vi.fn()
     const written = { id: 'c', type: 'count_write', marks: 5, data: { rows: [{ picture: 'cat', count: 2 }] } }

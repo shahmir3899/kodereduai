@@ -48,9 +48,11 @@ class Transport:
     def __init__(self, **script):
         self.script = {k: list(v) for k, v in script.items()}
         self.calls = []
+        self.keys = []
 
-    def __call__(self, provider, payload, timeout=None):
+    def __call__(self, provider, payload, timeout=None, key=None):
         self.calls.append((provider, payload))
+        self.keys.append(key)
         item = self.script[provider].pop(0) if len(self.script.get(provider, [])) > 1 else self.script[provider][0]
         if isinstance(item, Exception):
             raise item
@@ -193,6 +195,49 @@ class TestFallback:
         t = Transport(cerebras=[ProviderError(CEREBRAS, 'server', 'down', 500)], groq=[ProviderError(GROQ, 'server', 'also down', 500)])
         with pytest.raises(llm.LLMUnavailable, match='also down'):
             run(t)
+
+
+class TestOutOfCreditAndBusy:
+    def test_a_402_is_billing_not_retried_and_rests_the_provider_for_an_hour(self):
+        t = Transport(cerebras=[ProviderError(CEREBRAS, 'billing', 'payment required', 402)], groq=[ok('groq')])
+        assert run(t).provider == GROQ
+        assert providers_called(t) == [CEREBRAS, GROQ] and llm.rest_remaining(CEREBRAS) > 3000
+
+    def test_the_http_layer_files_a_402_as_billing(self):
+        response = httpx.Response(402, json={'message': 'Payment required'}, request=httpx.Request('POST', 'https://x'))
+        assert providers._classify(CEREBRAS, response).kind == 'billing'
+
+    def test_both_rate_limited_for_a_short_while_is_busy_with_seconds(self):
+        t = Transport(cerebras=[ProviderError(CEREBRAS, 'rate_limit', 'slow', 429, retry_after=8)],
+                      groq=[ProviderError(GROQ, 'rate_limit', 'slow', 429, retry_after=7.4)])
+        with pytest.raises(llm.LLMBusy) as busy:
+            run(t)
+        assert 7 <= busy.value.retry_after <= 10
+
+    def test_a_long_rest_is_plain_unavailable_not_a_countdown(self):
+        t = Transport(cerebras=[ProviderError(CEREBRAS, 'rate_limit', 'slow', 429, retry_after=600)],
+                      groq=[ProviderError(GROQ, 'rate_limit', 'slow', 429, retry_after=900)])
+        with pytest.raises(llm.LLMUnavailable) as err:
+            run(t)
+        assert not isinstance(err.value, llm.LLMBusy)
+
+    def test_a_call_that_will_not_fit_the_token_window_is_not_sent(self, settings):
+        settings.LLM_CEREBRAS_ENABLED = False
+        run(Transport(groq=[ok(headers={'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': '2000',
+                                        'x-ratelimit-reset-tokens': '45s', 'x-ratelimit-remaining-requests': '900'})]))
+        t = Transport(groq=[ok()])
+        with pytest.raises(llm.LLMBusy) as busy:
+            run(t, max_tokens=5000)
+        assert t.calls == [] and 1 <= busy.value.retry_after <= 61
+
+    def test_a_call_that_fits_is_sent(self, settings):
+        settings.LLM_CEREBRAS_ENABLED = False
+        run(Transport(groq=[ok(headers={'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': '7000',
+                                        'x-ratelimit-reset-tokens': '5s'})]))
+        assert run(Transport(groq=[ok('fine')]), max_tokens=1000).content == 'fine'
+
+    def test_the_estimate_counts_the_reply_length_asked_for(self):
+        assert llm.estimate_tokens([{'role': 'user', 'content': 'x' * 400}], max_tokens=1000) > 1100
 
 
 class TestKillSwitchAndConfig:
@@ -435,3 +480,237 @@ class TestProbeCommand:
         with patch('assistant.providers.post_chat', urdu), patch('assistant.providers.list_models', return_value=['gpt-oss-120b']):
             call_command('llm_probe', provider='cerebras')
         assert 'answer after the tool result' in capsys.readouterr().out
+
+
+# ── more providers from llm_providers.json ───────────────────────────────────
+
+def entry(name, priority=10, **kw):
+    spec = {'name': name, 'base_url': f'https://{name}.example/v1', 'api_key_env': f'TEST_{name.upper()}_KEYS',
+            'models': {'default': f'{name}-main', 'fast': f'{name}-small', 'reasoning': f'{name}-think'}, 'priority': priority}
+    spec.update(kw)
+    return spec
+
+
+@pytest.fixture
+def registry(settings, tmp_path, monkeypatch):
+    """Write a provider file and its keys. By default the built-ins have no keys, so only the listed providers run."""
+    def make(*entries, keys=None, builtins=False):
+        if not builtins:
+            settings.GROQ_API_KEY = settings.CEREBRAS_API_KEY = ''
+        for e in entries:
+            monkeypatch.setenv(e['api_key_env'], (keys or {}).get(e['name'], f'{e["name"]}-key-0001'))
+        path = tmp_path / 'providers.json'
+        path.write_text(json.dumps({'providers': list(entries)}), encoding='utf-8')
+        settings.LLM_PROVIDERS_FILE = str(path)
+    return make
+
+
+def rate_limited(provider, retry_after=None):
+    return ProviderError(provider, 'rate_limit', 'slow down', 429, retry_after)
+
+
+class TestRegistryRouting:
+    def test_providers_are_tried_by_priority(self, registry):
+        registry(entry('beta', 20), entry('alpha', 10))
+        t = Transport(alpha=[ok('a')], beta=[ok('b')])
+        reply = run(t)
+        assert providers_called(t) == ['alpha'] and (reply.provider, reply.model) == ('alpha', 'alpha-main')
+        assert t.calls[0][1]['max_tokens'] == 1500 and 'reasoning_effort' not in t.calls[0][1]
+
+    def test_built_ins_come_first_then_free_then_paid(self, registry):
+        registry(entry('paid', 1, is_paid_fallback=True), entry('alpha', 10), builtins=True)
+        assert llm.order_for('main') == [CEREBRAS, GROQ, 'alpha', 'paid']
+
+    def test_a_disabled_or_keyless_provider_is_left_out(self, registry, monkeypatch):
+        registry(entry('alpha', 10, enabled=False), entry('beta', 20))
+        monkeypatch.setenv('TEST_BETA_KEYS', '')
+        assert llm.order_for('main') == []
+
+    def test_a_429_on_the_first_provider_moves_to_the_next_without_an_error(self, registry):
+        registry(entry('alpha', 10), entry('beta', 20))
+        t = Transport(alpha=[rate_limited('alpha', 30)], beta=[ok('from beta')])
+        reply = run(t)
+        assert reply.content == 'from beta' and providers_called(t) == ['alpha', 'beta']
+        assert 25 <= llm.rest_remaining('alpha') <= 30
+
+    def test_a_cooling_provider_is_skipped_until_its_cooldown_ends(self, registry):
+        registry(entry('alpha', 10), entry('beta', 20))
+        clock = [1000.0]
+        with patch('assistant.llm.time.monotonic', lambda: clock[0]):
+            run(Transport(alpha=[rate_limited('alpha')], beta=[ok()]))          # no retry-after: the 60s default
+            t = Transport(alpha=[ok('a')], beta=[ok('b')])
+            assert run(t).provider == 'beta' and providers_called(t) == ['beta']
+            clock[0] += llm.DEFAULT_REST_SECONDS + 1
+            t = Transport(alpha=[ok('a')], beta=[ok('b')])
+            assert run(t).provider == 'alpha' and providers_called(t) == ['alpha']
+
+    @pytest.mark.parametrize('kind', ['server', 'rate_limit', 'auth'])
+    def test_when_every_provider_fails_the_error_is_all_providers_exhausted(self, registry, kind):
+        registry(entry('alpha', 10), entry('beta', 20))
+        t = Transport(alpha=[ProviderError('alpha', kind, 'down', 503)], beta=[ProviderError('beta', kind, 'down', 503)])
+        with pytest.raises(llm.LLMUnavailable) as exc:      # a rate limit of a minute or less is LLMBusy, also an LLMUnavailable
+            run(t)
+        if kind != 'rate_limit':
+            assert isinstance(exc.value, llm.AllProvidersExhaustedError)
+        assert set(providers_called(t)) == {'alpha', 'beta'}
+
+    def test_all_exhausted_is_still_an_llm_unavailable_for_old_callers(self):
+        assert issubclass(llm.AllProvidersExhaustedError, llm.LLMUnavailable)
+
+    def test_a_broken_provider_file_leaves_groq_and_cerebras_working(self, settings, tmp_path):
+        bad = tmp_path / 'bad.json'
+        bad.write_text('{not json', encoding='utf-8')
+        settings.LLM_PROVIDERS_FILE = str(bad)
+        assert llm.order_for('main') == [CEREBRAS, GROQ]
+        assert run(Transport(cerebras=[ok('still fine')])).content == 'still fine'
+
+
+class TestKeyRotation:
+    def test_keys_are_used_in_turn(self, registry):
+        registry(entry('alpha'), keys={'alpha': 'alpha-key-0001, alpha-key-0002'})
+        t = Transport(alpha=[ok()])
+        for _ in range(3):
+            run(t)
+        assert t.keys == ['alpha-key-0001', 'alpha-key-0002', 'alpha-key-0001']
+
+    def test_a_429_rests_only_that_key_and_the_next_key_answers(self, registry):
+        registry(entry('alpha'), entry('beta', 20), keys={'alpha': 'alpha-key-0001,alpha-key-0002'})
+        t = Transport(alpha=[rate_limited('alpha', 40), ok('second key')], beta=[ok('beta')])
+        reply = run(t)
+        assert reply.content == 'second key' and providers_called(t) == ['alpha', 'alpha']
+        assert t.keys == ['alpha-key-0001', 'alpha-key-0002']
+        assert llm.rest_remaining('alpha') == 0 and 35 <= llm.key_rest_remaining('alpha', 0) <= 40
+        t = Transport(alpha=[ok('again')])
+        run(t)
+        assert t.keys == ['alpha-key-0002']                 # the resting key is skipped
+
+    def test_a_refused_key_is_dropped_for_good_and_the_provider_keeps_its_other_key(self, registry):
+        registry(entry('alpha'), keys={'alpha': 'alpha-key-0001,alpha-key-0002'})
+        t = Transport(alpha=[ProviderError('alpha', 'auth', 'the API key was refused', 401), ok('ok')])
+        assert run(t).content == 'ok'
+        for _ in range(3):
+            t = Transport(alpha=[ok()])
+            run(t)
+            assert t.keys == ['alpha-key-0002']
+        health = llm.get_router_health()['alpha']
+        assert health['status'] == 'active'
+        assert [k['status'] for k in health['keys']] == ['disabled', 'active']
+
+    def test_every_key_refused_means_the_provider_is_out(self, registry):
+        registry(entry('alpha'), entry('beta', 20))
+        run(Transport(alpha=[ProviderError('alpha', 'auth', 'refused', 403)], beta=[ok()]))
+        assert llm.get_router_health()['alpha']['status'] == 'disabled'
+        t = Transport(alpha=[ok()], beta=[ok()])
+        assert run(t).provider == 'beta' and providers_called(t) == ['beta']
+
+
+class TestSensitive:
+    def test_sensitive_calls_skip_providers_that_train_on_prompts(self, registry):
+        registry(entry('freebie', 10, allows_training=True), entry('private', 20, zero_retention=True), builtins=True)
+        t = Transport(freebie=[ok()], private=[ok('kept private')], groq=[ok()], cerebras=[ok()])
+        reply = run(t, sensitive=True)
+        assert reply.content == 'kept private' and providers_called(t) == ['private']
+
+    def test_a_paid_provider_counts_as_cleared_unless_it_trains(self, registry):
+        registry(entry('paid', 10, is_paid_fallback=True), entry('paidtrain', 20, is_paid_fallback=True, allows_training=True))
+        t = Transport(paid=[ProviderError('paid', 'server', 'down', 503)], paidtrain=[ok()])
+        with pytest.raises(llm.AllProvidersExhaustedError):
+            run(t, sensitive=True)
+        assert providers_called(t) == ['paid', 'paid']      # one retry, never the training one
+
+    def test_with_nothing_cleared_a_sensitive_call_refuses_instead_of_leaking(self, registry):
+        registry(entry('freebie', 10, allows_training=True), builtins=True)
+        t = Transport(freebie=[ok()], groq=[ok()], cerebras=[ok()])
+        with pytest.raises(llm.LLMUnavailable, match='cleared for sensitive'):
+            run(t, sensitive=True)
+        assert t.calls == []
+
+
+class TestContextLengthAndPaidTier:
+    def test_too_long_skips_same_size_models_and_tries_a_larger_one(self, registry):
+        registry(entry('small', 10, context_window=8000), entry('same', 20, context_window=8000),
+                 entry('large', 30, context_window=128000))
+        t = Transport(small=[ProviderError('small', 'context_length', 'context length exceeded', 400)],
+                      same=[ok('never')], large=[ok('fits')])
+        assert run(t).content == 'fits' and providers_called(t) == ['small', 'large']
+
+    def test_too_long_with_no_larger_model_stops_without_retrying(self, registry):
+        registry(entry('small', 10, context_window=8000), entry('same', 20, context_window=8000))
+        t = Transport(small=[ProviderError('small', 'context_length', 'context length exceeded', 400)], same=[ok()])
+        with pytest.raises(llm.AllProvidersExhaustedError):
+            run(t)
+        assert providers_called(t) == ['small']
+
+    def test_paid_fallbacks_run_last_with_a_pause_only_between_them(self, registry):
+        registry(entry('free', 10), entry('paid1', 1, is_paid_fallback=True), entry('paid2', 2, is_paid_fallback=True))
+        down = lambda name: ProviderError(name, 'rate_limit', 'busy', 429, 3000)          # noqa: E731
+        t = Transport(free=[down('free')], paid1=[down('paid1')], paid2=[ok('paid answer')])
+        with patch('assistant.llm.time.sleep') as sleep:
+            assert run(t).content == 'paid answer'
+        assert providers_called(t) == ['free', 'paid1', 'paid2']
+        assert sleep.call_count == 1 and 0 < sleep.call_args.args[0] <= 2.0
+
+
+class TestGenerateCompletion:
+    def test_task_type_picks_the_model_and_json_mode_asks_for_json(self, registry):
+        registry(entry('alpha'))
+        t = Transport(alpha=[ok('{"a": 1}')])
+        with patch('assistant.providers.post_chat', t):
+            reply = llm.generate_completion(MSGS, task_type='reasoning', json_mode=True, max_tokens=64, temperature=0)
+        payload = t.calls[0][1]
+        assert reply.content == '{"a": 1}' and payload['model'] == 'alpha-think'
+        assert payload['response_format'] == {'type': 'json_object'} and payload['max_tokens'] == 64
+
+    def test_defaults_and_fast(self, registry):
+        registry(entry('alpha'))
+        t = Transport(alpha=[ok()])
+        with patch('assistant.providers.post_chat', t):
+            llm.generate_completion(MSGS)
+            llm.generate_completion(MSGS, task_type='fast')
+        assert [c[1]['model'] for c in t.calls] == ['alpha-main', 'alpha-small']
+        assert t.calls[0][1]['max_tokens'] == 1024 and 'response_format' not in t.calls[0][1]
+
+    def test_an_unknown_task_type_is_a_programming_error(self):
+        with pytest.raises(ValueError):
+            llm.generate_completion(MSGS, task_type='creative')
+
+    def test_built_ins_use_their_main_model_for_reasoning(self):
+        t = Transport(cerebras=[ok()])
+        with patch('assistant.providers.post_chat', t):
+            llm.generate_completion(MSGS, task_type='reasoning')
+        assert t.calls[0][1]['model'] == 'gpt-oss-120b'
+
+
+class TestObservability:
+    def test_every_attempt_is_logged_with_a_masked_key_and_never_the_key(self, registry, caplog):
+        registry(entry('alpha'), entry('beta', 20), keys={'alpha': 'secret-alpha-9999', 'beta': 'secret-beta-1234'})
+        with caplog.at_level('INFO', logger='assistant.llm'):
+            run(Transport(alpha=[rate_limited('alpha')], beta=[ok()]))
+        text = '\n'.join(r.getMessage() for r in caplog.records)
+        assert 'provider=alpha model=alpha-main key=alpha#1 ...9999' in text and 'status=rate_limited fallback_count=0' in text
+        assert 'provider=beta' in text and 'status=success fallback_count=1' in text and 'latency_ms=' in text
+        assert 'secret-alpha' not in text and 'secret-beta' not in text
+
+    def test_router_health_reports_active_and_cooldown(self, registry):
+        registry(entry('alpha'), entry('beta', 20, enabled=False))
+        llm.rest('alpha', 30)
+        health = llm.get_router_health()
+        assert health['alpha']['status'] == 'cooldown' and 25 <= health['alpha']['cooldown_seconds'] <= 30
+        assert health['beta']['status'] == 'disabled' and health['alpha']['keys'][0]['alias'] == 'alpha#1 ...0001'
+        assert GROQ in health and CEREBRAS in health
+
+
+class TestExtraProviderHttp:
+    def test_post_chat_uses_the_provider_url_and_the_key_given(self, registry):
+        registry(entry('alpha'))
+        with patch('assistant.providers.httpx.post', return_value=fake_response(body={})) as mocked:
+            real_post_chat('alpha', {'model': 'm'}, key='alpha-key-0002')
+        assert mocked.call_args.args[0] == 'https://alpha.example/v1/chat/completions'
+        assert mocked.call_args.kwargs['headers']['Authorization'] == 'Bearer alpha-key-0002'
+
+    def test_a_too_long_prompt_is_classified_apart_from_other_bad_requests(self):
+        with patch('assistant.providers.httpx.post', return_value=fake_response(
+                400, {'error': {'message': "This model's maximum context length is 8192 tokens"}})):
+            with pytest.raises(ProviderError) as exc:
+                real_post_chat(CEREBRAS, {})
+        assert exc.value.kind == 'context_length'

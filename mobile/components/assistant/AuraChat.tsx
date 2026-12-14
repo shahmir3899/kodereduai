@@ -8,7 +8,7 @@ import useAssistantSpeech from '../../hooks/useAssistantSpeech';
 import useAssistantWelcome from '../../hooks/useAssistantWelcome';
 import { useAuth } from '../../contexts/AuthContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { pendingCards, type ChatMessage } from '../../services/assistantState';
+import { pendingCards, tokenMeterText, waitSecondsLeft, type ChatMessage, type Wait } from '../../services/assistantState';
 import { PAUSE_STOPS_MS, talkPhase } from '../../services/assistantTalk';
 import ActionCard from './ActionCard';
 import TalkMode from './TalkMode';
@@ -19,6 +19,29 @@ import RichText from './RichText';
 import StepTrail from './StepTrail';
 
 const MODE_KEY = 'aura_mode'; // "talk" or "chat", remembered per phone
+
+/** Aura is at its per-minute limit: count down, and keep Try again greyed out until the time is up. */
+function WaitNotice({ wait, onRetry, busy }: { wait: Wait | null; onRetry: (text: string) => void; busy: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!wait) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [wait]);
+  if (!wait) return null;
+  const left = waitSecondsLeft(wait, now);
+  const locked = left > 0 || busy || !wait.text;
+  return (
+    <View accessibilityRole="summary" style={styles.wait}>
+      <Text style={styles.waitText}>{left > 0 ? `Aura is at its limit for this minute. Ready in 0:${String(left).padStart(2, '0')}` : 'Aura is ready again.'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Try again" accessibilityState={{ disabled: locked }} disabled={locked}
+        onPress={() => onRetry(wait.text)} style={[styles.retry, locked && styles.retryOff]}>
+        <Text style={[styles.retryText, locked && { color: Colors.textSecondary }]}>Try again</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 function Bubble({ message, latest, onChoose, notes, onApprove, onReject, onEdit }: {
   message: ChatMessage; latest: boolean; onChoose: (text: string) => void; notes: Record<number, any>;
@@ -222,6 +245,7 @@ export default function AuraChat({ onClose }: { onClose: () => void }) {
               {live?.cards.map((c) => (
                 <ActionCard key={c.id} action={c} note={a.cardNotes[c.id]} onApprove={a.approve} onReject={a.reject} onEdit={a.edit} />
               ))}
+              <WaitNotice wait={a.state.wait} onRetry={submit} busy={working} />
               {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
             </View>
           }
@@ -234,6 +258,9 @@ export default function AuraChat({ onClose }: { onClose: () => void }) {
         </Pressable>
       ) : null}
 
+      {!talking && voice.phase !== 'recording' ? (
+        <Text style={styles.tokenMeter} numberOfLines={1}>{tokenMeterText(text, a.state.tokens || a.capabilities?.tokens)}</Text>
+      ) : null}
       {talking ? <View style={{ height: Math.max(insets.bottom, Spacing.sm) }} /> : <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, Spacing.sm) }]}>
         {voice.phase === 'recording' ? (
           <View style={styles.recording}>
@@ -259,7 +286,7 @@ export default function AuraChat({ onClose }: { onClose: () => void }) {
                 <Text style={styles.roundText}>{speakReplies ? '🔊' : '🔇'}</Text>
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!text.trim() || working} onPress={() => submit(text)} style={[styles.send, (!text.trim() || working) && { opacity: 0.4 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!text.trim() || working || a.waiting} onPress={() => submit(text)} style={[styles.send, (!text.trim() || working || a.waiting) && { opacity: 0.4 }]}>
               <Text style={styles.sendText}>Send</Text>
             </Pressable>
           </>
@@ -303,6 +330,12 @@ const styles = StyleSheet.create({
   error: { fontSize: FontSize.sm, color: Colors.errorText, backgroundColor: Colors.errorLight, borderRadius: BorderRadius.md, padding: Spacing.md },
   notice: { backgroundColor: Colors.warningLight, paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm },
   noticeText: { fontSize: FontSize.xs, color: Colors.warningText },
+  wait: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, backgroundColor: Colors.warningLight, borderRadius: BorderRadius.md, padding: Spacing.md, marginTop: Spacing.sm },
+  waitText: { flex: 1, fontSize: FontSize.sm, color: Colors.warningText },
+  retry: { minHeight: 40, paddingHorizontal: Spacing.md, borderRadius: BorderRadius.full, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.warning },
+  retryOff: { backgroundColor: Colors.surfaceSecondary },
+  retryText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textInverse },
+  tokenMeter: { fontSize: FontSize.xs, color: Colors.textSecondary, paddingHorizontal: Spacing.md, paddingTop: Spacing.xs, backgroundColor: Colors.surface },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm, paddingHorizontal: Spacing.sm, paddingTop: Spacing.sm, backgroundColor: Colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.border },
   input: { flex: 1, maxHeight: 120, minHeight: 44, backgroundColor: Colors.surfaceSecondary, borderRadius: 22, paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, paddingBottom: Spacing.md, fontSize: FontSize.md, color: Colors.text },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceSecondary },

@@ -1,6 +1,6 @@
-"""The two model providers behind the assistant: Groq and Cerebras.
+"""The model providers behind the assistant: Groq and Cerebras built in, others from llm_providers.json.
 
-Both speak the OpenAI chat-completions dialect, so one small httpx client serves both. Using
+All speak the OpenAI chat-completions dialect, so one small httpx client serves both. Using
 httpx directly (not the Groq SDK) matters for two reasons: the SDK silently retries a 429 with its
 own back-off (seconds lost, invisible to us), and it hides the response headers that say how much
 budget is left. Keys come from the environment only and are never logged.
@@ -11,10 +11,10 @@ import re
 import httpx
 from django.conf import settings
 
-logger = logging.getLogger(__name__)
+from . import provider_config
+from .provider_config import CEREBRAS, GROQ
 
-GROQ = 'groq'
-CEREBRAS = 'cerebras'
+logger = logging.getLogger(__name__)
 
 BASE_URLS = {
     GROQ: 'https://api.groq.com/openai/v1',
@@ -28,36 +28,70 @@ class ProviderError(Exception):
     rate_limit -> rest this provider until `retry_after` and use the other
     server / network -> rest it briefly and use the other
     bad_request -> the request itself was refused (e.g. a malformed tool call): retry once, then give up on it
-    auth -> misconfigured key: never retry on this provider"""
+    context_length -> the prompt is too long for this model: only a model with a larger context can help
+    auth -> misconfigured key: never retry on this provider
+    billing -> out of credit (402): a retry cannot help, so rest it for the longest rest"""
 
     def __init__(self, provider, kind, message, status=None, retry_after=None):
         super().__init__(f'{provider}: {message}')
         self.provider, self.kind, self.status, self.retry_after = provider, kind, status, retry_after
 
 
+def base_url(provider):
+    if provider in BASE_URLS:
+        return BASE_URLS[provider]
+    spec = provider_config.get(provider)
+    return spec.base_url if spec else ''
+
+
+def api_keys(provider):
+    return provider_config.keys_for(provider)
+
+
 def api_key(provider):
-    return settings.GROQ_API_KEY if provider == GROQ else settings.CEREBRAS_API_KEY
+    """The first key: for one-off tools (probe, voice). The gateway rotates through api_keys()."""
+    keys = api_keys(provider)
+    return keys[0] if keys else ''
 
 
 def model_for(provider, tier='main'):
-    """The model id for a provider and tier. A blank fast model means "same as main"."""
-    if provider == GROQ:
-        main, fast = settings.GROQ_MODEL, getattr(settings, 'GROQ_FAST_MODEL', '')
-    else:
-        main, fast = settings.CEREBRAS_MODEL, getattr(settings, 'CEREBRAS_FAST_MODEL', '')
-    return (fast or main) if tier == 'fast' else main
+    """The model id for a provider and tier ('main', 'fast' or 'reasoning'). A blank fast model means "same as main"."""
+    if provider in (GROQ, CEREBRAS):
+        if provider == GROQ:
+            main, fast = settings.GROQ_MODEL, getattr(settings, 'GROQ_FAST_MODEL', '')
+        else:
+            main, fast = settings.CEREBRAS_MODEL, getattr(settings, 'CEREBRAS_FAST_MODEL', '')
+        return (fast or main) if tier == 'fast' else main
+    spec = provider_config.get(provider)
+    models = (spec.models if spec else {}) or {}
+    main = models.get('default', '')
+    if tier == 'fast':
+        return models.get('fast') or main
+    if tier == 'reasoning':
+        return models.get('reasoning') or main
+    return main
 
 
 def reasoning_effort_for(provider):
-    """'low' keeps answers quick. Blank omits the field (for a model that rejects it)."""
-    value = settings.GROQ_REASONING_EFFORT if provider == GROQ else settings.CEREBRAS_REASONING_EFFORT
-    return value or None
+    """'low' keeps answers quick. Blank omits the field (for a model that rejects it). Only the built-ins send it."""
+    if provider == GROQ:
+        return settings.GROQ_REASONING_EFFORT or None
+    if provider == CEREBRAS:
+        return settings.CEREBRAS_REASONING_EFFORT or None
+    return None
 
 
 def max_tokens_param(provider):
-    return settings.GROQ_MAX_TOKENS_PARAM if provider == GROQ else settings.CEREBRAS_MAX_TOKENS_PARAM
+    if provider == GROQ:
+        return settings.GROQ_MAX_TOKENS_PARAM
+    if provider == CEREBRAS:
+        return settings.CEREBRAS_MAX_TOKENS_PARAM
+    spec = provider_config.get(provider)
+    return spec.max_tokens_param if spec else 'max_tokens'
 
 
+_CONTEXT_TOO_LONG = re.compile(r'context[ _-]?(length|window)|maximum context|too many tokens|prompt is too long|reduce the length',
+                               re.IGNORECASE)
 _RETRY_IN = re.compile(r'try again in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?', re.IGNORECASE)
 
 
@@ -106,24 +140,31 @@ def _classify(provider, response):
     if status in (401, 403):
         # A 403 is often not the key at all (e.g. "model blocked at the project level"), so keep the
         # provider's own reason - minus the key, in case an error body ever echoed it.
-        key = api_key(provider)
-        reason = (message.replace(key, '***') if key else message) if status == 403 else 'the API key was refused'
+        reason = message if status == 403 else 'the API key was refused'
+        for key in api_keys(provider):
+            reason = reason.replace(key, '***')
         return ProviderError(provider, 'auth', reason[:300], status)
+    if status == 402:
+        # Seen 2026-12-09: Cerebras answered 402 "payment required" on every call and, filed as bad_request, was retried and
+        # tried again on each new message, adding ~1.5s before every Groq fallback.
+        return ProviderError(provider, 'billing', message[:300], status)
     if status >= 500:
         return ProviderError(provider, 'server', message[:300], status)
+    if status in (400, 413) and _CONTEXT_TOO_LONG.search(message):
+        return ProviderError(provider, 'context_length', message[:300], status)
     return ProviderError(provider, 'bad_request', message[:300], status)
 
 
-def _headers(provider):
-    key = api_key(provider)
+def _headers(provider, key=None):
+    key = key or api_key(provider)
     return {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
 
 
-def post_chat(provider, payload, timeout=DEFAULT_TIMEOUT):
-    """POST /chat/completions. Returns (json, response_headers) or raises ProviderError.
-    This is the only function that talks to a model API, so tests patch it (and a tripwire guards it)."""
+def post_chat(provider, payload, timeout=DEFAULT_TIMEOUT, key=None):
+    """POST /chat/completions with `key` (default: the provider's first). Returns (json, response_headers) or raises
+    ProviderError. This is the only function that talks to a model API, so tests patch it (and a tripwire guards it)."""
     try:
-        response = httpx.post(f'{BASE_URLS[provider]}/chat/completions', json=payload, headers=_headers(provider), timeout=timeout)
+        response = httpx.post(f'{base_url(provider)}/chat/completions', json=payload, headers=_headers(provider, key), timeout=timeout)
     except httpx.TimeoutException:
         raise ProviderError(provider, 'server', 'timed out')
     except httpx.HTTPError as exc:
@@ -139,7 +180,7 @@ def post_chat(provider, payload, timeout=DEFAULT_TIMEOUT):
 def list_models(provider, timeout=15.0):
     """GET /models: the model ids this key can use (used by the probe)."""
     try:
-        response = httpx.get(f'{BASE_URLS[provider]}/models', headers=_headers(provider), timeout=timeout)
+        response = httpx.get(f'{base_url(provider)}/models', headers=_headers(provider), timeout=timeout)
     except httpx.HTTPError as exc:
         raise ProviderError(provider, 'server', f'network error: {type(exc).__name__}')
     if response.status_code != 200:

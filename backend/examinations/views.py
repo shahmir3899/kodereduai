@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 from core.cache_utils import cached_api
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, DateField, IntegerField, OuterRef, Q, Subquery, Value, When
+from django.db.models import Case, Count, DateField, Exists, IntegerField, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
@@ -130,11 +130,36 @@ def _annotate_marks_completion(qs):
         output_field=IntegerField(),
     )
 
+    # Count only marks of students in the expected roster above. Marks of a student who has
+    # since left stay in the DB, and counting them showed "152 of 144 entered" on past exams
+    # and could mark an exam complete while a current student still had no mark.
+    nested_last_day = Coalesce(
+        OuterRef(OuterRef('end_date')), OuterRef(OuterRef('start_date')), Value(date.max),
+        output_field=DateField(),
+    )
+    nested_admitted = Q(student__admission_date__isnull=True) | Q(student__admission_date__lte=nested_last_day)
+    in_class_roster = StudentEnrollment.objects.filter(
+        nested_admitted,
+        student_id=OuterRef('student_id'),
+        school_id=OuterRef(OuterRef('school_id')),
+        class_obj_id=OuterRef(OuterRef('class_obj_id')),
+        academic_year_id=OuterRef(OuterRef('academic_year_id')),
+        is_active=True,
+    )
+    in_section_roster = StudentEnrollment.objects.filter(
+        nested_admitted,
+        student_id=OuterRef('student_id'),
+        session_class_id=OuterRef(OuterRef('session_class_id')),
+        is_active=True,
+    )
     entered_subquery = StudentMark.objects.filter(
         exam_subject__exam_id=OuterRef('pk'),
         exam_subject__is_active=True,
     ).filter(
         Q(marks_obtained__isnull=False) | Q(is_absent=True)
+    ).filter(
+        (Q(exam_subject__exam__session_class__isnull=True) & Exists(in_class_roster))
+        | (Q(exam_subject__exam__session_class__isnull=False) & Exists(in_section_roster))
     ).order_by().values('exam_subject__exam_id').annotate(c=Count('id')).values('c')
 
     return qs.annotate(
@@ -850,6 +875,38 @@ def _build_date_sheet_grid(group, school_id):
     }
 
 
+def _students_with_marks(exam_ids):
+    """{exam id: students with a mark or an absent entry}, for the given exams that have any."""
+    from django.db.models import Count, Q
+
+    rows = (StudentMark.objects.filter(exam_subject__exam_id__in=exam_ids)
+            .filter(Q(marks_obtained__isnull=False) | Q(is_absent=True))
+            .values('exam_subject__exam_id').annotate(n=Count('student_id', distinct=True)))
+    return {row['exam_subject__exam_id']: row['n'] for row in rows}
+
+
+def _refuse_if_marked(exams, subject=None):
+    """Deleting an exam takes its marks with it, so an exam that has any is refused (409) until they are cleared
+    on purpose with clear_marks. All or nothing: one marked exam stops the whole batch."""
+    from core.views import DeleteBlocked, blocked_message, counted
+
+    marked = _students_with_marks([exam.id for exam in exams])
+    if not marked:
+        return
+    hint = 'Clear its marks first.'
+    if subject is None and len(exams) == 1:
+        exam = exams[0]
+        raise DeleteBlocked(blocked_message(
+            exam.name, [f"marks for {counted(marked[exam.id], 'student', 'students')}"], hint))
+    names = ', '.join(f'{exam.name} ({exam.class_obj.name})' for exam in exams if exam.id in marked)
+    if subject:
+        raise DeleteBlocked(blocked_message(
+            subject, [f"marks in {counted(len(marked), 'exam', 'exams')}"], f'Clear their marks first: {names}.'))
+    raise DeleteBlocked(
+        f"{counted(len(marked), 'of the chosen exams has', 'of the chosen exams have')} marks, so nothing was "
+        f'deleted. Clear their marks first: {names}.')
+
+
 class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     required_module = 'examinations'
     queryset = ExamGroup.objects.all()
@@ -949,6 +1006,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         # being visible anywhere as a group. Explicitly delete them first; Exam
         # cascades (CASCADE) to ExamSubject -> StudentMark on its own.
         school_id, year_id = instance.school_id, instance.academic_year_id
+        _refuse_if_marked(list(instance.exams.select_related('class_obj')), subject=instance.name)
         instance.exams.all().delete()
         instance.delete()  # its automatic off days go with it
         sync_exam_off_days(school_id, year_id)
@@ -967,6 +1025,8 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         queryset = self.get_queryset().filter(id__in=ids)
         group_ids = list(queryset.values_list('id', flat=True))
         years = set(queryset.values_list('school_id', 'academic_year_id'))
+        exams = list(Exam.objects.filter(exam_group_id__in=group_ids).select_related('class_obj'))
+        _refuse_if_marked(exams)
         Exam.objects.filter(exam_group_id__in=group_ids).delete()
         queryset.delete()
         for school_id, year_id in years:
@@ -1793,8 +1853,28 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         sync_exam_off_days(serializer.instance.school_id, serializer.instance.academic_year_id)
 
     def perform_destroy(self, instance):
+        _refuse_if_marked([instance])
         instance.delete()  # Cascades to ExamSubject → StudentMark
         sync_exam_off_days(instance.school_id, instance.academic_year_id)
+
+    @action(detail=True, methods=['post'], url_path='clear_marks',
+            permission_classes=[IsAuthenticated, IsSchoolAdmin, HasSchoolAccess])
+    def clear_marks(self, request, pk=None):
+        """POST /api/examinations/exams/{id}/clear_marks/  Body: {"confirm_name": "<exam name>"}
+
+        The one deliberate way to remove every mark of an exam, so that it can then be deleted. Typing the name
+        is the guard against a wrong click; the audit log keeps who removed how many.
+        """
+        from core.audit import log_admin_action
+
+        exam = self.get_object()
+        if str(request.data.get('confirm_name') or '').strip() != exam.name.strip():
+            return Response({'detail': 'Type the exam name exactly to confirm.'}, status=status.HTTP_400_BAD_REQUEST)
+        marks = StudentMark.objects.filter(exam_subject__exam=exam)
+        count = marks.count()
+        marks.delete()
+        log_admin_action(request, 'clear_marks', exam, metadata={'marks_removed': count})
+        return Response({'marks_removed': count})
 
     @action(detail=False, methods=['post'], url_path='bulk_delete')
     def bulk_delete(self, request):
@@ -1803,6 +1883,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         if not isinstance(ids, list) or not ids:
             return Response({'detail': 'ids must be a non-empty list.'}, status=status.HTTP_400_BAD_REQUEST)
         queryset = self.get_queryset().filter(id__in=ids)
+        _refuse_if_marked(list(queryset.select_related('class_obj')))
         deleted_count = queryset.count()
         years = set(queryset.order_by().values_list('school_id', 'academic_year_id'))
         queryset.delete()  # Cascades (CASCADE) to ExamSubject -> StudentMark

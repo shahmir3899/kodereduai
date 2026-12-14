@@ -129,6 +129,29 @@ class TestStream:
             ev = _events(_stream(api, seed_data, cid, 'hi'))
         assert ev[-1]['type'] == 'final' and ev[-1]['content'] == orchestrator.UNAVAILABLE
 
+    def test_busy_sends_a_wait_event_and_a_final_with_the_seconds(self, seed_data, modules, api):
+        cid = _new(api, seed_data)
+
+        def busy(*a, **k):
+            raise llm.LLMBusy('429', 41)
+
+        with patch('assistant.llm.complete', busy):
+            ev = _events(_stream(api, seed_data, cid, 'hi'))
+        wait = next(e for e in ev if e['type'] == 'wait')
+        assert wait['seconds'] == 42
+        assert ev[-1]['type'] == 'final' and ev[-1]['retry_after'] == 42 and '42 seconds' in ev[-1]['content']
+
+    def test_the_final_carries_only_the_users_own_token_figures(self, seed_data, modules, api):
+        cid = _new(api, seed_data)
+        with patch('assistant.llm.complete', lambda *a, **k: llm.LLMReply(content='ok')):
+            ev = _events(_stream(api, seed_data, cid, 'hi'))
+        assert set(ev[-1]['tokens']) == {'turn', 'today', 'daily_cap'} and ev[-1]['retry_after'] is None
+
+    def test_old_history_is_trimmed_to_the_budget_but_the_last_exchange_stays(self):
+        msgs = [AgentMessage(role='user', content='x' * 4000) for _ in range(5)]
+        kept = orchestrator._trim_history(msgs)
+        assert 2 <= len(kept) < 5 and kept[-1] is msgs[-1]
+
     @pytest.mark.parametrize('message, status', [('   ', 400), ('a' * 2001, 400)])
     def test_bad_messages_are_plain_400s(self, seed_data, api, message, status):
         cid = _new(api, seed_data)
@@ -184,6 +207,7 @@ class TestCapabilities:
         caps = self._caps(api, seed_data, 'admin')
         assert {a['name'] for a in caps['agents']} >= {'finance', 'academics', 'attendance', 'communication'}
         assert caps['memory_limit'] == 10 and 1 <= len(caps['suggestions']) <= 8
+        assert set(caps['tokens']) == {'today', 'daily_cap'}
         finance = next(a for a in caps['agents'] if a['name'] == 'finance')
         assert finance['label'] == 'Finance' and finance['can_write'] is True and finance['tools'] > 10
 
