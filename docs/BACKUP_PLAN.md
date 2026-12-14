@@ -1,6 +1,6 @@
 # Monthly backup to this PC: plan (2026-12-14)
 
-**Status (2026-12-14):** built and first backup taken (`D:\Backups\EducationAI\2026-12-14`, 75 MB, check OK). How to run and restore: `docs/BACKUP_AND_RESTORE.md`. Not yet done: installing the monthly task, the first `--test-restore`.
+**Status (2026-12-14):** built and first backup taken (`D:\Backups\EducationAI\2026-12-14`, 75 MB, check OK). How to run and restore: `docs/BACKUP_AND_RESTORE.md`. Monthly task installed (next run 2027-01-01 10:00). The first `--test-restore` passed: 215 of 215 app tables matched, and the 14 restore messages were all about Supabase's own extensions.
 
 **Decided (2026-12-14):** plain folders (no password zip), automatic run on the 1st of each month, keep the last 12.
 

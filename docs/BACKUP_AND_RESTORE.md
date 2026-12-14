@@ -45,7 +45,8 @@ The last 12 good backups are kept, and older ones are deleted after a new backup
    $env:PGPASSWORD = 'restore'
    & 'C:\Program Files\PostgreSQL\18\bin\pg_restore.exe' --no-owner --no-privileges -h 127.0.0.1 -p 55432 -U postgres -d postgres D:\Backups\EducationAI\<date>\database.dump
    ```
-   Messages about Supabase roles or extensions are expected. The app tables restore fully; `--test-restore` checks this.
+   About 14 messages about Supabase's own extensions (`extensions` schema, `pgcrypto`, `uuid-ossp`, `supabase_vault`,
+   `pg_stat_statements`) are expected. The app tables restore fully: the first `--test-restore` (2026-12-14) matched 215 of 215.
 2. Find the lost rows in the local copy with `psql` (same folder) on port 55432. For example, one school's exams and marks for one term:
    `examinations_exam` → `examinations_examsubject` → `examinations_studentmark`.
 3. Export just those rows, and write a small script that inserts them back into Supabase, keeping their ids. **Get approval before
