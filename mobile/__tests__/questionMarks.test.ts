@@ -1,3 +1,4 @@
+import * as losing from '../services/questionMarks';
 import { buildMarkRows, isDirty, setAbsent, type MarkRow } from '../services/marksEntry';
 import {
   questionMarksPayload, questionName, questionState, rowsLosingQuestionMarks, savedByQuestion, savedByTotal, setQuestionMark,
@@ -60,5 +61,22 @@ describe('Word paper review', () => {
     expect(['2.5', '', 'x', '-1'].map(scanMarkFromText)).toEqual([2.5, null, null, null]);
     expect(marksCheck(45, 50, true, 'exam')).toEqual({ ok: false, text: 'The questions add up to 45 marks; the exam says 50. Check the marks above.' });
     expect(marksCheck(50, 50, true, 'exam')?.ok).toBe(true);
+  });
+});
+
+describe('changing a total that came from questions', () => {
+  const r = (studentId: number, name: string, marks: string, extra: object = {}) =>
+    ({ studentId, name, roll: '', marks, isAbsent: false, remarks: '', questions: { a: '1' }, ...extra });
+  const was = [r(1, 'Ali', '48.50'), r(2, 'Sara', '46')];
+  const now = [r(1, 'Ali', '49', { remarks: 'ok' }), r(2, 'Sara', '', { isAbsent: true, questions: undefined })];
+  it('shows the old and new totals, and that a decimal is fine', () => {
+    const text = losing.losingMessage(now, was);
+    expect(text).toContain('Ali: 48.5 → 49\nSara: 46 → absent');
+    expect(text).toContain('48.5 is fine as a total');
+    expect(losing.losingMessage([now[1]], was)).not.toContain('round');
+    expect(losing.questionHint(was[0])).toBe('By question: 48.5');
+  });
+  it('keeping the question marks brings back the saved row, with the remark just typed', () => {
+    expect(losing.keepQuestionMarks([...now, r(3, 'Zed', '5')], now, was)).toEqual([{ ...was[0], remarks: 'ok' }, was[1], r(3, 'Zed', '5')]);
   });
 });

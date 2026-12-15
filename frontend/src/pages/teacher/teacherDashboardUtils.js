@@ -95,3 +95,18 @@ export function buildTeacherAttentionItems({
   add('risk', studentsAtRisk, 'students at risk in your classes', '#students-at-risk', 'amber')
   return items
 }
+
+/**
+ * Exams a teacher still has marks to enter for: started, not announced, and not every mark in. A finished exam used to
+ * count only once its results were announced, which is exactly when there is nothing left to enter.
+ */
+export const needsMarks = (exam, today) => exam.status !== 'PUBLISHED' && !!exam.start_date && exam.start_date <= today
+  && !exam.marks_entry_complete
+
+/** The dashboard's short list: exams needing marks first, then the ones still to come, soonest first. */
+export function dashboardExams(exams, today, limit = 5) {
+  const byStart = (a, b) => (a.start_date || '9999').localeCompare(b.start_date || '9999')
+  const waiting = exams.filter((e) => needsMarks(e, today)).sort(byStart)
+  const coming = exams.filter((e) => e.status === 'SCHEDULED' && !(e.start_date && e.start_date <= today)).sort(byStart)
+  return [...waiting, ...coming].slice(0, limit)
+}

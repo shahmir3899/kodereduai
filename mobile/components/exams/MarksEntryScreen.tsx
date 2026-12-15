@@ -8,15 +8,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { examinationsApi, studentsApi } from '../../services/api';
 import { listOf } from '../../services/academicYear';
 import {
-  buildMarkRows, buildMarksPayload, describeRejected, examsForSection, inferSubjectId, isDirty, resultOf,
+  buildMarkRows, buildMarksPayload, changedRows, describeRejected, examsForSection, inferSubjectId, isDirty, resultOf,
   rosterParams, setAbsent, setMarks, setRemarks, summarize, validateRows,
   type ExamLite, type ExamSubjectLite, type MarkRow, type RosterStudent, type SavedMark,
 } from '../../services/marksEntry';
 import {
-  questionMarksPayload, questionState, rowsLosingQuestionMarks, savedByQuestion, savedByTotal, setQuestionMark,
-  unsavedQuestionRows, type MarkingScheme,
+  keepQuestionMarks, losingMessage, questionHint, questionMarksPayload, questionState, rowsLosingQuestionMarks,
+  savedByQuestion, savedByTotal, setQuestionMark, unsavedQuestionRows, type MarkingScheme,
 } from '../../services/questionMarks';
 import type { ClassOption } from '../../services/attendanceEntry';
+import { examShortcutParams } from '../../services/examsAdmin';
+import { day } from '../../services/dates';
+import ExamResultsBar from './ExamResultsBar';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { kindOptions } from '../../services/examKind';
@@ -50,7 +53,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
   const queryClient = useQueryClient();
   const scope = useTeacherScope();
   const navigation = useNavigation();
-  const { year, options, isLoading: classesLoading } = useAttendanceClassOptions(classOptions);
+  const { year, options, isLoading: classesLoading } = useAttendanceClassOptions(classOptions, { lockToCurrent: false });
   const yearId = year.current?.id ?? null;
 
   const [classId, setClassId] = useState<number | null>(null);
@@ -61,6 +64,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
   const [baseline, setBaseline] = useState<MarkRow[]>([]);
   const [openRemarks, setOpenRemarks] = useState<Set<number>>(new Set());
   const [totalOnly, setTotalOnly] = useState(false);
+  const [typingId, setTypingId] = useState<number | null>(null);
   const [studentIndex, setStudentIndex] = useState(0);
   const scroller = useRef<ScrollView>(null);
   const cardTop = useRef(0);
@@ -72,17 +76,41 @@ export default function MarksEntryScreen({ classOptions }: Props) {
   rowsRef.current = rows;
   baselineRef.current = baseline;
 
-  // Opened from an exam (Exams, Enter marks): start on that class, type and exam, once.
-  const shortcut = parseShortcut(useLocalSearchParams<{ class?: string; exam?: string; type?: string }>());
-  const shortcutApplied = useRef(false);
+  // Opened from an exam (Exams or the teacher's Home, Enter marks): start on that class, type and exam. The tab stays
+  // open, so each tap carries its own `at`; a link with the exam alone has its class and type looked up.
+  const params = useLocalSearchParams<{ class?: string; exam?: string; type?: string; at?: string }>();
+  const shortcutKey = params.exam ? `${params.exam}|${params.at ?? ''}` : '';
+  const given = parseShortcut(params);
+  const linkedQ = useScopedQuery('exams', ['one', given.examId], async () =>
+    (await examinationsApi.getExam(given.examId!)).data as ExamLite & { exam_type: number },
+  { enabled: given.examId != null && given.classId == null });
+  const linked = given.classId == null && linkedQ.data
+    ? examShortcutParams({ ...linkedQ.data, session_class: linkedQ.data.session_class ?? null }, options) : null;
+  const shortcut = linked ? parseShortcut(linked) : given;
+  const shortcutApplied = useRef('');
   useEffect(() => {
-    if (shortcutApplied.current || options.length === 0 || shortcut.classId == null) return;
+    if (!shortcutKey || shortcutApplied.current === shortcutKey || options.length === 0 || shortcut.classId == null) return;
     if (!options.some((o) => o.id === shortcut.classId)) return;
-    shortcutApplied.current = true;
-    setClassId(shortcut.classId);
-    if (shortcut.typeId != null) setTypeId(shortcut.typeId);
-    if (shortcut.examId != null) setExamId(shortcut.examId);
-  }, [options, shortcut.classId, shortcut.typeId, shortcut.examId]);
+    shortcutApplied.current = shortcutKey;
+    discardOk().then((ok) => {
+      if (!ok) return;
+      reset('class');
+      setClassId(shortcut.classId);
+      setTypeId(shortcut.typeId);
+      setExamId(shortcut.examId);
+    });
+  }, [shortcutKey, options, shortcut.classId, shortcut.typeId, shortcut.examId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Another session chosen in the header has other classes and exams.
+  const shownYear = useRef(yearId);
+  useEffect(() => {
+    if (shownYear.current === yearId) return;
+    const first = shownYear.current == null;
+    shownYear.current = yearId;
+    if (first) return;
+    reset('class');
+    setClassId(null);
+  }, [yearId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Teachers get their first section pre-selected, as on the web.
   useEffect(() => {
@@ -96,7 +124,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
 
   const examsQ = useScopedQuery('marksExams', [yearId, masterClassId, typeId], async () =>
     listOf<ExamLite>((await examinationsApi.getExams({
-      academic_year: yearId || undefined, class_obj: masterClassId || undefined, exam_type: typeId || undefined, page_size: 9999,
+      academic_year: yearId || undefined, class_obj: masterClassId || undefined, exam_type: typeId || undefined, include_marks_status: true, page_size: 9999,
     })).data),
   { enabled: !!typeId && !!masterClassId, staleTime: 60_000 });
   const exams = useMemo(
@@ -152,6 +180,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
   }, [key, subjectId, savedQ.data, rosterQ.data]);
 
   const dirty = isDirty(rows, baseline);
+  const savedRow = useMemo(() => new Map(baseline.map((r) => [r.studentId, r])), [baseline]);
   const errors = useMemo(() => validateRows(rows, total), [rows, total]);
   const errorCount = Object.keys(errors).length;
   const stats = useMemo(() => summarize(rows, passing), [rows, passing]);
@@ -219,7 +248,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
 
   const save = useMutation({
     mutationFn: async () => {
-      const sent = rowsRef.current;
+      const sent = changedRows(rowsRef.current, baselineRef.current);
       const res = (await examinationsApi.bulkEntryMarks(buildMarksPayload(subjectId!, sent))).data as SaveResult;
       return { forSubject: subjectId!, sent, res };
     },
@@ -262,16 +291,24 @@ export default function MarksEntryScreen({ classOptions }: Props) {
   const saveTotals = async () => {
     const losing = rowsLosingQuestionMarks(rows, baseline);
     if (losing.length > 0) {
-      const names = `${losing.slice(0, 3).map((r) => r.name).join(', ')}${losing.length > 3 ? '…' : ''}`;
       const ok = await confirm({
-        title: 'Remove marks by question?',
-        message: `You changed the total of ${losing.length} student${losing.length === 1 ? '' : 's'} (${names}) whose marks were entered by question. Saving keeps the new total and removes their question marks.`,
-        confirmLabel: 'Save totals', destructive: true,
+        title: 'Delete question marks?', message: losingMessage(losing, baseline),
+        confirmLabel: 'Delete and save totals', cancelLabel: 'Keep question marks', destructive: true,
       });
-      if (!ok) return;
+      if (!ok) {
+        setRows((now) => keepQuestionMarks(now, losing, baselineRef.current));
+        toast.show('Question marks kept, with the old totals. Nothing was saved.', 'info');
+        return;
+      }
     }
     save.mutate();
   };
+
+  // Saves by question only mark the exam's counts old; the last mark of a subject may be the one Announce waits for.
+  const allIn = rows.length > 0 && summarize(baseline, passing).missing === 0;
+  useEffect(() => {
+    if (allIn) void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'marksExams' });
+  }, [allIn, queryClient]);
 
   const changeMode = async (next: boolean) => {
     if (next === totalOnly || !(await discardOk())) return;
@@ -315,6 +352,8 @@ export default function MarksEntryScreen({ classOptions }: Props) {
         onChange={(id) => pick('subject', id)} placeholder={examId && !subjectsQ.isLoading && subjects.length === 0 ? 'No subjects added to this exam' : 'Select subject'}
         disabled={!examId} />
 
+      {year.isPast ? <Text style={styles.note}>You are entering marks for {year.current?.name}, not the current session.</Text> : null}
+      {exam ? <ExamResultsBar exam={exam} unsaved={dirty} canAnnounce={!classOptions} onChanged={() => { void examsQ.refetch(); }} /> : null}
       {exam && subject ? <ScopeBadge scope={scope.classify(exam.class_obj, subject.subject)} /> : null}
       {scheme && !scheme.ready ? (
         <Text style={styles.note}>The questions of this paper do not add up to the exam total of {scheme.total_marks}, so marks by question are not open yet. Fix it on the website: Marks Entry, Edit questions.</Text>
@@ -328,7 +367,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
       ) : null}
       {subject && rows.length > 0 ? (
         <View style={styles.info}>
-          <Text style={styles.infoText}>Total <Text style={styles.bold}>{subject.total_marks}</Text>  ·  Passing <Text style={styles.bold}>{subject.passing_marks}</Text></Text>
+          <Text style={styles.infoText}>Total <Text style={styles.bold}>{subject.total_marks}</Text>  ·  Passing <Text style={styles.bold}>{subject.passing_marks}</Text>{subject.exam_date ? `  ·  ${day(subject.exam_date) || subject.exam_date}` : ''}</Text>
           <Text style={styles.infoSub}>
             {stats.entered} entered  ·  {stats.absent} absent  ·  {stats.missing} to do{stats.failing > 0 ? `  ·  ${stats.failing} failing` : ''}
           </Text>
@@ -370,7 +409,9 @@ export default function MarksEntryScreen({ classOptions }: Props) {
               : <EmptyState title="No students" message="No students are enrolled for this exam." />
           }
           renderItem={({ item }) => {
-            const error = errors[item.studentId];
+            // A lone dot is the start of ".5", so it is not called wrong until the person leaves the box.
+            const error = typingId === item.studentId && item.marks === '.' ? undefined : errors[item.studentId];
+            const hint = questionHint(savedRow.get(item.studentId));
             const result = resultOf(item, passing);
             const remarksOpen = openRemarks.has(item.studentId) || item.remarks !== '';
             return (
@@ -389,7 +430,9 @@ export default function MarksEntryScreen({ classOptions }: Props) {
                     keyboardType="decimal-pad"
                     placeholder={item.isAbsent ? 'Abs' : '—'}
                     placeholderTextColor={Colors.textTertiary}
-                    maxLength={6}
+                    onFocus={() => setTypingId(item.studentId)}
+                    onBlur={() => setTypingId((id) => (id === item.studentId ? null : id))}
+                    maxLength={7}
                     selectTextOnFocus
                     accessibilityLabel={`Marks for ${item.name}`}
                   />
@@ -400,6 +443,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
                   </View>
                 </View>
                 {error ? <Text style={styles.error}>{error}</Text> : null}
+                {hint ? <Text style={styles.roll}>{hint}</Text> : null}
                 {remarksOpen ? (
                   <TextInput
                     style={styles.remarks}

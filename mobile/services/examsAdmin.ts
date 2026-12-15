@@ -141,11 +141,6 @@ export function testActions(e: Pick<ExamRow, 'status' | 'schedule_published_at' 
   };
 }
 
-export function announceHint(e: Pick<ExamRow, 'marks_entered_count' | 'marks_expected_count' | 'status' | 'marks_entry_complete'>): string | null {
-  if (e.status === 'PUBLISHED' || e.marks_entry_complete) return null;
-  return `Announce opens when every mark is in (${e.marks_entered_count ?? 0} of ${e.marks_expected_count ?? 0}).`;
-}
-
 // A test's period follows its subject dates, as on the web's test edit: first to last dated subject.
 export function testPeriod(rows: Array<{ exam_date?: string | null }>): { start_date: string; end_date: string } | null {
   const dates = rows.map((r) => r.exam_date).filter((d): d is string => !!d).sort();

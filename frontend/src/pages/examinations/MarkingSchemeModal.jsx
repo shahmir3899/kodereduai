@@ -166,7 +166,7 @@ export default function MarkingSchemeModal({ paperId = null, examSubject = null,
                 <div key={row.key} className="flex gap-2 items-center">
                   <input className="input w-16 px-2 py-1 text-sm" maxLength={12} value={row.label} aria-label={`Number of row ${index + 1}`} onChange={(e) => edit(index, { label: e.target.value })} />
                   <input className="input flex-1 min-w-0 px-2 py-1 text-sm" maxLength={120} value={row.title} aria-label={`Question in row ${index + 1}`} onChange={(e) => edit(index, { title: e.target.value })} />
-                  <input type="number" min="0" step="0.5" className={`input w-20 px-2 py-1 text-sm ${Number(row.max) > 0 ? '' : 'border-red-400'}`} value={row.max ?? ''} aria-label={`Marks of row ${index + 1}`} onChange={(e) => edit(index, { max: e.target.value })} />
+                  <input type="number" min="0" step="any" className={`input w-20 px-2 py-1 text-sm ${Number(row.max) > 0 ? '' : 'border-red-400'}`} value={row.max ?? ''} aria-label={`Marks of row ${index + 1}`} onChange={(e) => edit(index, { max: e.target.value })} />
                   <button
                     type="button"
                     className="w-8 text-gray-500 hover:text-red-600 disabled:opacity-30"

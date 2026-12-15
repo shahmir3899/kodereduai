@@ -90,12 +90,15 @@ describe('counts', () => {
 
   it('finds exams open for marks and upcoming ones', () => {
     const exams = [
-      { id: 1, name: 'a', status: 'PUBLISHED' }, { id: 2, name: 'b', status: 'SCHEDULED' },
-      { id: 3, name: 'c', status: 'DRAFT' }, { id: 4, name: 'd', status: 'COMPLETED' },
+      { id: 1, name: 'announced', status: 'PUBLISHED', start_date: '2026-12-01', marks_entry_complete: true },
+      { id: 2, name: 'coming', status: 'SCHEDULED', start_date: '2026-12-20' },
+      { id: 3, name: 'all in', status: 'COMPLETED', start_date: '2026-12-05', marks_entry_complete: true },
+      { id: 4, name: 'to do', status: 'COMPLETED', start_date: '2026-12-05' },
+      { id: 5, name: 'started', status: 'SCHEDULED', start_date: '2026-12-15' },
     ];
-    expect(examsAwaitingMarks(exams)).toBe(1);
-    expect(upcomingExams(exams).map((e) => e.id)).toEqual([1, 2]);
-    expect(upcomingExams(exams, 1)).toHaveLength(1);
+    expect(examsAwaitingMarks(exams, '2026-12-15')).toBe(2);
+    expect(upcomingExams(exams, '2026-12-15').map((e) => e.id)).toEqual([4, 5, 2]);
+    expect(upcomingExams(exams, '2026-12-15', 1)).toHaveLength(1);
   });
 
   it('formats minutes', () => {

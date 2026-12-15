@@ -881,6 +881,7 @@ export const examinationsApi = {
   // 200 even when it skips rows it rejects: check `errors` in the body.
   bulkEntryMarks: (data: Record<string, unknown>) =>
     api.post('/api/examinations/marks/bulk_entry/', data),
+  getExam: (id: number) => api.get(`/api/examinations/exams/${id}/`),
   getExams: (params?: Record<string, unknown>) =>
     api.get('/api/examinations/exams/', { params }),
   // Bulk deletes (admin and principal): the server deletes the exams or groups with their subjects and marks.
@@ -910,6 +911,7 @@ export const examinationsApi = {
   unpublishResultsAll: (groupId: number) => api.post(`/api/examinations/exam-groups/${groupId}/unpublish-results-all/`),
   publishExamSchedule: (id: number) => api.post(`/api/examinations/exams/${id}/publish-schedule/`),
   unpublishExamSchedule: (id: number) => api.post(`/api/examinations/exams/${id}/unpublish-schedule/`),
+  getMarksMissing: (id: number) => api.get(`/api/examinations/exams/${id}/marks-missing/`),
   announceExamResults: (id: number) => api.post(`/api/examinations/exams/${id}/announce-results/`),
   unpublishExamResults: (id: number) => api.post(`/api/examinations/exams/${id}/unpublish-results/`),
   // Exam creation (admin and principal): one exam per whole class; the date sheet wizard stays on the web.

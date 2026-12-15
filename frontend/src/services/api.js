@@ -787,6 +787,7 @@ export const examinationsApi = {
 
   // Exams
   getExams: (params) => api.get('/api/examinations/exams/', { params }),
+  getExam: (id) => api.get(`/api/examinations/exams/${id}/`),
   createExam: (data) => api.post('/api/examinations/exams/', data),
   updateExam: (id, data) => api.patch(`/api/examinations/exams/${id}/`, data),
   deleteExam: (id) => api.delete(`/api/examinations/exams/${id}/`),
@@ -796,6 +797,7 @@ export const examinationsApi = {
   bulkTestApply: (data) => api.post('/api/examinations/exams/bulk-test-apply/', data),
   publishExamSchedule: (id) => api.post(`/api/examinations/exams/${id}/publish-schedule/`),
   unpublishExamSchedule: (id) => api.post(`/api/examinations/exams/${id}/unpublish-schedule/`),
+  getMarksMissing: (id) => api.get(`/api/examinations/exams/${id}/marks-missing/`),
   announceExamResults: (id) => api.post(`/api/examinations/exams/${id}/announce-results/`),
   unpublishExamResults: (id) => api.post(`/api/examinations/exams/${id}/unpublish-results/`),
   populateExamSubjects: (id) => api.post(`/api/examinations/exams/${id}/populate-subjects/`),

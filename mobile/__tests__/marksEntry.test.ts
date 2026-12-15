@@ -1,5 +1,5 @@
 import {
-  buildMarkRows, buildMarksPayload, describeRejected, examsForSection, inferSubjectId, isDirty, resultOf,
+  buildMarkRows, buildMarksPayload, changedRows, resultsBar, describeRejected, examsForSection, inferSubjectId, isDirty, resultOf,
   rosterParams, setAbsent, setMarks, setRemarks, sortByRoll, summarize, validateMark, validateRows,
   type ExamLite, type ExamSubjectLite, type MarkRow,
 } from '../services/marksEntry';
@@ -62,13 +62,14 @@ describe('editing', () => {
 
 describe('validation', () => {
   it('accepts blank, whole and two-decimal marks up to the total', () => {
-    for (const ok of ['', '0', '17', '17.5', '17.25', '20']) expect(validateMark(ok, 20)).toBeNull();
+    for (const ok of ['', '0', '17', '17.5', '17.25', '2.1', '2.7', '.5', '2.', '20']) expect(validateMark(ok, 20)).toBeNull();
   });
 
   it('rejects text, negatives, three decimals and marks over the total', () => {
     expect(validateMark('abc', 20)).toBe('Enter a number');
     expect(validateMark('-1', 20)).toBe('Enter a number');
-    expect(validateMark('1.234', 20)).toBe('Enter a number');
+    expect(validateMark('1.234', 20)).toBe('Use at most 2 decimals');
+    expect(validateMark('.', 20)).toBe('Enter a number');
     expect(validateMark('20.5', 20)).toBe('Max 20');
   });
 
@@ -98,7 +99,7 @@ describe('results and summary', () => {
 });
 
 describe('buildMarksPayload', () => {
-  it('sends every row, blanks and absentees as null', () => {
+  it('sends blanks and absentees as null', () => {
     const rows: MarkRow[] = [
       { studentId: 1, name: 'a', roll: '1', marks: '17.5', isAbsent: false, remarks: 'ok' },
       { studentId: 2, name: 'b', roll: '2', marks: '', isAbsent: false, remarks: '' },
@@ -112,6 +113,21 @@ describe('buildMarksPayload', () => {
         { student_id: 3, marks_obtained: null, is_absent: true, remarks: '' },
       ],
     });
+  });
+
+  it('only the rows that changed are sent, so another person\'s marks are not undone', () => {
+    const base = buildMarkRows(roster, []);
+    expect(changedRows(base, base)).toEqual([]);
+    expect(changedRows(setMarks(base, 1, '12'), base).map((r) => r.studentId)).toEqual([1]);
+  });
+
+  it('Announce opens when every mark of the exam is in and nothing is unsaved', () => {
+    const exam = { id: 1, name: 'Mid', class_obj: 1, academic_year: 1, status: 'COMPLETED', marks_entered_count: 3, marks_expected_count: 4 };
+    expect(resultsBar(exam, false)).toMatchObject({ announced: false, ready: false, progress: '3 of 4' });
+    const full = { ...exam, marks_entry_complete: true };
+    expect(resultsBar(full, true)).toMatchObject({ ready: false, hint: 'Save your marks first, then announce.' });
+    expect(resultsBar(full, false)).toMatchObject({ ready: true, hint: '' });
+    expect(resultsBar({ ...full, status: 'PUBLISHED' }, false).announced).toBe(true);
   });
 
   it('names the students the server rejected', () => {

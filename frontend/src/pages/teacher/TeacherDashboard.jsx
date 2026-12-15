@@ -19,6 +19,8 @@ import useNow from '../../hooks/useNow'
 import {
   findPeriod, matchAssignment, sectionParams, manualEntryClassId,
   assignmentLabel, countOf, buildTeacherAttentionItems,
+  dashboardExams,
+  needsMarks,
 } from './teacherDashboardUtils'
 
 const DAY_NAMES = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']
@@ -168,7 +170,8 @@ export default function TeacherDashboard() {
     queryKey: ['teacherExams', ayId],
     queryFn: () => examinationsApi.getExams({
       ...(ayId && { academic_year: ayId }),
-      page_size: 10,
+      page_size: 100,
+      include_marks_status: true,
     }),
     enabled: examsOn,
   })
@@ -189,10 +192,10 @@ export default function TeacherDashboard() {
   const heroRow = heroAssignment ? rows.find((r) => r.assignment.id === heroAssignment.id) : null
 
   const upcomingExams = useMemo(
-    () => allExams.filter((e) => e.status === 'SCHEDULED' || e.status === 'PUBLISHED').slice(0, 5),
-    [allExams],
+    () => dashboardExams(allExams, todayDate),
+    [allExams, todayDate],
   )
-  const examsAwaitingMarks = allExams.filter((e) => e.status === 'PUBLISHED').length
+  const examsAwaitingMarks = allExams.filter((e) => needsMarks(e, todayDate)).length
 
   const lessonPlanStats = useMemo(() => {
     const total = weekPlans.length
@@ -385,7 +388,7 @@ export default function TeacherDashboard() {
                       }`}>
                         {exam.status}
                       </span>
-                      {exam.status === 'PUBLISHED' && (
+                      {needsMarks(exam, todayDate) && (
                         <Link to={`/academics/marks-entry?exam=${exam.id}`} className="text-xs text-sky-600 hover:text-sky-700 font-medium">
                           Enter Marks
                         </Link>

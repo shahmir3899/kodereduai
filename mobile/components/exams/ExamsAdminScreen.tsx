@@ -11,7 +11,7 @@ import { useRefreshControl } from '../../hooks/useRefreshControl';
 import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { feeClassOptions } from '../../services/feeStructure';
 import {
-  announceHint, bulkDeleteDone, datesPill, toggleId, buildExamPayload, emptyExamForm, EDITABLE_STATUSES, EXAM_FILTERS, examShortcutParams, examToForm, isRemoved, marksProgress,
+  bulkDeleteDone, datesPill, toggleId, buildExamPayload, emptyExamForm, EDITABLE_STATUSES, EXAM_FILTERS, examShortcutParams, examToForm, isRemoved, marksProgress,
   populateText, reactivatePayload, resultsPill, testActions, validateExam, workingStatusText,
   type ExamForm, type ExamRow,
 } from '../../services/examsAdmin';
@@ -31,6 +31,7 @@ import FormSheet from '../inventory/FormSheet';
 import ExamSubjectsEditor from './ExamSubjectsEditor';
 import BulkDeleteSheet from './BulkDeleteSheet';
 import ExamGroupsScreen from './ExamGroupsScreen';
+import MarksStatusLine from './MarksStatusLine';
 import StatusPill from '../ui/StatusPill';
 import { Colors, FontSize, Spacing, BorderRadius, GlyphSize } from '../../constants/colors';
 import AppList from '../ui/AppList';
@@ -157,7 +158,8 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
     const params = examShortcutParams(e, sections);
     if (!params) { toast.error('This exam\'s class has no section to open.'); return; }
     setEditing(null);
-    router.push({ pathname: route, params } as unknown as Href);
+    // These tabs stay open: `at` makes a second tap count as a new request.
+    router.push({ pathname: route, params: { ...params, at: String(Date.now()) } } as unknown as Href);
   };
 
   const remove = async (e: ExamRow) => {
@@ -238,7 +240,6 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
     const isSingle = view !== 'all'; // a card of its own, so it is published from here
     const t = testActions(e);
     const working = workingStatusText(e);
-    const hint = isSingle && !readOnly ? announceHint(e) : null;
     const dates = datesPill(e);
     return (
       <RecordCard
@@ -262,7 +263,7 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
                   : <Button title="Announce results" size="sm" style={styles.half} disabled={pubBusy || !t.canAnnounce} onPress={() => testAction(e, 'announce')} />}
               </View>
             ) : null}
-            {hint ? <Text style={styles.sub}>{hint}</Text> : null}
+            {isSingle && !selecting && !isRemoved(e) && !t.noSubjects ? <MarksStatusLine exam={e} canList={!readOnly} /> : null}
             {readOnly && open === e.id ? <SubjectLines examId={e.id} /> : null}
           </View>
         }

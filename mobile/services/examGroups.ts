@@ -1,11 +1,14 @@
 // Exam groups, the date sheet and publishing: port of the web Exams page (DateSheetModal and the
 // publish buttons). Pure logic, no React Native imports, so Jest can load it.
 
+import { groupReadyText } from './marksStatus';
+
 export interface GroupExam {
   id: number;
   class_name?: string | null;
   status: string;
   schedule_published_at?: string | null;
+  subjects_count?: number;
   marks_entered_count?: number;
   marks_expected_count?: number;
   marks_entry_complete?: boolean;
@@ -78,14 +81,14 @@ export function weightText(w: string | number | null | undefined): string | null
   return Number.isFinite(n) ? `${n}%` : null;
 }
 
-// "Marks complete: 3/9 classes, ready classes can be announced now". Hidden once every class is announced.
+// "Marks complete: 1/2 classes. Ready: Class 1. Not ready: Prep." Hidden once every class is announced.
 export function marksCompleteLine(exams: GroupExam[] = []): { text: string; tone: 'warning' | 'success' } | null {
   if (exams.length === 0 || exams.every((e) => e.status === 'PUBLISHED')) return null;
   const pending = exams.filter((e) => e.status !== 'PUBLISHED' && !e.marks_entry_complete);
-  const ready = exams.filter((e) => e.status !== 'PUBLISHED' && e.marks_entry_complete);
-  const head = `Marks complete: ${exams.length - pending.length}/${exams.length} classes`;
-  if (pending.length === 0) return { text: `${head}, ready to announce`, tone: 'success' };
-  return { text: `${head}, ${ready.length > 0 ? 'ready classes can be announced now' : 'enter marks to announce results'}`, tone: 'warning' };
+  return {
+    text: `Marks complete: ${exams.length - pending.length}/${exams.length} classes. ${groupReadyText(exams)}`,
+    tone: pending.length === 0 ? 'success' : 'warning',
+  };
 }
 
 // Results out for some classes only: name the ones still pending.

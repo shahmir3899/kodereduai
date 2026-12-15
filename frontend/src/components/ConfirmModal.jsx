@@ -53,7 +53,7 @@ const VARIANTS = {
   },
 }
 
-function ConfirmModalUI({ show, title, message, variant = 'danger', confirmLabel, pendingLabel, isPending, onConfirm, onCancel }) {
+function ConfirmModalUI({ show, title, message, variant = 'danger', confirmLabel, cancelLabel = 'Cancel', pendingLabel, isPending, onConfirm, onCancel }) {
   if (!show) return null
   const v = VARIANTS[variant] || VARIANTS.danger
   return (
@@ -67,13 +67,13 @@ function ConfirmModalUI({ show, title, message, variant = 'danger', confirmLabel
             {variant === 'danger' && <p className="text-sm text-gray-500 dark:text-gray-400">This action cannot be undone.</p>}
           </div>
         </div>
-        <p className="text-sm text-gray-600 dark:text-gray-300 mb-5">{message}</p>
+        <p className="text-sm text-gray-600 dark:text-gray-300 mb-5 whitespace-pre-line">{message}</p>
         <div className="flex gap-3">
           <button
             onClick={onCancel}
             className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 text-sm font-medium text-gray-700 dark:text-gray-200"
           >
-            Cancel
+            {cancelLabel}
           </button>
           <button
             onClick={onConfirm}
@@ -123,6 +123,7 @@ export function useConfirmModal() {
       message={state?.message}
       variant={state?.variant}
       confirmLabel={state?.confirmLabel}
+      cancelLabel={state?.cancelLabel}
       pendingLabel={state?.pendingLabel}
       isPending={pending}
       onConfirm={handleConfirm}

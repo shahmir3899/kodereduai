@@ -8,13 +8,13 @@ import { useScopedQuery } from './useScopedQuery';
 
 // Publishing changes what students, parents and teachers can see, so every list that shows exams,
 // results or report cards is refreshed afterwards.
-const ROOTS = ['examGroups', 'examsAdmin', 'exams', 'results', 'reportCard', 'dateSheet', 'calendarEntries', 'calendarMonth'];
+const ROOTS = ['examGroups', 'examsAdmin', 'exams', 'marksExams', 'results', 'reportCard', 'dateSheet', 'calendarEntries', 'calendarMonth'];
 const refreshAll = (qc: ReturnType<typeof useQueryClient>) =>
   ROOTS.forEach((root) => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === root }));
 
 // Saved marks decide whether results can be announced and what results and report cards show.
 // `later` only marks the lists old, for saves that come one student at a time: they reload when next opened.
-const MARKS_ROOTS = ['examGroups', 'examsAdmin', 'exams', 'examResults', 'reportCard'];
+const MARKS_ROOTS = ['examGroups', 'examsAdmin', 'exams', 'examResults', 'reportCard', 'marksExams', 'teacherExams'];
 export const refreshAfterMarks = (qc: ReturnType<typeof useQueryClient>, later = false) =>
   MARKS_ROOTS.forEach((root) => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === root, refetchType: later ? 'none' : 'active' }));
 

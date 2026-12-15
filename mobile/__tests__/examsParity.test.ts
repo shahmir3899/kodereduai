@@ -2,7 +2,7 @@
 // the status dropdown without Published, test actions and dates, group card lines, Papers, the date
 // sheet's "+ Add day" and the wizard's new exam type.
 import {
-  EDITABLE_STATUSES, EXAM_FILTERS, announceHint, datesPill, examListParams, resultsPill, subjectSchedulePayload, subjectToForm,
+  EDITABLE_STATUSES, EXAM_FILTERS, datesPill, examListParams, resultsPill, subjectSchedulePayload, subjectToForm,
   testActions, testPeriod, validateSubjectSchedule, workingStatusText,
 } from '../services/examsAdmin';
 import {
@@ -49,10 +49,6 @@ describe('tests (ungrouped exams)', () => {
   it('warns when a test has no subjects', () => {
     expect(testActions({ ...base, subjects_count: 0 }).noSubjects).toBe(true);
   });
-  it('explains why announce is off', () => {
-    expect(announceHint({ status: 'COMPLETED', marks_entry_complete: false, marks_entered_count: 5, marks_expected_count: 9 })).toMatch(/5 of 9/);
-    expect(announceHint({ status: 'PUBLISHED', marks_entry_complete: false })).toBeNull();
-  });
   it('takes the period from the first and last dated subject', () => {
     expect(testPeriod([{ exam_date: '2026-12-09' }, { exam_date: null }, { exam_date: '2026-12-03' }])).toEqual({ start_date: '2026-12-03', end_date: '2026-12-09' });
     expect(testPeriod([{ exam_date: null }])).toBeNull();
@@ -72,9 +68,9 @@ describe('group card lines (same rules as the web)', () => {
   const ex = (status: string, complete: boolean, name = 'C'): GroupExam => ({ id: Math.random(), status, marks_entry_complete: complete, class_name: name });
   it('counts classes with marks complete and says what can happen', () => {
     expect(marksCompleteLine([ex('COMPLETED', true), ex('COMPLETED', false), ex('COMPLETED', false)]))
-      .toEqual({ text: 'Marks complete: 1/3 classes, ready classes can be announced now', tone: 'warning' });
-    expect(marksCompleteLine([ex('COMPLETED', false)])?.text).toMatch(/enter marks/);
-    expect(marksCompleteLine([ex('COMPLETED', true)])).toEqual({ text: 'Marks complete: 1/1 classes, ready to announce', tone: 'success' });
+      .toEqual({ text: 'Marks complete: 1/3 classes. Ready: C. Not ready: C, C.', tone: 'warning' });
+    expect(marksCompleteLine([ex('COMPLETED', false)])?.text).toBe('Marks complete: 0/1 classes. Not ready: C.');
+    expect(marksCompleteLine([ex('COMPLETED', true)])).toEqual({ text: 'Marks complete: 1/1 classes. Ready: C.', tone: 'success' });
     expect(marksCompleteLine([ex('PUBLISHED', true)])).toBeNull();
   });
   it('names pending classes when results are out for some', () => {

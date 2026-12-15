@@ -67,11 +67,20 @@ class TestMarks:
 
     @pytest.mark.parametrize('marks, message', [
         ({'a': 61, 'b': 1}, 'Question 1: marks must be between 0 and 60'), ({'a': -1}, 'between'), ({'a': 'x'}, 'number'),
-        ({'a': 'NaN'}, 'number'), ({'z': 1}, 'changed'), ([1], 'could not be read'),
+        ({'a': 'NaN'}, 'number'), ({'a': 2.125, 'b': 1}, 'Question 1: Use at most 2 decimals'), ({'z': 1}, 'changed'), ([1], 'could not be read'),
     ])
     def test_wrong_marks_are_refused(self, api, ctx, marks, message):
         body = enter(api, ctx, question_marks=marks)
         assert message in body['errors'][0]['error'] and not StudentMark.objects.filter(exam_subject=ctx['exam_subject']).exists()
+
+    def test_decimals_are_kept_as_typed(self, api, ctx):
+        enter(api, ctx, question_marks={'a': 2.1, 'b': 2.7})
+        assert mark(ctx).question_marks == {'a': 2.1, 'b': 2.7} and str(mark(ctx).marks_obtained) == '4.80'
+        enter(api, ctx, marks_obtained=2.25)
+        assert str(mark(ctx).marks_obtained) == '2.25'
+        for wrong, message in [(2.125, '2 decimals'), ('x', 'number')]:
+            assert message in enter(api, ctx, marks_obtained=wrong)['errors'][0]['error']
+        assert str(mark(ctx).marks_obtained) == '2.25'
 
     def test_refused_until_the_questions_add_up(self, api, ctx):
         ctx['exam_subject'].total_marks = 90

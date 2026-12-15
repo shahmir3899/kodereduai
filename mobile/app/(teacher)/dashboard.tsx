@@ -10,10 +10,11 @@ import {
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import { usePrefetchNext } from '../../hooks/usePrefetchNext';
 import { day } from '../../services/dates';
+import { todayString } from '../../services/attendanceEntry';
 import { dayCodeFor, entriesForDay, formatSlotTime } from '../../services/teacher';
 import {
   assignmentLabel, attendanceClassId, buildTeacherAttention, examsAwaitingMarks, findPeriod, isPending,
-  badgeLabel, matchAssignment, minutesLabel, periodSubtitle, planIsDone, shortDate, studentsAtRiskCount, upcomingExams, weekPlanStats, type WeekPlan,
+  badgeLabel, matchAssignment, minutesLabel, periodSubtitle, planIsDone, shortDate, studentsAtRiskCount, needsMarks, upcomingExams, weekPlanStats, type WeekPlan,
 } from '../../services/teacherDashboard';
 import Card from '../../components/ui/Card';
 import AttentionCard from '../../components/ui/AttentionCard';
@@ -79,8 +80,9 @@ export default function TeacherDashboard() {
   const needsMarking = (r: (typeof rows)[number]) => isPending(r) && !off.isClassOff(r.assignment);
   const heroRow = heroAssignment ? rows.find((r) => r.assignment.id === heroAssignment.id) : undefined;
 
+  const todayKey = todayString();
   const allExams = exams.data ?? [];
-  const upcoming = upcomingExams(allExams);
+  const upcoming = upcomingExams(allExams, todayKey);
   const riskData = risk.data;
 
   const go = (route?: string, params?: Record<string, string | number>) =>
@@ -91,7 +93,7 @@ export default function TeacherDashboard() {
     isOffDay: off.isOffDay,
     pendingAttendanceClasses: rows.filter(needsMarking).length,
     submissionsToGrade: submissions.data?.count ?? null,
-    examsAwaitingMarks: examsAwaitingMarks(allExams),
+    examsAwaitingMarks: examsAwaitingMarks(allExams, todayKey),
     studentsAtRisk: studentsAtRiskCount(riskData),
     routes: {
       attendance: routeFor('teacher', '/attendance/manual-entry'),
@@ -143,7 +145,7 @@ export default function TeacherDashboard() {
     { label: 'Attendance', icon: 'checkbox-outline' as IconName, route: attendanceRoute, show: attendanceOn, badge: off.isOffDay ? 0 : rows.filter(needsMarking).length },
     { label: 'Timetable', icon: 'time-outline' as IconName, route: routeFor('teacher', '/academics/timetable'), show: true, badge: 0 },
     { label: 'Lesson Plans', icon: 'book-outline' as IconName, route: routeFor('teacher', '/academics/lesson-plans'), show: academicsOn, badge: 0 },
-    { label: 'Marks', icon: 'create-outline' as IconName, route: routeFor('teacher', '/academics/marks-entry'), show: examsOn, badge: examsAwaitingMarks(allExams) },
+    { label: 'Marks', icon: 'create-outline' as IconName, route: routeFor('teacher', '/academics/marks-entry'), show: examsOn, badge: examsAwaitingMarks(allExams, todayKey) },
     { label: 'Assignments', icon: 'document-text-outline' as IconName, route: routeFor('teacher', '/academics/assignments'), show: academicsOn, badge: submissions.data?.count ?? 0 },
     { label: 'Collect Fees', icon: 'cash-outline' as IconName, route: routeFor('teacher', '/finance/fees/collect'), show: isModuleEnabled('finance'), badge: 0 },
     { label: 'My Leave', icon: 'calendar-outline' as IconName, route: routeFor('teacher', '/hr/leave'), show: isModuleEnabled('hr'), badge: 0 },
@@ -232,7 +234,7 @@ export default function TeacherDashboard() {
 
       {upcoming.length > 0 ? (
         <>
-          <Text style={styles.section}>Upcoming exams</Text>
+          <Text style={styles.section}>Exams and marks</Text>
           {upcoming.map((e) => (
             <Card key={e.id} style={styles.section2}>
               <View style={{ flex: 1 }}>
@@ -240,9 +242,9 @@ export default function TeacherDashboard() {
                 <Text style={styles.cls} numberOfLines={1}>{e.class_name}{e.start_date ? `  ·  ${day(e.start_date) || e.start_date}` : ''}</Text>
               </View>
               <StatusPill label={e.status} tone={e.status === 'PUBLISHED' ? 'success' : 'info'} />
-              {e.status === 'PUBLISHED' && examsOn && routeFor('teacher', '/academics/marks-entry') ? (
+              {needsMarks(e, todayKey) && examsOn && routeFor('teacher', '/academics/marks-entry') ? (
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Enter marks for ${e.name}`} hitSlop={8} style={styles.enter}
-                  onPress={() => go(routeFor('teacher', '/academics/marks-entry'), { exam: e.id })}>
+                  onPress={() => go(routeFor('teacher', '/academics/marks-entry'), { exam: e.id, at: Date.now() })}>
                   <Text style={styles.link}>Enter marks</Text>
                 </TouchableOpacity>
               ) : null}

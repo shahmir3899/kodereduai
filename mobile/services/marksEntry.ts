@@ -22,8 +22,21 @@ export interface SavedMark {
   is_absent: boolean;
   remarks?: string | null;
 }
-export interface ExamSubjectLite { id: number; subject: number; subject_name: string; total_marks: number | string; passing_marks: number | string; has_marking_scheme?: boolean }
-export interface ExamLite { id: number; name: string; is_test?: boolean; class_obj: number; session_class?: number | null; academic_year: number }
+export interface ExamSubjectLite { id: number; subject: number; subject_name: string; total_marks: number | string; passing_marks: number | string; exam_date?: string | null; has_marking_scheme?: boolean }
+export interface ExamLite { id: number; name: string; is_test?: boolean; class_obj: number; session_class?: number | null; academic_year: number;
+  class_name?: string; exam_type?: number; status?: string;
+  marks_entered_count?: number; marks_expected_count?: number; marks_entry_complete?: boolean }
+
+// The line under the pickers: progress over all the exam's subjects, and whether its results can be announced.
+export function resultsBar(exam: ExamLite, unsaved: boolean) {
+  const complete = !!exam.marks_entry_complete;
+  return {
+    announced: exam.status === 'PUBLISHED',
+    progress: `${exam.marks_entered_count ?? 0} of ${exam.marks_expected_count ?? 0}`,
+    ready: complete && !unsaved,
+    hint: !complete ? 'Opens when every mark is in.' : unsaved ? 'Save your marks first, then announce.' : '',
+  };
+}
 
 // Numeric roll first (ascending), then text rolls, and students with no roll last.
 export function sortByRoll<T extends { roll: string }>(rows: T[]): T[] {
@@ -90,11 +103,12 @@ export function setRemarks(rows: MarkRow[], studentId: number, remarks: string):
   return rows.map((r) => (r.studentId === studentId ? { ...r, remarks } : r));
 }
 
-// null when fine. Up to two decimals, like the web's step of 0.01; blank is allowed (not entered yet).
+// null when fine. Any decimal up to 2 places (2.1, 2.25, .5), as on the web; blank is allowed (not entered yet).
 export function validateMark(text: string, total: number): string | null {
   const t = text.trim();
   if (t === '') return null;
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return 'Enter a number';
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return 'Enter a number';
+  if (/\.\d{3}/.test(t)) return 'Use at most 2 decimals';
   if (Number(t) > total) return `Max ${total}`;
   return null;
 }
@@ -135,6 +149,12 @@ const questionsKey = (r: MarkRow) => JSON.stringify(Object.entries(r.questions ?
 export const rowChanged = (r: MarkRow, b: MarkRow): boolean =>
   b.marks !== r.marks || b.isAbsent !== r.isAbsent || b.remarks !== r.remarks || questionsKey(b) !== questionsKey(r);
 
+// Only these are sent: sending the whole class undid marks another person had entered since the screen was opened.
+export function changedRows(rows: MarkRow[], baseline: MarkRow[]): MarkRow[] {
+  const was = new Map(baseline.map((r) => [r.studentId, r]));
+  return rows.filter((r) => { const b = was.get(r.studentId); return !b || rowChanged(r, b); });
+}
+
 export function isDirty(rows: MarkRow[], baseline: MarkRow[]): boolean {
   if (rows.length !== baseline.length) return true;
   const was = new Map(baseline.map((r) => [r.studentId, r]));
@@ -144,7 +164,7 @@ export function isDirty(rows: MarkRow[], baseline: MarkRow[]): boolean {
   });
 }
 
-// Every row is sent, blank ones as null, which is what the web does.
+// `rows` are the changed ones (changedRows); blank ones go as null.
 export function buildMarksPayload(examSubjectId: number, rows: MarkRow[]) {
   return {
     exam_subject_id: examSubjectId,

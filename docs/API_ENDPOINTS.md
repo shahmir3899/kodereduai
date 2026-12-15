@@ -307,10 +307,11 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | GET | /api/examinations/exams/{id}/class_summary/ | | |
 | GET/POST | /api/examinations/exam-subjects/ | exam, class_obj | Includes `has_marking_scheme` |
 | GET/POST/DELETE | /api/examinations/exam-subjects/{id}/marking-scheme/ | | The questions marks are entered for. POST {rows: [{key?, label, title, max}], paper?}. 400 if a question that has marks is removed or its maximum set below a given mark. Same people as marks entry |
+| GET | /api/examinations/exams/{id}/marks-missing/ | | Why Announce Results is off: `{exam, missing_count, expected_count, subjects: [{exam_subject, subject_name, missing_count, students: [{id, name, questions_blank}]}]}`. At most 5 students per subject, half-filled ones first. Same people as results; a teacher gets only their own subjects and sections |
 | GET | /api/examinations/exam-subjects/{id}/marks-roster/ | | Students whose marks the user may enter for this subject: id, name, roll_number |
 | GET/POST | /api/examinations/marks/ | exam_subject, student | |
 | GET | /api/examinations/marks/my-classes/ | academic_year | A teacher's classes for marks entry (class teacher or subject teacher): id, name, section, grade_level, session_class_ids (null = whole class). Empty for other roles |
-| POST | /api/examinations/marks/bulk_entry/ | | Body: {exam_subject_id, marks: [{student_id, marks_obtained or question_marks {key: marks}, is_absent, remarks}]}. 200 even when rows are refused: see `errors` |
+| POST | /api/examinations/marks/bulk_entry/ | | Body: {exam_subject_id, marks: [{student_id, marks_obtained or question_marks {key: marks}, is_absent, remarks}]}. Send only the changed students; the others are left as they are. Marks have at most 2 decimals; a third is refused, not rounded. 200 even when rows are refused: see `errors` |
 | GET | /api/examinations/marks/by_student/ | student_id | |
 | GET | /api/examinations/marks/download_template/ | exam_subject_id, by_question=1 | by_question adds one column per question |
 | GET/POST | /api/examinations/grade-scales/ | | |

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { OffDaySwitches } from './ExamOffDays'
 import { useState, useEffect, useMemo } from 'react'
 import Modal from '../../components/ui/Modal'
@@ -18,6 +19,8 @@ import ExamPaperStatusModal, { PaperCell, useExamPaperStatus } from './ExamPaper
 import FailThresholdExplainer from './FailThresholdExplainer'
 import BulkTestModal from './BulkTestModal'
 import ClearMarksModal from './ClearMarksModal'
+import MarksStatusLine from './MarksStatusLine'
+import { groupReadyText } from './marksStatus'
 import { useConfirmModal } from '../../components/ConfirmModal'
 import Spinner from '../../components/ui/Spinner'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
@@ -1492,10 +1495,8 @@ export default function ExamsPage() {
                           )}
                           {resultsState !== 'all' && exams.length > 0 && (
                             <p className={`text-xs mt-1 ${examsPendingMarks.length > 0 ? 'text-amber-700' : 'text-green-700'}`}>
-                              Marks complete: {exams.length - examsPendingMarks.length}/{exams.length} classes
-                              {examsPendingMarks.length > 0
-                                ? (readyExams.length > 0 ? ' — ready classes can be announced now' : ' — enter marks to announce results')
-                                : ' — ready to announce'}
+                              Marks complete: {exams.length - examsPendingMarks.length}/{exams.length} classes. {groupReadyText(exams, getExamClassLabel)}
+                              {!isExpanded && examsPendingMarks.some(e => e.marks_entered_count > 0) && ' Open the exam to see what is missing.'}
                             </p>
                           )}
                         </div>
@@ -1538,7 +1539,7 @@ export default function ExamsPage() {
                                 const ok = await confirm({ title: 'Announce Results', message, variant: 'warning', confirmLabel: 'Announce Results' })
                                 if (ok) announceResultsAllMut.mutate(group.id)
                               }}
-                              className="text-xs px-2 py-1 text-green-600 hover:bg-green-50 rounded disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="text-xs px-2 py-1 text-green-600 hover:bg-green-50 rounded disabled:text-gray-400 disabled:hover:bg-transparent disabled:cursor-not-allowed"
                               disabled={!canAnnounceResults || announceResultsAllMut.isPending}
                             >
                               {examsPendingMarks.length > 0 && readyExams.length > 0
@@ -1623,8 +1624,10 @@ export default function ExamsPage() {
                                               <PublishBadge label="Results" onText="Announced" offText="Not announced" done={exam.status === 'PUBLISHED' ? 1 : 0} total={1} onClass="bg-purple-100 text-purple-700" />
                                             </div>
                                           )}
+                                          {isSchoolAdmin && <MarksStatusLine exam={exam} className="mt-1 flex flex-col items-center" />}
                                         </td>
                                         <td className="px-4 py-2 text-right">
+                                          {isSchoolAdmin && exam.is_active && (<Link to={`/academics/marks-entry?exam=${exam.id}`} className="text-xs text-primary-600 hover:underline mr-2">Enter Marks</Link>)}
                                           <button onClick={() => openView(exam)} className="text-xs text-gray-600 hover:underline mr-2">View</button>
                                           {isSchoolAdmin && (<>
                                           <button onClick={() => openEdit(exam)} className="text-xs text-primary-600 hover:underline mr-2">Edit</button>
@@ -1649,9 +1652,8 @@ export default function ExamsPage() {
                                               ) : (
                                                 <button
                                                   onClick={async () => { const ok = await confirm({ title: 'Announce Results', message: 'Announce this exam\'s results? Results will become visible.', variant: 'warning', confirmLabel: 'Announce Results' }); if (ok) announceResultsMut.mutate(exam.id) }}
-                                                  className="text-xs text-green-600 hover:underline mr-2 disabled:opacity-40 disabled:pointer-events-none disabled:no-underline"
+                                                  className="text-xs text-green-600 hover:underline mr-2 disabled:text-gray-400 disabled:pointer-events-none disabled:no-underline"
                                                   disabled={!exam.marks_entry_complete}
-                                                  title={!exam.marks_entry_complete ? `Marks not fully entered yet (${exam.marks_entered_count}/${exam.marks_expected_count})` : undefined}
                                                 >Announce Results</button>
                                               )}
                                             </>
@@ -1687,11 +1689,10 @@ export default function ExamsPage() {
                                           <PublishBadge label="Results" onText="Announced" offText="Not announced" done={exam.status === 'PUBLISHED' ? 1 : 0} total={1} onClass="bg-purple-100 text-purple-700" />
                                         </div>
                                       )}
-                                      {exam.is_active && exam.status !== 'PUBLISHED' && !exam.marks_entry_complete && (
-                                        <p className="text-[11px] text-amber-700 mt-1">Marks {exam.marks_entered_count}/{exam.marks_expected_count} — not ready to announce</p>
-                                      )}
+                                      {isSchoolAdmin && <MarksStatusLine exam={exam} className="mt-1" />}
                                     </div>
                                     <div className="flex gap-2 flex-wrap justify-end">
+                                      {isSchoolAdmin && exam.is_active && (<Link to={`/academics/marks-entry?exam=${exam.id}`} className="text-xs text-primary-600 hover:underline">Enter Marks</Link>)}
                                       <button onClick={() => openView(exam)} className="text-xs text-gray-600 hover:underline">View</button>
                                       {isSchoolAdmin && (<>
                                       <button onClick={() => openEdit(exam)} className="text-xs text-primary-600 hover:underline">Edit</button>
@@ -1706,7 +1707,7 @@ export default function ExamsPage() {
                                         ) : (
                                           <button
                                             onClick={async () => { const ok = await confirm({ title: 'Announce Results', message: 'Announce this exam\'s results? Results will become visible.', variant: 'warning', confirmLabel: 'Announce Results' }); if (ok) announceResultsMut.mutate(exam.id) }}
-                                            className="text-xs text-green-600 hover:underline disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
+                                            className="text-xs text-green-600 hover:underline disabled:text-gray-400 disabled:cursor-not-allowed disabled:no-underline"
                                             disabled={!exam.marks_entry_complete}
                                           >Announce Results</button>
                                         )}
@@ -1836,8 +1837,10 @@ export default function ExamsPage() {
                           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${exam.is_active ? (STATUS_STYLES[exam.status] || 'bg-gray-100') : 'bg-gray-100 text-gray-500'}`}>
                             {exam.is_active ? exam.status.replace('_', ' ') : 'Inactive'}
                           </span>
+                          {isSchoolAdmin && <MarksStatusLine exam={exam} className="mt-1 flex flex-col items-center" />}
                         </td>
                         <td className="px-4 py-2 text-right">
+                          {isSchoolAdmin && exam.is_active && (<Link to={`/academics/marks-entry?exam=${exam.id}`} className="text-xs text-primary-600 hover:underline mr-2">Enter Marks</Link>)}
                           <button onClick={() => openView(exam)} className="text-xs text-gray-600 hover:underline mr-2">View</button>
                           {isSchoolAdmin && (<>
                           <button onClick={() => openEdit(exam)} className="text-xs text-primary-600 hover:underline mr-2">Edit</button>
@@ -1862,9 +1865,8 @@ export default function ExamsPage() {
                               ) : (
                                 <button
                                   onClick={async () => { const ok = await confirm({ title: 'Announce Results', message: 'Announce this exam\'s results? Results will become visible.', variant: 'warning', confirmLabel: 'Announce Results' }); if (ok) announceResultsMut.mutate(exam.id) }}
-                                  className="text-xs text-green-600 hover:underline mr-2 disabled:opacity-40 disabled:pointer-events-none disabled:no-underline"
+                                  className="text-xs text-green-600 hover:underline mr-2 disabled:text-gray-400 disabled:pointer-events-none disabled:no-underline"
                                   disabled={!exam.marks_entry_complete}
-                                  title={!exam.marks_entry_complete ? `Marks not fully entered yet (${exam.marks_entered_count}/${exam.marks_expected_count})` : undefined}
                                 >Announce Results</button>
                               )}
                             </>
@@ -1914,7 +1916,9 @@ export default function ExamsPage() {
                         <>{exam.subjects_count} subjects</>
                       )}
                     </p>
+                    {isSchoolAdmin && <MarksStatusLine exam={exam} className="mb-2" />}
                     <div className="flex gap-2">
+                      {isSchoolAdmin && exam.is_active && (<Link to={`/academics/marks-entry?exam=${exam.id}`} className="text-xs text-primary-600 hover:underline">Enter Marks</Link>)}
                       <button onClick={() => openView(exam)} className="text-xs text-gray-600 hover:underline">View</button>
                       {isSchoolAdmin && (<>
                       <button onClick={() => openEdit(exam)} className="text-xs text-primary-600 hover:underline">Edit</button>
@@ -1930,9 +1934,8 @@ export default function ExamsPage() {
                           ) : (
                             <button
                               onClick={async () => { const ok = await confirm({ title: 'Announce Results', message: 'Announce this exam\'s results? Results will become visible.', variant: 'warning', confirmLabel: 'Announce Results' }); if (ok) announceResultsMut.mutate(exam.id) }}
-                              className="text-xs text-green-600 hover:underline disabled:opacity-40 disabled:pointer-events-none disabled:no-underline"
+                              className="text-xs text-green-600 hover:underline disabled:text-gray-400 disabled:pointer-events-none disabled:no-underline"
                               disabled={!exam.marks_entry_complete}
-                              title={!exam.marks_entry_complete ? `Marks not fully entered yet (${exam.marks_entered_count}/${exam.marks_expected_count})` : undefined}
                             >Announce Results</button>
                           )}
                         </>

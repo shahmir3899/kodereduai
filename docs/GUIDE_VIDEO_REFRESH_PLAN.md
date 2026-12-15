@@ -74,7 +74,7 @@ New ids need `guide_meta.py` (creates `planned` entries), then `ready` after pub
 |---|---|---|
 | `ch2-step-3-add-students` | 2.3 | ~720 lines: bulk delete, parent links drawer, bulk import. |
 | `ch19-creating-student-user-accounts` | 19.3 | Same page as 2.3. |
-| `ch6-step-4-enter-marks` | 6.4 | ~660 lines: marks by question, marking scheme. |
+| `ch6-step-4-enter-marks` | 6.4 | ~660 lines: marks by question, marking scheme. Record after `MARKS_ENTRY_PARITY_PLAN.md` is deployed (Announce Results, counts, remarks by question). |
 
 ### R5 - HR and LMS (re-record)
 | Id | Section | Why |

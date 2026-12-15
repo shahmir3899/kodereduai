@@ -19,6 +19,8 @@ describe('question marks rules', () => {
     expect(rowState({ a: '6', b: '1' }, scheme)).toMatchObject({ invalid: true, complete: false })
     expect(markError('x', 5) && markError('-1', 5) && markError('5.1', 5)).toBeTruthy()
     expect(markError('', 5)).toBe('')
+    for (const ok of ['2.1', '2.25', '2.7', '.5', '2.']) expect(markError(ok, 5)).toBe('')
+    expect(markError('2.125', 5)).toBe('Use at most 2 decimals')
   })
 
   it('sends only changed rows, without blanks', () => {

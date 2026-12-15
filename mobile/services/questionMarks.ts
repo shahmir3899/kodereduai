@@ -79,3 +79,35 @@ export function rowsLosingQuestionMarks(rows: MarkRow[], baseline: MarkRow[]): M
     return !!base?.questions && Object.keys(base.questions).length > 0 && (r.isAbsent || !sameTotal(r.marks, base.marks));
   });
 }
+
+const short = (text: string) => (text.trim() === '' ? 'no mark' : String(Number(text)));
+
+/** Under a student's Total only box: their marks were given by question. `base` is the row as saved. */
+export function questionHint(base: MarkRow | undefined): string {
+  if (!base?.questions || Object.keys(base.questions).length === 0) return '';
+  return base.marks.trim() === '' ? 'Some questions marked' : `By question: ${short(base.marks)}`;
+}
+
+/** What a Total only save is about to delete, with each old and new total. */
+export function losingMessage(losing: MarkRow[], baseline: MarkRow[]): string {
+  const was = new Map(baseline.map((r) => [r.studentId, r.marks]));
+  const old = (r: MarkRow) => was.get(r.studentId) ?? '';
+  const list = losing.slice(0, 5).map((r) => `${r.name}: ${short(old(r))} → ${r.isAbsent ? 'absent' : short(r.marks)}`);
+  if (losing.length > 5) list.push(`and ${losing.length - 5} more`);
+  const decimal = losing.find((r) => old(r).trim() !== '' && !Number.isInteger(Number(old(r))));
+  return [
+    ...list, '',
+    'Their marks for each question will be deleted and cannot be brought back.',
+    ...(decimal ? [`You don't need to round: ${short(old(decimal))} is fine as a total.`] : []),
+  ].join('\n');
+}
+
+/** "Keep question marks": those students as they are saved, though a remark just typed stays. */
+export function keepQuestionMarks(rows: MarkRow[], losing: MarkRow[], baseline: MarkRow[]): MarkRow[] {
+  const ids = new Set(losing.map((r) => r.studentId));
+  const was = new Map(baseline.map((r) => [r.studentId, r]));
+  return rows.map((r) => {
+    const base = ids.has(r.studentId) ? was.get(r.studentId) : undefined;
+    return base ? { ...base, remarks: r.remarks } : r;
+  });
+}

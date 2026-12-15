@@ -1,23 +1,17 @@
 import { useRef, useState } from 'react'
 import Button from '../../components/ui/Button'
 import { useMediaQuery } from '../../hooks/useMediaQuery'
+import MarkInput from './MarkInput'
 import { markError, questionName, rowState } from './questionMarks'
 
 function MarkBox({ row, question, className = '', ...props }) {
-  const value = row.question_marks?.[question.key] ?? ''
-  const error = markError(value, question.max)
   return (
-    <input
-      type="text"
-      inputMode="decimal"
-      autoComplete="off"
-      value={row.is_absent ? '' : value}
+    <MarkInput
+      value={row.is_absent ? '' : row.question_marks?.[question.key] ?? ''}
+      max={question.max}
       disabled={row.is_absent}
       aria-label={`${row.student_name}, question ${question.label}, out of ${question.max}`}
-      aria-invalid={error ? true : undefined}
-      title={error || undefined}
-      onFocus={(e) => e.target.select()}
-      className={`input text-sm py-1 px-1 text-center ${error ? 'border-red-400 bg-red-50' : ''} ${row.is_absent ? 'bg-gray-100' : ''} ${className}`}
+      className={`py-1 px-1 text-center ${row.is_absent ? 'bg-gray-100' : ''} ${className}`}
       {...props}
     />
   )
@@ -26,7 +20,11 @@ function MarkBox({ row, question, className = '', ...props }) {
 function RowTotal({ row, scheme, total, passing }) {
   const state = rowState(row.question_marks, scheme)
   if (row.is_absent) return <span className="text-sm text-gray-500">Absent</span>
-  if (state.invalid) return <span className="text-sm text-red-600">Check marks</span>
+  if (state.invalid) {
+    // Said here as well as on the box, which has no room for it. A lone dot is the start of ".5".
+    const wrong = scheme.find((q) => markError(row.question_marks?.[q.key], q.max) && String(row.question_marks[q.key]).trim() !== '.')
+    return <span className="text-sm text-red-600">{wrong ? `${questionName(wrong)}: ${markError(row.question_marks[wrong.key], wrong.max)}` : 'Check marks'}</span>
+  }
   const saved = row.saved_total !== ''
   if (state.left === scheme.length) {
     return <span className="text-sm text-gray-500 whitespace-nowrap">{saved ? <>{Number(row.saved_total)} <span className="text-xs">(total only)</span></> : '–'}</span>
@@ -47,7 +45,7 @@ function RowTotal({ row, scheme, total, passing }) {
  * Marks by question: a box per student and question on a computer, one student at a time on a phone.
  * A student's total counts only when every question has a mark (0 must be typed).
  */
-export default function QuestionMarksGrid({ rows, scheme, total, passing, onMark, onAbsent }) {
+export default function QuestionMarksGrid({ rows, scheme, total, passing, onMark, onAbsent, onRemarks }) {
   const wide = useMediaQuery('(min-width: 768px)')
   const [current, setCurrent] = useState(0)
   const boxRef = useRef(null)
@@ -92,10 +90,12 @@ export default function QuestionMarksGrid({ rows, scheme, total, passing, onMark
               <span className="font-medium text-gray-900">{questionName(question)}</span>
               {question.title && <span className="block text-xs text-gray-500 truncate">{question.title}</span>}
             </div>
-            <MarkBox row={row} question={question} className="w-20 py-2" onChange={(e) => onMark(row.student_id, question.key, e.target.value)} />
+            <MarkBox row={row} question={question} className="w-20 py-2" onChange={(text) => onMark(row.student_id, question.key, text)} />
             <span className="text-sm text-gray-500 w-10">/ {question.max}</span>
           </div>
         ))}
+        <input type="text" className="input w-full text-sm" value={row.remarks || ''} placeholder="Remarks (optional)"
+          aria-label={`Remarks for ${row.student_name}`} onChange={(e) => onRemarks(row.student_id, e.target.value)} />
         <div className="flex gap-3">
           <Button type="button" variant="secondary" className="flex-1" disabled={index === 0} onClick={() => go(index - 1)}>Previous</Button>
           <Button type="button" variant="secondary" className="flex-1" disabled={index >= rows.length - 1} onClick={() => go(index + 1)}>Next</Button>
@@ -118,6 +118,7 @@ export default function QuestionMarksGrid({ rows, scheme, total, passing, onMark
             ))}
             <th className="px-3 py-3 text-left">Total</th>
             <th className="px-3 py-3 text-center">Absent</th>
+            <th className="px-3 py-3 text-left">Remarks</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100">
@@ -129,13 +130,17 @@ export default function QuestionMarksGrid({ rows, scheme, total, passing, onMark
               {scheme.map((question, c) => (
                 <td key={question.key} className="px-1 py-1.5 text-center">
                   <MarkBox row={row} question={question} className="w-14" data-cell={`${r}-${c}`}
-                    onKeyDown={(e) => onKeyDown(e, r, c)} onChange={(e) => onMark(row.student_id, question.key, e.target.value)} />
+                    onKeyDown={(e) => onKeyDown(e, r, c)} onChange={(text) => onMark(row.student_id, question.key, text)} />
                 </td>
               ))}
               <td className="px-3 py-1.5"><RowTotal row={row} scheme={scheme} total={total} passing={passing} /></td>
               <td className="px-3 py-1.5 text-center">
                 <input type="checkbox" checked={row.is_absent} aria-label={`${row.student_name} absent`}
                   onChange={(e) => onAbsent(row.student_id, e.target.checked)} className="rounded border-gray-300" />
+              </td>
+              <td className="px-3 py-1.5">
+                <input type="text" className="input text-sm py-1 w-40" value={row.remarks || ''} placeholder="Optional..."
+                  aria-label={`Remarks for ${row.student_name}`} onChange={(e) => onRemarks(row.student_id, e.target.value)} />
               </td>
             </tr>
           ))}

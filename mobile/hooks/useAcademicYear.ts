@@ -72,8 +72,9 @@ export function useClassOptionsForYear(yearId: number | null | undefined) {
 
 // Class picker options for attendance screens: the caller's own list (teachers: their sections)
 // or, for admins, every session class of the active year with the master-class fallback.
-export function useAttendanceClassOptions(override?: ClassOption[]) {
-  const year = useAcademicYear({ lockToCurrent: true });
+// `lockToCurrent: false` (marks entry) follows the year chosen in the header, for roles that may choose one.
+export function useAttendanceClassOptions(override?: ClassOption[], { lockToCurrent = true }: { lockToCurrent?: boolean } = {}) {
+  const year = useAcademicYear({ lockToCurrent });
   const sessionClasses = useSessionClasses(year.current?.id);
   const masterClasses = useMasterClasses();
   const options = useMemo(

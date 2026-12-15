@@ -153,7 +153,7 @@ export interface RiskStudent {
 export function useTeacherExams(enabled: boolean) {
   const year = useAcademicYear();
   return useScopedQuery('teacherExams', [year.current?.id ?? null], async () =>
-    listOf<ExamLite>((await examinationsApi.getExams({ ...(year.current?.id && { academic_year: year.current.id }), page_size: 10 })).data),
+    listOf<ExamLite>((await examinationsApi.getExams({ ...(year.current?.id && { academic_year: year.current.id }), page_size: 100, include_marks_status: true })).data),
   { enabled: enabled && !year.isLoading, staleTime: 60_000 });
 }
 

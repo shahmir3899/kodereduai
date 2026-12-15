@@ -25,6 +25,7 @@ export default function QuestionMarksCard({ rows, index, questions, total, passi
   const row = rows[index];
   const boxes = useRef<Array<TextInput | null>>([]);
   const [remarksFor, setRemarksFor] = useState<number | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
 
   // Moving to another student lands in the first box; the first student shown does not pop the keyboard up.
   const shown = useRef(row.studentId);
@@ -61,7 +62,8 @@ export default function QuestionMarksCard({ rows, index, questions, total, passi
       </View>
       {row.isAbsent ? null : questions.map((q, i) => {
         const text = row.questions?.[q.key] ?? '';
-        const error = validateMark(text, q.max);
+        // A lone dot is the start of ".5", so it is not called wrong until the person leaves the box.
+        const error = typing === q.key && text === '.' ? null : validateMark(text, q.max);
         return (
           <View key={q.key} style={styles.line}>
             <View style={styles.flex}>
@@ -79,7 +81,9 @@ export default function QuestionMarksCard({ rows, index, questions, total, passi
               submitBehavior="submit"
               // As on the marked sheet: the next question, then the next student.
               onSubmitEditing={() => (i + 1 < questions.length ? boxes.current[i + 1]?.focus() : onGo(index + 1))}
-              maxLength={6}
+              onFocus={() => setTyping(q.key)}
+              onBlur={() => setTyping((k) => (k === q.key ? null : k))}
+              maxLength={7}
               selectTextOnFocus
               accessibilityLabel={`${row.name}, ${questionName(q)}, out of ${q.max}`}
             />

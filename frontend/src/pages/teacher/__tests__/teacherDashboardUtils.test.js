@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   findPeriod, matchAssignment, sectionParams, manualEntryClassId, countOf, buildTeacherAttentionItems,
+  dashboardExams, needsMarks,
 } from '../teacherDashboardUtils'
 
 const at = (h, m) => new Date(2026, 9, 1, h, m)
@@ -85,5 +86,17 @@ describe('buildTeacherAttentionItems', () => {
       attendanceOn: false, examsOn: false, pendingAttendanceClasses: 1, examsAwaitingMarks: 2, submissionsToGrade: 3,
     })
     expect(items.map((i) => i.key)).toEqual(['grade'])
+  })
+})
+
+describe('exams that need marks', () => {
+  const exam = (id, status, start_date, marks_entry_complete = false) => ({ id, status, start_date, marks_entry_complete })
+  const list = [
+    exam(1, 'PUBLISHED', '2026-12-01', true), exam(2, 'COMPLETED', '2026-12-05'), exam(3, 'COMPLETED', '2026-12-05', true),
+    exam(4, 'SCHEDULED', '2026-12-20'), exam(5, 'SCHEDULED', '2026-12-10'), exam(6, 'SCHEDULED', null),
+  ]
+  it('started, not announced and not fully marked; those first, then the coming ones', () => {
+    expect(list.filter((e) => needsMarks(e, '2026-12-15')).map((e) => e.id)).toEqual([2, 5])
+    expect(dashboardExams(list, '2026-12-15').map((e) => e.id)).toEqual([2, 5, 4, 6])
   })
 })

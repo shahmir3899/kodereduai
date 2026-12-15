@@ -136,7 +136,7 @@ class TeacherDashboardBootstrapView(APIView):
             )
 
         if 'exams' in requested:
-            result['exams'] = get('/api/examinations/exams/', {**ay, 'page_size': 10})
+            result['exams'] = get('/api/examinations/exams/', {**ay, 'page_size': 100, 'include_marks_status': 'true'})
 
         if 'week_plans' in requested:
             result['week_plans'] = get('/api/lms/lesson-plans/', {

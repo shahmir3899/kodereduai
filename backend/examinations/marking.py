@@ -32,6 +32,14 @@ def to_mark(value: Any) -> Optional[Decimal]:
         raise MarkingError('Marks must be a number.')
 
 
+def typed_mark(value: Any) -> Optional[Decimal]:
+    """to_mark() for a mark a person gave: a third decimal is refused, because rounding it silently changed the mark."""
+    number = to_mark(value)
+    if number is not None and number != Decimal(str(value).strip()):
+        raise MarkingError('Use at most 2 decimals.')
+    return number
+
+
 def as_json(number: Decimal):
     return int(number) if number == number.to_integral_value() else float(number)
 
@@ -72,7 +80,10 @@ def clean_rows(raw: Any) -> List[Dict[str, Any]]:
         if not isinstance(item, dict):
             raise MarkingError('A question could not be read.')
         label = str(item.get('label') or '').strip()[:12] or str(number)
-        most = to_mark(item.get('max'))
+        try:
+            most = typed_mark(item.get('max'))
+        except MarkingError as exc:
+            raise MarkingError(f'Question {label}: {exc}')
         if most is None or most <= 0:
             raise MarkingError(f'Question {label} needs marks above 0.')
         key = str(item.get('key') or '').strip()[:24] or uuid.uuid4().hex[:12]
@@ -118,9 +129,9 @@ def clean_question_marks(raw: Any, scheme) -> Dict[str, Any]:
         if row is None:
             raise MarkingError('The questions of this paper have changed. Reload the page.')
         try:
-            number = to_mark(value)
-        except MarkingError:
-            raise MarkingError(f"Question {row['label']}: marks must be a number.")
+            number = typed_mark(value)
+        except MarkingError as exc:
+            raise MarkingError(f"Question {row['label']}: {exc}")
         if number is None:
             continue
         if number < 0 or number > to_mark(row['max']):

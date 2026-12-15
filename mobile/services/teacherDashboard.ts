@@ -92,16 +92,22 @@ export function isPending(row: SectionProgress): boolean {
   return !row.failed && (row.total || 0) > 0 && (row.marked || 0) < (row.total as number);
 }
 
-export interface ExamLite { id: number; name: string; status: string; class_name?: string; start_date?: string | null }
+export interface ExamLite { id: number; name: string; status: string; class_name?: string; start_date?: string | null; marks_entry_complete?: boolean }
 
-export function upcomingExams(exams: ExamLite[], limit = 5): ExamLite[] {
-  return exams.filter((e) => e.status === 'SCHEDULED' || e.status === 'PUBLISHED').slice(0, limit);
+// Still has marks to enter: started, not announced, and not every mark in. An exam used to count only once its results
+// were announced, which is exactly when there is nothing left to enter. Same rule as the web's needsMarks.
+export const needsMarks = (e: ExamLite, today: string): boolean =>
+  e.status !== 'PUBLISHED' && !!e.start_date && e.start_date <= today && !e.marks_entry_complete;
+
+// Exams needing marks first, then the ones still to come, soonest first.
+export function upcomingExams(exams: ExamLite[], today: string, limit = 5): ExamLite[] {
+  const byStart = (a: ExamLite, b: ExamLite) => (a.start_date || '9999').localeCompare(b.start_date || '9999');
+  const waiting = exams.filter((e) => needsMarks(e, today)).sort(byStart);
+  const coming = exams.filter((e) => e.status === 'SCHEDULED' && !(e.start_date && e.start_date <= today)).sort(byStart);
+  return [...waiting, ...coming].slice(0, limit);
 }
 
-// Published exams are the ones open for marks entry.
-export function examsAwaitingMarks(exams: ExamLite[]): number {
-  return exams.filter((e) => e.status === 'PUBLISHED').length;
-}
+export const examsAwaitingMarks = (exams: ExamLite[], today: string): number => exams.filter((e) => needsMarks(e, today)).length;
 
 export function studentsAtRiskCount(risk?: { attendance?: { at_risk_count?: number }; academic?: { at_risk_count?: number } } | null): number {
   return (risk?.attendance?.at_risk_count || 0) + (risk?.academic?.at_risk_count || 0);

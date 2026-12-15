@@ -23,6 +23,7 @@ import { useToast } from '../ui/Toast';
 import { confirm } from '../ui/confirm';
 import BulkDeleteSheet from './BulkDeleteSheet';
 import ExamPapersSheet from './ExamPapersSheet';
+import MarksStatusLine from './MarksStatusLine';
 import { Colors, FontSize, Spacing, GlyphSize } from '../../constants/colors';
 
 interface Props {
@@ -133,6 +134,15 @@ function GroupCard({ group, readOnly, onOpenExam }: { group: ExamGroupRow; readO
   };
 
   const oneExam = async (exam: GroupExam, kind: 'pub' | 'unpub' | 'announce' | 'withdraw') => {
+    // One tap here used to notify every parent of the class. Same questions as a single exam's card.
+    const name = exam.class_name ?? 'this class';
+    const ask = {
+      pub: { title: 'Publish the dates?', message: `Students, parents and teachers of ${name} will see the exam dates and get a notification.`, confirmLabel: 'Publish' },
+      unpub: { title: 'Hide the dates?', message: `The exam dates of ${name} are hidden from students and parents again.`, confirmLabel: 'Hide' },
+      announce: { title: 'Announce results?', message: `Results of ${name} (all subjects) become visible to students and parents, who are notified.`, confirmLabel: 'Announce' },
+      withdraw: { title: 'Withdraw results?', message: `Results and report cards of ${name} are hidden from students and parents again.`, confirmLabel: 'Withdraw', destructive: true },
+    }[kind];
+    if (!(await confirm(ask))) return;
     try {
       if (kind === 'pub') await pub.publishExamSchedule.mutateAsync(exam.id);
       else if (kind === 'unpub') await pub.unpublishExamSchedule.mutateAsync(exam.id);
@@ -183,8 +193,9 @@ function GroupCard({ group, readOnly, onOpenExam }: { group: ExamGroupRow; readO
         <View key={e.id} style={styles.examRow}>
           <TouchableOpacity style={styles.who} disabled={!onOpenExam} accessibilityRole="button" accessibilityLabel={`Open ${e.class_name ?? 'class'} exam`} onPress={() => onOpenExam?.(e)}>
             <Text style={[styles.examName, onOpenExam ? { color: Colors.primary } : null]}>{e.class_name ?? 'Class'}{onOpenExam ? '  ›' : ''}</Text>
-            <Text style={styles.sub}>{`${e.schedule_published_at ? 'Dates published' : 'Dates hidden'}  ·  ${e.status === 'PUBLISHED' ? 'Results announced' : e.marks_entry_complete ? 'Marks complete' : `Marks ${e.marks_entered_count ?? 0}/${e.marks_expected_count ?? 0}`}`}</Text>
+            <Text style={styles.sub}>{`${e.schedule_published_at ? 'Dates published' : 'Dates hidden'}  ·  ${e.status === 'PUBLISHED' ? 'Results announced' : 'Results not announced'}`}</Text>
           </TouchableOpacity>
+          <MarksStatusLine exam={e} canList={!readOnly} />
           {readOnly ? null : <View style={styles.rowActions}>
             <Button title={e.schedule_published_at ? 'Hide' : 'Publish'} size="sm" variant="outline" disabled={busy} onPress={() => oneExam(e, e.schedule_published_at ? 'unpub' : 'pub')} />
             {e.status === 'PUBLISHED'

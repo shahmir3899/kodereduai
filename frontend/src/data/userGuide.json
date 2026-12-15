@@ -1289,12 +1289,12 @@
             {
               "type": "step",
               "number": 2,
-              "text": "Type each student's marks. The maximum marks are checked for you."
+              "text": "Type each student's marks. Decimals such as 2.1, 2.5 or 2.75 are saved exactly as typed, up to 2 decimals. A mark above the maximum is shown in red and must be corrected before you can save."
             },
             {
               "type": "step",
               "number": 3,
-              "text": "Click 'Save All Marks'. You can come back and edit until the results are published."
+              "text": "Click 'Save All Marks'. Only the students you changed are saved. If you leave the page with unsaved marks, you are asked first. You can still correct marks after the results are announced, but parents and students see the change at once."
             },
             {
               "type": "step",
@@ -1304,7 +1304,17 @@
             {
               "type": "step",
               "number": 5,
-              "text": "A student's total changes only when every question has a mark, so type 0 for a question not answered. With 'Total only' you type just the total, as before; changing it removes that student's question marks, and you are asked first."
+              "text": "A student's total changes only when every question has a mark, so type 0 for a question not answered. With 'Total only' you type just the total, as before. Changing the total of a student marked by question deletes their question marks, so you are shown the old and new total first; click 'Keep question marks' to put the old total back. You never need to round a total: 48.5 is fine."
+            },
+            {
+              "type": "step",
+              "number": 6,
+              "text": "Admins and principals: when every mark of the exam is in, for all its subjects, click 'Announce Results' on this page. Parents and students are notified. Only this class's exam is announced."
+            },
+            {
+              "type": "step",
+              "number": 7,
+              "text": "To open this page with an exam already chosen, click 'Enter Marks' next to it on the Exams page. On the phone app, admins can pick a past session at the top to enter its marks."
             }
           ],
           "video": "ch6-step-4-enter-marks"
@@ -1333,6 +1343,11 @@
               "type": "step",
               "number": 3,
               "text": "To show results to students and parents, open 'Exams', expand the exam group and click 'Announce Results', then confirm. If some classes are still missing marks, use 'Announce Ready Classes'."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "If 'Announce Results' is grey, look at the line on that class. It says how many marks are missing; click 'See what's missing' for the subjects and students. A student marked question by question stays on the list until every question has a mark, so type 0 for a question not answered."
             }
           ],
           "video": "ch6-step-5-view-publish-results"

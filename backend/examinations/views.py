@@ -153,21 +153,30 @@ def _annotate_marks_completion(qs):
         session_class_id=OuterRef(OuterRef('session_class_id')),
         is_active=True,
     )
-    entered_subquery = StudentMark.objects.filter(
-        exam_subject__exam_id=OuterRef('pk'),
-        exam_subject__is_active=True,
-    ).filter(
-        Q(marks_obtained__isnull=False) | Q(is_absent=True)
-    ).filter(
-        (Q(exam_subject__exam__session_class__isnull=True) & Exists(in_class_roster))
-        | (Q(exam_subject__exam__session_class__isnull=False) & Exists(in_section_roster))
-    ).order_by().values('exam_subject__exam_id').annotate(c=Count('id')).values('c')
+
+    def entered_by(roster):
+        counted = StudentMark.objects.filter(
+            Exists(roster),
+            exam_subject__exam_id=OuterRef('pk'),
+            exam_subject__is_active=True,
+        ).filter(
+            Q(marks_obtained__isnull=False) | Q(is_absent=True)
+        ).order_by().values('exam_subject__exam_id').annotate(c=Count('id')).values('c')
+        return Subquery(counted[:1], output_field=IntegerField())
+
+    # Two counts, one picked per exam. Never join the rosters as "(no section AND in class) OR (section
+    # AND in section)": the live PostgreSQL then kept the first exam's students for every later exam in
+    # the list, so complete classes read "0 of 130" and Announce Results stayed off (2026-12-15: wrong
+    # for 24 of 61 exams). One exam alone, and SQLite in the tests, gave the right answer.
+    entered_subquery = Case(
+        When(session_class__isnull=True, then=entered_by(in_class_roster)),
+        default=entered_by(in_section_roster),
+        output_field=IntegerField(),
+    )
 
     return qs.annotate(
         enrolled_count=Coalesce(enrolled_subquery, 0),
-        marks_entered_count=Coalesce(
-            Subquery(entered_subquery[:1], output_field=IntegerField()), 0,
-        ),
+        marks_entered_count=Coalesce(entered_subquery, 0),
     )
 
 
@@ -1706,7 +1715,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
             'generate_comments', 'comment_job', 'cancel_comment_job',
         ):
             return [IsAuthenticated(), HasSchoolAccess()]
-        if self.action == 'results':
+        if self.action in ('results', 'marks_missing'):
             # Per-student marks and grades: not for roles that only read exam definitions.
             return [IsAuthenticated(), CanViewStudentData(), HasSchoolAccess()]
         return super().get_permissions()
@@ -1960,6 +1969,15 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         exam.save(update_fields=['schedule_published_at'])
         return Response(ExamSerializer(exam).data)
 
+    @action(detail=True, methods=['get'], url_path='marks-missing')
+    def marks_missing(self, request, pk=None):
+        """Why Announce Results is off: the subjects and students still without a mark. Asked for one exam at a
+        time, when someone opens it, so the exam list stays as fast as it was."""
+        from .marks_missing import missing_marks
+
+        exam = self.get_object()
+        return Response(missing_marks(exam, lambda es: _check_marking_scope(request, es, exam.school_id)))
+
     @action(detail=True, methods=['post'], url_path='announce-results')
     def announce_results(self, request, pk=None):
         """Publish this exam's results/report card. This is what the old
@@ -1969,6 +1987,9 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         partial results would show students/parents an incomplete report card.
         """
         exam = self.get_object()
+        if exam.status == Exam.Status.PUBLISHED:
+            # Two pages can announce the same exam; a second go must not notify the parents again.
+            return Response(ExamSerializer(exam).data)
         if not _marks_entry_complete(exam):
             expected = exam.subjects_count * exam.enrolled_count
             return Response(
@@ -2767,9 +2788,13 @@ class StudentMarkViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelV
                 marks_obtained = marking.total_after(question_marks, exam_subject.marking_scheme, old)
                 question_marks = question_marks or None
             elif marks_obtained is not None:
-                marks_obtained = Decimal(str(marks_obtained))
+                try:
+                    marks_obtained = marking.typed_mark(marks_obtained)
+                except marking.MarkingError as exc:
+                    errors.append({'student_id': student_id, 'error': str(exc)})
+                    continue
                 # bulk_create skips the serializer's range check, so enforce it here.
-                if marks_obtained < 0 or marks_obtained > exam_subject.total_marks:
+                if marks_obtained is not None and not 0 <= marks_obtained <= exam_subject.total_marks:
                     errors.append({
                         'student_id': student_id,
                         'error': f'Marks must be between 0 and {exam_subject.total_marks}.',
