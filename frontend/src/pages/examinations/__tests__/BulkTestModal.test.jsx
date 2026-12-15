@@ -61,7 +61,7 @@ describe('BulkTestModal', () => {
   beforeEach(() => {
     mockGetAcademicYears.mockResolvedValue({ data: [{ id: 1, name: 'Academic Year 2026-27' }] })
     mockGetTerms.mockResolvedValue({ data: [{ id: 11, name: '1st Term' }] })
-    mockGetExamTypes.mockResolvedValue({ data: [{ id: 5, name: 'Unit Test' }] })
+    mockGetExamTypes.mockResolvedValue({ data: [{ id: 5, name: 'Unit Test', is_test: true }] })
     mockGetClassSubjects.mockResolvedValue({
       data: [
         { id: 1, subject: 201, subject_name: 'Mathematics', subject_code: 'MATH' },
@@ -96,7 +96,7 @@ describe('BulkTestModal', () => {
     renderWithProviders(<BulkTestModal onClose={vi.fn()} onSuccess={onSuccess} />)
 
     await waitFor(() => {
-      expect(screen.getByText('Create Tests')).toBeInTheDocument()
+      expect(screen.getByText('Create Tests for One Class')).toBeInTheDocument()
     })
 
     const examTypeOption = await screen.findByRole('option', { name: 'Unit Test' })

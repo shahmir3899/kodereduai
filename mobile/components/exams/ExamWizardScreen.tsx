@@ -6,9 +6,10 @@ import { useClassSubjectRows, useExamTypeList, useTermList, useWizardCreate } fr
 import { useExamTypeActions } from '../../hooks/useExamSetup';
 import {
   newTypePayload, validateNewType,
-  autoFill, buildPairs, buildWizardPayload, conflictText, emptyDetails, scheduledCount, sectionLabels, subjectsBySection, suggestName,
+  autoFill, buildPairs, buildWizardPayload, conflictText, emptyDetails, scheduledCount, sectionLabels, subjectsBySection, suggestName, suggestTestName,
   validateClasses, validateDetails, validateSheet, withDefaultSubjects, type DateSheet, type WizardDetails,
 } from '../../services/examWizard';
+import { ofKind, type ExamKind } from '../../services/examKind';
 import { inventoryErrorMessage } from '../../services/inventory';
 import ExamOffDays from './ExamOffDays';
 import SegmentedTabs from '../ui/SegmentedTabs';
@@ -31,7 +32,10 @@ const STEPS: Array<{ value: Step; label: string }> = [
 // Create an exam for several sections at once with its date sheet, in one go: details, classes and
 // subjects, the date for each subject, then review. Admin and principal only. Nothing is created
 // until the last step, and the server does it all in one transaction.
-export default function ExamWizardScreen() {
+// `kind`: an exam starts with every section ticked, a test with none.
+export default function ExamWizardScreen({ kind = 'exam' }: { kind?: ExamKind }) {
+  const isTest = kind === 'test';
+  const word = isTest ? 'test' : 'exam';
   const router = useRouter();
   const toast = useToast();
   const create = useWizardCreate();
@@ -45,6 +49,7 @@ export default function ExamWizardScreen() {
   const [d, setD] = useState<WizardDetails>(emptyDetails());
   const [named, setNamed] = useState(false);
   const [classIds, setClassIds] = useState<number[]>([]);
+  const [picked, setPicked] = useState(false); // someone changed the ticked sections
   const [chosen, setChosen] = useState<Record<number, number[]>>({});
   const [sheet, setSheet] = useState<DateSheet>({});
   const [offDays, setOffDays] = useState<{ auto_off_days: boolean | null; off_after_last_paper: boolean }>({ auto_off_days: null, off_after_last_paper: false });
@@ -63,8 +68,15 @@ export default function ExamWizardScreen() {
     if (named) return;
     const type = types.data?.find((t) => t.id === d.examType)?.name;
     const term = terms.data?.find((t) => t.id === d.term)?.name;
-    setD((x) => ({ ...x, name: suggestName(type, term, year?.name) }));
-  }, [named, d.examType, d.term, types.data, terms.data, year?.name]);
+    setD((x) => ({ ...x, name: isTest ? suggestTestName(type, d.start) : suggestName(type, term, year?.name) }));
+  }, [named, isTest, d.start, d.examType, d.term, types.data, terms.data, year?.name]);
+
+  // An exam is usually for the whole school, so every section that has subjects starts ticked.
+  const everyone = sections.filter((o) => (bySection[o.id] ?? []).length > 0).map((o) => o.id).join(',');
+  useEffect(() => {
+    if (!isTest && !picked) setClassIds(everyone ? everyone.split(',').map(Number) : []);
+  }, [isTest, picked, everyone]);
+  const pick = (ids: number[]) => { setPicked(true); setClassIds(ids); };
 
   useEffect(() => setChosen((c) => withDefaultSubjects(c, classIds, bySection)), [classIds, bySection]);
 
@@ -100,7 +112,7 @@ export default function ExamWizardScreen() {
     const problem = validateDetails(d) ?? validateClasses(classIds, chosen) ?? validateSheet(sheet, d.start, d.end);
     if (problem) return setError(problem);
     const ok = await confirm({
-      title: 'Create these exams?',
+      title: `Create these ${word}s?`,
       message: `${d.name.trim()}\n${classIds.length} class${classIds.length === 1 ? '' : 'es'}, ${pairs.length} subject paper${pairs.length === 1 ? '' : 's'}, ${scheduledCount(sheet)} dated.`,
       confirmLabel: 'Create',
     });
@@ -112,15 +124,15 @@ export default function ExamWizardScreen() {
         ...(offDays.auto_off_days === null ? {} : { auto_off_days: offDays.auto_off_days }),
         off_after_last_paper: offDays.off_after_last_paper,
       });
-      toast.success('Exams created.');
+      toast.success(isTest ? 'Tests created.' : 'Exams created.');
       router.back();
     } catch (e) {
       const data = (e as { response?: { data?: { detail?: string; conflicts?: Array<{ class_name: string; existing_exam: string }> } } }).response?.data;
-      setError(conflictText(data) ?? inventoryErrorMessage(e, 'Could not create the exams.'));
+      setError(conflictText(data) ?? inventoryErrorMessage(e, `Could not create the ${word}s.`));
     }
   };
 
-  const toggleClass = (id: number) => setClassIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const toggleClass = (id: number) => pick(classIds.includes(id) ? classIds.filter((x) => x !== id) : [...classIds, id]);
   const toggleSubject = (cls: number, subject: number) => setChosen((c) => {
     const cur = c[cls] ?? [];
     return { ...c, [cls]: cur.includes(subject) ? cur.filter((x) => x !== subject) : [...cur, subject] };
@@ -133,10 +145,10 @@ export default function ExamWizardScreen() {
 
       {step === 'details' ? (
         <View style={styles.gap}>
-          <Select label="Exam type" value={d.examType} onChange={(v) => set('examType', v)} placeholder="Choose a type" options={(types.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+          <Select label="Exam type" value={d.examType} onChange={(v) => set('examType', v)} placeholder="Choose a type" options={ofKind(types.data ?? [], kind).map((t) => ({ value: t.id, label: t.name }))} />
           {newType ? (
             <Card style={styles.gap}>
-              <Input label="New exam type" value={newType.name} onChangeText={(v) => setNewType((n) => n && { ...n, name: v })} placeholder="For example Mid-Term" />
+              <Input label="New exam type" value={newType.name} onChangeText={(v) => setNewType((n) => n && { ...n, name: v })} placeholder={isTest ? 'For example Monthly Test' : 'For example Mid-Term'} />
               <Input label="Weight (%)" value={newType.weight} onChangeText={(v) => setNewType((n) => n && { ...n, weight: v })} keyboardType="decimal-pad" />
               <View style={styles.typeRow}>
                 <Button title="Cancel" size="sm" variant="outline" onPress={() => setNewType(null)} />
@@ -144,7 +156,7 @@ export default function ExamWizardScreen() {
                   const p = validateNewType(newType.name, newType.weight);
                   if (p) return setError(p);
                   try {
-                    const payload = newTypePayload(newType.name, newType.weight);
+                    const payload = newTypePayload(newType.name, newType.weight, kind);
                     const res = await typeActions.create.mutateAsync(payload);
                     // The create reply carries no id (ExamTypeCreateSerializer), so pick the new type
                     // out of the reloaded list by its name, which the server keeps unique per school.
@@ -159,9 +171,9 @@ export default function ExamWizardScreen() {
             </Card>
           ) : <Button title="+ New exam type" size="sm" variant="ghost" onPress={() => setNewType({ name: '', weight: '100' })} />}
           <Select label="Term (optional)" value={d.term} onChange={(v) => set('term', v)} placeholder="No term" options={(terms.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />
-          <Input label="Exam name" value={d.name} onChangeText={(v) => { setNamed(true); set('name', v); }} />
-          <DateField label="First exam day" value={d.start} onChange={(v) => set('start', v)} />
-          <DateField label="Last exam day" value={d.end} onChange={(v) => set('end', v)} />
+          <Input label={isTest ? 'Test name' : 'Exam name'} value={d.name} onChangeText={(v) => { setNamed(true); set('name', v); }} />
+          <DateField label={`First ${word} day`} value={d.start} onChange={(v) => set('start', v)} />
+          <DateField label={`Last ${word} day`} value={d.end} onChange={(v) => set('end', v)} />
           <Input label="Total marks per subject" value={d.totalMarks} onChangeText={(v) => set('totalMarks', v)} keyboardType="decimal-pad" />
           <Input label="Passing marks" value={d.passingMarks} onChangeText={(v) => set('passingMarks', v)} keyboardType="decimal-pad" />
           <Input label="Failed subjects that fail the exam" value={d.failThreshold} onChangeText={(v) => set('failThreshold', v)} keyboardType="number-pad" />
@@ -170,7 +182,11 @@ export default function ExamWizardScreen() {
 
       {step === 'classes' ? (
         <View style={styles.gap}>
-          <Text style={styles.hint}>Tick the sections. Each starts with all of its subjects; untick any that do not sit this exam.</Text>
+          <Text style={styles.hint}>{isTest ? 'Tick the sections that take this test.' : 'Every section with subjects is ticked; untick any that do not sit this exam.'} Each starts with all of its subjects.</Text>
+          <View style={styles.typeRow}>
+            <Button title="Select all" size="sm" variant="outline" onPress={() => pick(sections.map((o) => o.id))} />
+            <Button title="Clear" size="sm" variant="outline" onPress={() => pick([])} />
+          </View>
           {sections.map((o) => {
             const on = classIds.includes(o.id);
             return (
@@ -244,7 +260,7 @@ export default function ExamWizardScreen() {
       {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
       <View style={styles.nav}>
         {step !== 'details' ? <Button title="Back" variant="outline" onPress={() => go(step === 'classes' ? 'details' : step === 'dates' ? 'classes' : 'dates')} /> : null}
-        {step !== 'review' ? <Button title="Next" onPress={next} /> : <Button title="Create exams" onPress={submit} loading={create.isPending} disabled={create.isPending} />}
+        {step !== 'review' ? <Button title="Next" onPress={next} /> : <Button title={`Create ${word}s`} onPress={submit} loading={create.isPending} disabled={create.isPending} />}
       </View>
     </ScrollView>
   );

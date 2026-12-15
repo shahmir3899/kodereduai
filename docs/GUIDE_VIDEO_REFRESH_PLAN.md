@@ -1,7 +1,9 @@
 # Guide video refresh plan (2026-12-14)
 
 Status: **approved 2026-12-14 with all four format proposals (short guide videos + long demo linked as "Full
-walkthrough"; Word upload as its own topic 6.10b; English first, Urdu after approval; desktop + phone). Nothing recorded yet.**
+walkthrough"; Word upload as its own topic 6.10b; English first, Urdu after approval; desktop + phone). R1 (Paper Builder)
+done 2026-12-15, not committed and not uploaded; next = R2.** Paper and worksheet videos have **no time limit** (user, 2026-12-15):
+never trim them for length.
 
 Why: the 79 published guide videos were recorded 2026-10-24 (desktop) and 2026-10-26 to 11-03 (phone). Since then
 117 commits and a large uncommitted tree changed several pages the videos show. Paper Builder, Worksheets and Word
@@ -44,6 +46,14 @@ English takes (desktop + phone), user approves, Urdu render, publish to `media/g
 Scenario: start from `docs/media/_authoring/paper-builder-pg-math-v3.json`, cut to the guide length.
 Seed: `seed_paper_demo.py`. Recording: `start_recording.sh` + `run_both.sh`.
 
+**Done 2026-12-15.** Desktop 4:48, phone 5:49, English and Urdu, in `media/guide` under the same names. New scenario
+`guide-paper-builder` in `make_videos.py` (the v3 scenario above was not reused). Guide steps 1, 2 and 12 reworded.
+"Full walkthrough": the link is built (`walkthrough: {file, seconds}` in `guideVideos.json`) but not used, because the long
+demo shows a real school's name and question forms from before 2026-12-07.
+
+Traps: full list in `docs/media/_authoring/PROMPT-R2.md`. The main one: phone slides and captions were drawn empty in
+the phone videos until 2026-12-15 (fixed in the web-demo-video skill). Older phone videos still have blank slides.
+
 ### R2 - Worksheets and Word upload (new videos)
 | Id | Section | Why |
 |---|---|---|
@@ -77,6 +87,10 @@ New ids need `guide_meta.py` (creates `planned` entries), then `ready` after pub
 `ch6-step-3-create-an-exam` (6.3, off days, paper status), `ch2-school-setup-wizard` (2.7, Students step +261),
 `ch8-payroll-processing` (8.5), `ch6-step-7-monthly-skill-behaviour-assessments` (6.8).
 Check: one contact sheet of the current video next to the current page. No take unless they differ.
+
+Added 2026-12-15 (Exam or Test, `EXAM_OR_TEST_PLAN.md`), these two do differ now, so re-record once that is deployed:
+`ch6-step-2-create-exam-types` (6.2, Exam/Test choice, usage line) and `ch6-step-3-create-an-exam` (6.3, Exams and Tests
+tabs, all classes ticked, "Create a test").
 
 ### R7 - New topics (guide text first, then video)
 These have no guide topic or no video. Each needs its topic written (web + phone sentences) before recording.

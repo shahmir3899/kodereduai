@@ -44,7 +44,9 @@ function daysBetweenInclusive(startStr, endStr) {
 // auto-sync below) would re-fire and re-render forever while queries load.
 const EMPTY_ARRAY = []
 
-export default function ExamWizard({ onClose, onSuccess }) {
+/** kind: 'exam' starts with every class ticked, 'test' with none. Nothing else differs but the words and types. */
+export default function ExamWizard({ onClose, onSuccess, kind = 'exam' }) {
+  const isTest = kind === 'test'
   useEscapeKey(onClose)
   const queryClient = useQueryClient()
   const { activeAcademicYear, currentTerm } = useAcademicYear()
@@ -89,7 +91,8 @@ export default function ExamWizard({ onClose, onSuccess }) {
 
   const years = yearsRes?.data?.results || yearsRes?.data || EMPTY_ARRAY
   const terms = termsRes?.data?.results || termsRes?.data || EMPTY_ARRAY
-  const examTypes = examTypesRes?.data?.results || examTypesRes?.data || EMPTY_ARRAY
+  const allExamTypes = examTypesRes?.data?.results || examTypesRes?.data || EMPTY_ARRAY
+  const examTypes = useMemo(() => allExamTypes.filter(t => !!t.is_test === isTest), [allExamTypes, isTest])
 
   // Master classes without a session class in the selected academic year are
   // stale (e.g. leftover per-section master rows from before a school adopted
@@ -165,6 +168,19 @@ export default function ExamWizard({ onClose, onSuccess }) {
     })
     return counts
   }, [allClassSubjects, sectionMode])
+
+  // An exam is usually for the whole school, so every class that has subjects starts ticked. Classes and
+  // subjects arrive in steps, so this follows them until someone changes the ticks for this year.
+  const [classesPickedFor, setClassesPickedFor] = useState(null)
+  useEffect(() => {
+    if (isTest || classesPickedFor === wizardData.academic_year) return
+    const ids = classes.filter(c => subjectCountMap[c.id]).map(c => c.id)
+    setWizardData(prev => (prev.class_ids.join() === ids.join() ? prev : { ...prev, class_ids: ids }))
+  }, [isTest, classesPickedFor, wizardData.academic_year, classes, subjectCountMap])
+  const pickClasses = (ids) => {
+    setClassesPickedFor(wizardData.academic_year)
+    update('class_ids', ids)
+  }
 
   // Highest subject count among selected classes — the class with the most
   // subjects sets how many distinct exam days the date range needs, assuming
@@ -402,10 +418,16 @@ export default function ExamWizard({ onClose, onSuccess }) {
     const yearShort = selectedYear?.name?.replace(/^academic\s+year\s*/i, '').trim() || ''
 
     let name = typeName
+    if (isTest && wizardData.start_date) {
+      // Tests repeat within a term, so the month tells them apart.
+      const month = parseDateOnly(wizardData.start_date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      update('name', `${name} ${month}`)
+      return
+    }
     if (termName && !termRedundant) name += ` - ${termName}`
     if (yearShort) name += ` ${yearShort}`
     update('name', name)
-  }, [wizardData.exam_type, wizardData.term, wizardData.academic_year, selectedType, selectedTerm, selectedYear, nameManuallyEdited])
+  }, [isTest, wizardData.start_date, wizardData.exam_type, wizardData.term, wizardData.academic_year, selectedType, selectedTerm, selectedYear, nameManuallyEdited])
 
   // Inline exam type creation
   const [showNewType, setShowNewType] = useState(false)
@@ -548,7 +570,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b">
-          <h2 className="text-lg font-semibold text-gray-900">Create Exam Group</h2>
+          <h2 className="text-lg font-semibold text-gray-900">{isTest ? 'Create Test for Several Classes' : 'Create Exam'}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">&times;</button>
         </div>
 
@@ -593,7 +615,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
             <div className="space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-sm font-medium text-gray-700">Exam Name *</label>
+                  <label className="block text-sm font-medium text-gray-700">{isTest ? 'Test' : 'Exam'} Name *</label>
                   {!nameManuallyEdited ? (
                     <button type="button" onClick={() => setNameManuallyEdited(true)} className="text-xs text-primary-600 hover:underline">
                       Edit
@@ -654,7 +676,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
                     <div className="flex-1">
                       <label className="block text-xs text-gray-500 mb-1">Name</label>
                       <input type="text" value={newTypeName} onChange={e => setNewTypeName(e.target.value)}
-                        className="input w-full text-sm" placeholder="e.g. Mid-Term" />
+                        className="input w-full text-sm" placeholder={isTest ? 'e.g. Monthly Test' : 'e.g. Mid-Term'} />
                     </div>
                     <div className="w-24">
                       <label className="block text-xs text-gray-500 mb-1">Weight %</label>
@@ -663,7 +685,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
                     </div>
                     <button type="button" onClick={() => {
                       if (!newTypeName.trim()) return
-                      createTypeMut.mutate({ name: newTypeName, weight: parseFloat(newTypeWeight) || 100 })
+                      createTypeMut.mutate({ name: newTypeName, weight: parseFloat(newTypeWeight) || 100, is_test: isTest })
                     }} disabled={createTypeMut.isPending}
                       className="btn-primary px-3 py-2 text-xs">
                       {createTypeMut.isPending ? '...' : 'Add'}
@@ -719,11 +741,11 @@ export default function ExamWizard({ onClose, onSuccess }) {
           {step === 2 && (
             <div>
               <div className="flex items-center justify-between mb-3">
-                <p className="text-sm font-medium text-gray-700">Select classes for this exam</p>
+                <p className="text-sm font-medium text-gray-700">{isTest ? 'Tick the classes that take this test' : 'Every class with subjects is ticked. Untick any that do not take this exam.'}</p>
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => update('class_ids', classes.map(c => c.id))}
+                  <button type="button" onClick={() => pickClasses(classes.map(c => c.id))}
                     className="text-xs text-blue-600 hover:underline">Select All</button>
-                  <button type="button" onClick={() => update('class_ids', [])}
+                  <button type="button" onClick={() => pickClasses([])}
                     className="text-xs text-gray-500 hover:underline">Clear</button>
                 </div>
               </div>
@@ -740,7 +762,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
                     <div key={cls.id}>
                       <label className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer ${checked ? 'bg-sky-50' : 'hover:bg-gray-50'}`}>
                         <input type="checkbox" checked={checked}
-                          onChange={() => update('class_ids', checked
+                          onChange={() => pickClasses(checked
                             ? wizardData.class_ids.filter(id => id !== cls.id)
                             : [...wizardData.class_ids, cls.id]
                           )}
@@ -800,7 +822,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
           {step === 3 && (
             <div>
               <div className="mb-4">
-                <p className="text-sm font-medium text-gray-700">Assign Exam Dates</p>
+                <p className="text-sm font-medium text-gray-700">Assign {isTest ? 'Test' : 'Exam'} Dates</p>
                 <p className="text-xs text-gray-500">Click a cell to check off every subject that class sits on that date. Start/end times can be set afterward from the Date Sheet.</p>
                 {autoAdjustedEndDate && (
                   <p className="text-xs text-amber-600 mt-1">
@@ -962,7 +984,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
 
               {/* Exam details */}
               <div className="bg-gray-50 rounded-lg p-4">
-                <h3 className="text-sm font-semibold text-gray-700 mb-2">Exam Details</h3>
+                <h3 className="text-sm font-semibold text-gray-700 mb-2">{isTest ? 'Test' : 'Exam'} Details</h3>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
                   <div><span className="text-gray-500">Name:</span> <span className="font-medium">{wizardData.name}</span></div>
                   <div><span className="text-gray-500">Year:</span> {selectedYear?.name || '-'}</div>
@@ -1033,9 +1055,9 @@ export default function ExamWizard({ onClose, onSuccess }) {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
               </div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-1">Exams Created</h3>
+              <h3 className="text-lg font-semibold text-gray-900 mb-1">{isTest ? 'Tests' : 'Exams'} Created</h3>
               <p className="text-sm text-gray-600 mb-1">
-                {wizardMut.data?.data?.exams_created || 0} exams with {wizardMut.data?.data?.subjects_created || 0} subject entries
+                {wizardMut.data?.data?.exams_created || 0} {isTest ? 'test' : 'exam'}(s) with {wizardMut.data?.data?.subjects_created || 0} subject entries
                 {wizardMut.data?.data?.off_days_created > 0 && `, and ${wizardMut.data.data.off_days_created} off day(s) on the calendar`}
               </p>
               <p className="text-xs text-gray-500 mb-6">You can now enter marks, set up the date sheet, or publish when ready.</p>
@@ -1060,7 +1082,7 @@ export default function ExamWizard({ onClose, onSuccess }) {
             ) : (
               <button type="button" onClick={handleSubmit} disabled={wizardMut.isPending}
                 className="btn-primary px-6 py-2 text-sm disabled:opacity-50">
-                {wizardMut.isPending ? 'Creating...' : `Create ${selectedClasses.length} Exam(s)`}
+                {wizardMut.isPending ? 'Creating...' : `Create ${selectedClasses.length} ${isTest ? 'Test' : 'Exam'}(s)`}
               </button>
             )}
           </div>

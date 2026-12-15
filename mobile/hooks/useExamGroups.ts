@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { examinationsApi } from '../services/api';
 import { listOf } from '../services/academicYear';
 import type { DateSheetSubjectDto, ExamGroupRow } from '../services/examGroups';
+import type { ExamKind } from '../services/examKind';
 import { useAcademicYear } from './useAcademicYear';
 import { useScopedQuery } from './useScopedQuery';
 
@@ -11,10 +12,17 @@ const ROOTS = ['examGroups', 'examsAdmin', 'exams', 'results', 'reportCard', 'da
 const refreshAll = (qc: ReturnType<typeof useQueryClient>) =>
   ROOTS.forEach((root) => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === root }));
 
-export function useExamGroups() {
+// Saved marks decide whether results can be announced and what results and report cards show.
+// `later` only marks the lists old, for saves that come one student at a time: they reload when next opened.
+const MARKS_ROOTS = ['examGroups', 'examsAdmin', 'exams', 'examResults', 'reportCard'];
+export const refreshAfterMarks = (qc: ReturnType<typeof useQueryClient>, later = false) =>
+  MARKS_ROOTS.forEach((root) => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === root, refetchType: later ? 'none' : 'active' }));
+
+// Active class exams only, as on the web: a removed class otherwise counts as pending in its group.
+export function useExamGroups(kind?: ExamKind) {
   const { current } = useAcademicYear();
-  return useScopedQuery('examGroups', [current?.id ?? null], async () =>
-    listOf<ExamGroupRow>((await examinationsApi.getExamGroups({ page_size: 9999, ...(current?.id ? { academic_year: current.id } : {}) })).data),
+  return useScopedQuery('examGroups', [current?.id ?? null, kind ?? null], async () =>
+    listOf<ExamGroupRow>((await examinationsApi.getExamGroups({ page_size: 9999, is_active: true, ...(kind ? { kind } : {}), ...(current?.id ? { academic_year: current.id } : {}) })).data),
   { enabled: !!current?.id });
 }
 

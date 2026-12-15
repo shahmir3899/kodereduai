@@ -19,7 +19,9 @@ import {
 import type { ClassOption } from '../../services/attendanceEntry';
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
+import { kindOptions } from '../../services/examKind';
 import { fetchActiveExamTypes } from '../../hooks/useExamsAdmin';
+import { refreshAfterMarks } from '../../hooks/useExamGroups';
 import Select from '../ui/Select';
 import Button from '../ui/Button';
 import Skeleton from '../ui/Skeleton';
@@ -224,6 +226,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
     onSuccess: ({ forSubject, sent, res }) => {
       applySaved(forSubject, sent, res, savedByTotal);
       queryClient.invalidateQueries({ queryKey: ['examMarks'] });
+      refreshAfterMarks(queryClient);
       if (!showRejected(res, sent)) toast.success(`Saved: ${res.created ?? 0} added, ${res.updated ?? 0} updated.`);
     },
     onError: onSaveError,
@@ -245,6 +248,7 @@ export default function MarksEntryScreen({ classOptions }: Props) {
         applySaved(forSubject, done.sent, done.res, (row, base) => savedByQuestion(row, base, questions));
         // Only marked old: fetching the whole class again after every student would be wasted data.
         queryClient.invalidateQueries({ queryKey: ['examMarks'], refetchType: 'none' });
+        refreshAfterMarks(queryClient, !last);
         if (showRejected(done.res, done.sent)) {
           schemeQ.refetch(); // the questions may have been changed on the website meanwhile
           return;
@@ -302,9 +306,9 @@ export default function MarksEntryScreen({ classOptions }: Props) {
     <View>
       <Select label="Class" value={classId} options={options.map((o) => ({ value: o.id, label: o.label }))}
         onChange={(id) => pick('class', id)} placeholder="Select a class" />
-      <Select label="Exam type" value={typeId} options={(types.data ?? []).map((t) => ({ value: t.id, label: t.name }))}
+      <Select label="Exam type" value={typeId} options={kindOptions(types.data ?? [])}
         onChange={(id) => pick('type', id)} placeholder="Select exam type" disabled={!option} />
-      <Select label="Exam" value={examId} options={exams.map((e) => ({ value: e.id, label: e.name }))}
+      <Select label="Exam" value={examId} options={kindOptions(exams)}
         onChange={(id) => pick('exam', id)} placeholder={typeId && !examsQ.isLoading && exams.length === 0 ? 'No exams for this class' : 'Select exam'}
         disabled={!typeId} />
       <Select label="Subject" value={subjectId} options={subjects.map((s) => ({ value: s.id, label: `${s.subject_name} (${s.total_marks})` }))}

@@ -79,7 +79,7 @@ export default function BulkTestModal({ onClose, onSuccess }) {
 
   const years = yearsRes?.data?.results || yearsRes?.data || []
   const terms = termsRes?.data?.results || termsRes?.data || []
-  const examTypes = examTypesRes?.data?.results || examTypesRes?.data || []
+  const examTypes = (examTypesRes?.data?.results || examTypesRes?.data || []).filter(t => t.is_test)
   const availableSubjects = useMemo(() => {
     const items = classSubjectsRes?.data?.results || classSubjectsRes?.data || []
     return [...items].sort((a, b) => a.subject_name.localeCompare(b.subject_name))
@@ -216,8 +216,8 @@ export default function BulkTestModal({ onClose, onSuccess }) {
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto" onClick={(event) => event.stopPropagation()}>
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <div>
-            <h2 className="text-lg font-semibold text-gray-900">Create Tests</h2>
-            <p className="text-sm text-gray-500">Create one standalone test per selected subject.</p>
+            <h2 className="text-lg font-semibold text-gray-900">Create Tests for One Class</h2>
+            <p className="text-sm text-gray-500">One test is made for each subject you pick.</p>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">&times;</button>
         </div>
@@ -262,6 +262,9 @@ export default function BulkTestModal({ onClose, onSuccess }) {
                   <option value="">Select...</option>
                   {examTypes.map((examType) => <option key={examType.id} value={examType.id}>{examType.name}</option>)}
                 </select>
+                {examTypesRes && examTypes.length === 0 && (
+                  <p className="text-xs text-amber-700 mt-1">No exam type is marked as a test yet. Add one on the Exam Types page.</p>
+                )}
                 {errors.exam_type && <p className="text-xs text-red-600 mt-1">{errors.exam_type}</p>}
               </div>
               <div>

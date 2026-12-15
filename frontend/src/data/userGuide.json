@@ -1169,7 +1169,7 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Click 'Add Exam Type'. Type the name (for example Unit Test or Final Exam)."
+              "text": "Click 'Add Exam Type'. Type the name (for example Final Exam or Monthly Test) and choose 'Exam' or 'Test'. An exam is usually for all classes and decides the report card. A test can be for any class and is on a report card only if you add it."
             },
             {
               "type": "step",
@@ -1180,6 +1180,11 @@
               "type": "step",
               "number": 3,
               "text": "Tick 'Final exam' only for exams that decide promotion, then click 'Create'."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Each type shows how many exams use it. Click that line to see the exams. A type that has exams can't be deleted, but you can rename it."
             }
           ],
           "video": "ch6-step-2-create-exam-types"
@@ -1202,7 +1207,7 @@
             {
               "type": "step",
               "number": 2,
-              "text": "Enter the dates, click 'Next', and choose the classes."
+              "text": "Enter the dates and click 'Next'. Every class with subjects is ticked; untick any that do not take this exam."
             },
             {
               "type": "step",
@@ -1216,6 +1221,29 @@
             {
               "type": "body_text",
               "text": "A new exam starts as Scheduled. You can move it to In Progress, Marks Entry or Completed while marks are entered. Results are published only with 'Announce Results', not by editing the status."
+            },
+            {
+              "type": "sub_section",
+              "title": "Create a test"
+            },
+            {
+              "type": "body_text",
+              "text": "Exams and tests have their own tabs. Which tab one is in comes from its exam type."
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "Open the 'Tests' tab and click 'Create Test'."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "Choose 'One class' to pick a class and its subjects, or 'Several classes' to tick classes and set one date sheet for all of them."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "The same test type can be used again in a term. Give each test its own name, for example Monthly Test March."
             },
             {
               "type": "sub_section",
@@ -1524,15 +1552,62 @@
             {
               "type": "step",
               "number": 13,
-              "text": "Several papers: on 'Upload paper', choose all the files together, choose the exam, check each file's class and subject, then read them. To see which subjects still need a paper, open 'Exams' and click 'Papers'. A paper you already have in Word or PDF: open 'Question Papers' and click 'Upload paper'. Choose the class, subject, exams and the .docx or .pdf file, then 'Read the paper' (a few seconds, or about a minute if AI reads it). Word papers and typed English PDFs are read without AI; Urdu or scanned PDFs are read by AI. If a paper comes out badly or cannot be read, click 'Read with AI' (it is grey when AI reading is not available; try again later or upload the Word file). The paper will not look like the teacher's file: every paper is printed in one format for the whole school, and only the questions are kept. Check each question's number and marks, then 'Save paper'. If you have both, use the Word file; proofread every PDF."
-            },
-            {
-              "type": "step",
-              "number": 14,
-              "text": "Marks by question: exams chosen while uploading a paper are linked to it. For any other paper, open it and click 'Use for marks entry', then tick its exams."
+              "text": "Marks by question: open the paper, click 'Use for marks entry' and tick its exams. To upload a paper you already have in Word or PDF, see 6.10b."
             }
           ],
           "video": "ch6-question-paper-builder-and-question-papers"
+        },
+        {
+          "id": "6.10b",
+          "title": "Upload a Ready Paper (Word or PDF)",
+          "slug": "upload-word-paper",
+          "content": [
+            {
+              "type": "nav_path",
+              "path": "Sidebar > Content Creation > Question Papers",
+              "href": "/academics/papers"
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "Click 'Upload paper'. Choose one .docx or .pdf file, or several together (up to 30)."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "One file: choose the class, subject, exams and file, then click 'Read the paper'."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "Several files: choose the exam and check the class and subject of each file, then click the 'Read … papers' button. Keep the page open while they are read."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Click 'Check and save' on each file. Check every question's number and marks against the total, then click 'Save paper'."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "The paper is linked to the exam you chose, so its marks can be entered question by question. If you chose no exam, open the paper and click 'Use for marks entry'."
+            },
+            {
+              "type": "step",
+              "number": 6,
+              "text": "To see which subjects still need a paper, open 'Exams' and click 'Papers'."
+            },
+            {
+              "type": "info_box",
+              "title": "How files are read",
+              "text": "Word files and typed English PDFs are read without AI. Urdu or scanned PDFs are read by AI, so proofread them. If you have both, use the Word file. If a paper comes out badly, click 'Read with AI'; it is grey when AI reading is not available."
+            },
+            {
+              "type": "info_box",
+              "title": "One format for every paper",
+              "text": "The paper will not look like the teacher's file: every paper is printed in one format for the whole school, and only the questions are kept."
+            }
+          ]
         },
         {
           "id": "6.11",
@@ -1546,15 +1621,32 @@
             },
             {
               "type": "body_text",
-              "text": "Practice or homework sheets. Create them by hand, from the question bank, or by scanning a printed sheet. Marks are optional. Each is Draft, Ready or Published."
+              "text": "Practice or homework sheets. Each is Draft, Ready or Published."
             },
             {
-              "type": "body_text",
-              "text": "To plan the whole sheet first, click 'Plan the structure first', tap the question types you want, then 'Make the questions'. Or add questions one at a time."
+              "type": "step",
+              "number": 1,
+              "text": "Click '+ New Worksheet'. Type a title, choose the class and subject, then click 'Create Worksheet'."
             },
             {
-              "type": "body_text",
-              "text": "In picture questions, type the names (apple, star, fish) in 'Add pictures by name' instead of choosing each picture. If a sheet cannot be set to Ready, a yellow list shows what is still to fill."
+              "type": "step",
+              "number": 2,
+              "text": "Click '+ Add question' and pick a type. Or click 'Plan the structure first', choose the types, then 'Make the questions'. You can also use the question bank or a photo of a worksheet."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "Fill in each question. In picture questions, type the names (apple, star, fish) in 'Add pictures by name' instead of choosing each picture. Marks are optional."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Click 'Full size' to check the page, then set Status to 'Ready'. If something is missing, a yellow list shows what is still to fill. A Ready worksheet is locked until you click 'Edit again'."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "Print it, save it as a PDF, download it in Word or print the answer key. 'Duplicate' in the list makes a copy."
             }
           ]
         },

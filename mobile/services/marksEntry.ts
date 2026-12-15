@@ -23,7 +23,7 @@ export interface SavedMark {
   remarks?: string | null;
 }
 export interface ExamSubjectLite { id: number; subject: number; subject_name: string; total_marks: number | string; passing_marks: number | string; has_marking_scheme?: boolean }
-export interface ExamLite { id: number; name: string; class_obj: number; session_class?: number | null; academic_year: number }
+export interface ExamLite { id: number; name: string; is_test?: boolean; class_obj: number; session_class?: number | null; academic_year: number }
 
 // Numeric roll first (ascending), then text rolls, and students with no roll last.
 export function sortByRoll<T extends { roll: string }>(rows: T[]): T[] {

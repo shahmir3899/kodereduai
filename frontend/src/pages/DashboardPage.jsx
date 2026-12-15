@@ -171,7 +171,7 @@ export default function DashboardPage({ variant }) {
   // Exams
   const { data: examsData } = useQuery({
     queryKey: ['upcomingExams', activeAcademicYear?.id],
-    queryFn: () => examinationsApi.getExams({ status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYear?.id || undefined }),
+    queryFn: () => examinationsApi.getExams({ kind: 'exam', status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYear?.id || undefined }),
     enabled: !!activeSchool?.id && isModuleEnabled('examinations'),
   })
 

@@ -1365,7 +1365,7 @@ class TestBulkStandaloneTests:
             'exam_type': exam_type_id,
             'class_obj': d['class_1'].id,
             'tests': [
-                {'subject_id': d['subj_math'].id, 'exam_date': '2026-03-02'},
+                {'subject_id': d['subj_math'].id, 'name': f'{P6}Existing Math Test', 'exam_date': '2026-03-02'},
             ],
         }, d['tokens']['admin'], d['SID_A'])
         assert resp.status_code == 200

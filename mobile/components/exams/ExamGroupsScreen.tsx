@@ -3,10 +3,12 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-nati
 import { useRouter, type Href } from 'expo-router';
 import { useExamGroups, useGroupBulkRemove, useGroupPublishing } from '../../hooks/useExamGroups';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import {
   announceLabel, canAnnounce, groupProgress, marksCompleteLine, partialResultsText, progressText, progressTone, resultsReplyText, scheduleReplyText, weightText,
   type ExamGroupRow, type GroupExam,
 } from '../../services/examGroups';
+import type { ExamKind } from '../../services/examKind';
 import { inventoryErrorMessage } from '../../services/inventory';
 import { examinationsApi } from '../../services/api';
 import { dateSheetFileName, dateSheetXlsxFileName } from '../../services/pdfDownloads';
@@ -30,15 +32,21 @@ interface Props {
   readOnly?: boolean;
   // Tap a class inside a group to open that class exam (its Edit sheet on the Exams screen).
   onOpenExam?: (exam: GroupExam) => void;
+  // Only the exams, or only the tests. Without it, both.
+  kind?: ExamKind;
+  // Shown under the groups: the ones for a single class. It then also says when there is nothing.
+  footer?: React.ReactNode;
+  onRefresh?: () => Promise<unknown>;
 }
 
 // Exam groups of the active year: edit the date sheet and publish the schedule or the results, for the
 // whole group or one class. Port of the Exams page on the web. Writes are admin and principal only.
-export default function ExamGroupsScreen({ header, readOnly = false, onOpenExam }: Props = {}) {
-  const q = useExamGroups();
+export default function ExamGroupsScreen({ header, readOnly = false, onOpenExam, kind, footer, onRefresh }: Props = {}) {
+  const q = useExamGroups(kind);
+  useRefreshOnFocus('examGroups');
   const toast = useToast();
   const remove = useGroupBulkRemove();
-  const refreshControl = useRefreshControl(q.refetch);
+  const refreshControl = useRefreshControl(q.refetch, ...(onRefresh ? [onRefresh] : []));
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<number[]>([]);
   const [sheet, setSheet] = useState(false);
@@ -61,8 +69,8 @@ export default function ExamGroupsScreen({ header, readOnly = false, onOpenExam 
           <Button title="Cancel" size="sm" variant="outline" style={styles.half} onPress={() => { setSelecting(false); setPicked([]); }} />
           <Button title={`Delete selected (${picked.length})`} size="sm" variant="danger" style={styles.half} disabled={picked.length === 0} onPress={() => { setError(null); setSheet(true); }} />
         </View>
-      ) : <Button title="Select groups to delete" size="sm" variant="ghost" onPress={() => setSelecting(true)} />) : null}
-      <QueryBoundary query={q} emptyTitle="No exam groups" emptyMessage="Create exams for several classes first; they are grouped together.">
+      ) : <Button title={kind === 'test' ? 'Select tests to delete' : 'Select exams to delete'} size="sm" variant="ghost" onPress={() => setSelecting(true)} />) : null}
+      {footer && q.data?.length === 0 ? null : <QueryBoundary query={q} emptyTitle={kind === 'exam' ? 'No exams' : 'No exam groups'} emptyMessage="Create exams for several classes first; they are grouped together.">
         {(groups) => groups.map((g) => (
           <View key={g.id}>
             {selecting ? (
@@ -74,7 +82,8 @@ export default function ExamGroupsScreen({ header, readOnly = false, onOpenExam 
             <GroupCard group={g} readOnly={readOnly} onOpenExam={onOpenExam} />
           </View>
         ))}
-      </QueryBoundary>
+      </QueryBoundary>}
+      {footer}
       <BulkDeleteSheet visible={sheet} kind="group" count={picked.length} busy={remove.isPending} error={error} onClose={() => setSheet(false)} onConfirm={bulkDelete} />
     </ScrollView>
   );

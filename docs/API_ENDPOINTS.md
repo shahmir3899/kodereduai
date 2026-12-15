@@ -294,11 +294,12 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 ## Examinations
 | Method | URL | Params | Description |
 |--------|-----|--------|-------------|
-| GET/POST | /api/examinations/exam-types/ | | |
+| GET/POST | /api/examinations/exam-types/ | | `is_test`: a class test, not an exam; 400 together with `is_final`. Left out on create, it is guessed from the name. `with_usage=true` adds `usage` to each type: exam, year, removed and question counts, latest date, `can_delete` (admin, principal, manager; left out for other roles) |
+| GET | /api/examinations/exam-types/{id}/exams/ | | Exams using the type, newest year first; a group is one row (admin, principal, manager) |
 | GET | /api/examinations/paper-parts/ | | Question Parts: every part kind with its fields, the picker groups and the built-in designs: the 20 old types' plus 29 made only of parts (`"new": true`, Phases 5 and 6) (`paper_blocks/parts.py`, `designs.py`) |
 | GET/POST | /api/examinations/question-designs/ | | Designs saved for the whole school (parts, content removed). POST: any teacher; body {name, parts, based_on} |
 | PATCH/DELETE | /api/examinations/question-designs/{id}/ | | Rename / delete: the teacher who saved it, or an admin / principal |
-| GET/POST | /api/examinations/exams/ | academic_year, exam_type, ungrouped, schedule_published, include_marks_status | POST auto-creates ExamSubjects from class's assigned subjects. Create/update refuse `status` to or from `PUBLISHED` (400): use announce/unpublish results. `marks_entered_count` counts only marks of students in the expected roster (active enrollment, admitted by the exam's last day) |
+| GET/POST | /api/examinations/exams/ | academic_year, exam_type, kind (`exam`/`test`), ungrouped, schedule_published, include_marks_status | POST auto-creates ExamSubjects from class's assigned subjects. Create/update refuse `status` to or from `PUBLISHED` (400): use announce/unpublish results. `marks_entered_count` counts only marks of students in the expected roster (active enrollment, admitted by the exam's last day) |
 | POST | /api/examinations/exams/{id}/publish/ | | |
 | POST | /api/examinations/exams/{id}/clear_marks/ | | School admin / principal only. Body: `{confirm_name}`, which must equal the exam name exactly (400 otherwise). Removes every mark of the exam, logs `clear_marks` in the admin log, returns `{marks_removed}`. The way to free an exam with marks for DELETE (409 until then) |
 | POST | /api/examinations/exams/{id}/generate-comments/ | | Generate AI report card comments. Body: {force: bool}. force=true regenerates all |

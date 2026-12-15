@@ -111,8 +111,8 @@ function AdminTabs() {
       <Tabs.Screen name="users" options={{ href: null, title: 'Users and Roles' }} />
       <Tabs.Screen name="exam-groups" options={{ href: null, title: 'Date Sheets and Publishing' }} />
       <Tabs.Screen name="date-sheet" options={{ href: null, title: 'Date Sheet' }} />
-      <Tabs.Screen name="exam-wizard" options={{ href: null, title: 'New Exams (several classes)' }} />
-      <Tabs.Screen name="bulk-tests" options={{ href: null, title: 'Create Tests' }} />
+      <Tabs.Screen name="exam-wizard" options={{ href: null, title: 'New Exam or Test' }} />
+      <Tabs.Screen name="bulk-tests" options={{ href: null, title: 'Create Tests (one class)' }} />
       <Tabs.Screen name="word-paper" options={{ href: null, title: 'Upload Paper' }} />
       <Tabs.Screen name="paper-responses" options={{ href: null, title: 'Student Responses' }} />
       <Tabs.Screen name="jobs" options={{ href: null, title: 'Running Jobs' }} />

@@ -60,6 +60,11 @@ class PromotionAdvisorService:
             class_obj_id=class_id,
             is_active=True,
         ).order_by('start_date')
+        # Promotion is judged on exams. A class that only ever had tests is still judged on those.
+        only_exams = exams.filter(exam_type__is_test=False)
+        skip_tests = only_exams.exists()
+        if skip_tests:
+            exams = only_exams
 
         exam_ids = list(exams.values_list('id', flat=True))
 
@@ -88,6 +93,8 @@ class PromotionAdvisorService:
             exam_dates = {e.id: e.start_date for e in exams}
             for owner, mark in self._earlier_marks(earlier_by_old, year_window):
                 exam = mark.exam_subject.exam
+                if skip_tests and exam.exam_type.is_test:
+                    continue
                 student_marks[owner].append(mark)
                 student_exam_marks[owner][exam.id].append(mark)
                 if exam.id not in exam_dates:
@@ -263,7 +270,7 @@ class PromotionAdvisorService:
         marks = StudentMark.objects.filter(
             self._segment_q(earlier_by_old, year_window, 'exam_subject__exam__start_date'),
             exam_subject__is_active=True,
-        ).select_related('exam_subject', 'exam_subject__exam', 'exam_subject__subject')
+        ).select_related('exam_subject', 'exam_subject__exam__exam_type', 'exam_subject__subject')
         return [(earlier_by_old[m.student_id][0], m) for m in marks]
 
     def _earlier_attendance(self, earlier_by_old, year_window):

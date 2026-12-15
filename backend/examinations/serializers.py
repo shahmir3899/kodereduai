@@ -3,6 +3,7 @@ from decimal import Decimal
 from core.mixins import ensure_tenant_school_id
 from core.permissions import get_effective_role, get_teacher_combined_scope
 from lms.models import Topic
+from .exam_off_days import looks_like_test
 from .models import (
     ExamType, ExamGroup, Exam, ExamSubject, StudentMark, GradeScale,
     Question, ExamPaper, PaperQuestion, StudentResponse, QuestionStats, PaperUpload, PaperFeedback,
@@ -121,7 +122,7 @@ class ExamTypeSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamType
         fields = [
-            'id', 'school', 'name', 'weight', 'is_final',
+            'id', 'school', 'name', 'weight', 'is_final', 'is_test',
             'is_active', 'created_at', 'updated_at',
         ]
         read_only_fields = ['id', 'school', 'created_at', 'updated_at']
@@ -131,8 +132,18 @@ class ExamTypeCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = ExamType
         # id is in the reply so a caller can select the type it just made (the exam wizards do).
-        fields = ['id', 'name', 'weight', 'is_final']
+        fields = ['id', 'name', 'weight', 'is_final', 'is_test']
         read_only_fields = ['id']
+
+    def validate(self, data):
+        is_final = data.get('is_final', getattr(self.instance, 'is_final', False))
+        is_test = data.get('is_test', getattr(self.instance, 'is_test', False))
+        if is_final and is_test:
+            raise serializers.ValidationError({'is_test': 'A test cannot be a final exam. Choose one of them.'})
+        if self.instance is None and 'is_test' not in data:
+            # An app from before this setting: go by the name, as off days did for it.
+            data['is_test'] = not is_final and looks_like_test(data.get('name'))
+        return data
 
     def validate_name(self, value):
         school_id = self.context.get('school_id')
@@ -149,6 +160,7 @@ class ExamTypeCreateSerializer(serializers.ModelSerializer):
 
 class ExamSerializer(serializers.ModelSerializer):
     exam_type_name = serializers.CharField(source='exam_type.name', read_only=True)
+    is_test = serializers.BooleanField(source='exam_type.is_test', read_only=True)
     class_name = serializers.SerializerMethodField()
     academic_year_name = serializers.CharField(source='academic_year.name', read_only=True)
     term_name = serializers.CharField(source='term.name', read_only=True, default=None)
@@ -182,7 +194,7 @@ class ExamSerializer(serializers.ModelSerializer):
         model = Exam
         fields = [
             'id', 'school', 'academic_year', 'academic_year_name',
-            'term', 'term_name', 'exam_type', 'exam_type_name',
+            'term', 'term_name', 'exam_type', 'exam_type_name', 'is_test',
             'class_obj', 'session_class', 'class_name', 'exam_group', 'exam_group_name',
             'name', 'start_date', 'end_date', 'status', 'schedule_published_at',
             'subjects_count', 'marks_entered_count', 'marks_expected_count',
@@ -458,6 +470,7 @@ class GradeScaleCreateSerializer(serializers.ModelSerializer):
 
 class ExamGroupSerializer(serializers.ModelSerializer):
     exam_type_name = serializers.CharField(source='exam_type.name', read_only=True)
+    is_test = serializers.BooleanField(source='exam_type.is_test', read_only=True)
     exam_type_weight = serializers.DecimalField(
         source='exam_type.weight', read_only=True, max_digits=5, decimal_places=2,
     )
@@ -470,7 +483,7 @@ class ExamGroupSerializer(serializers.ModelSerializer):
         model = ExamGroup
         fields = [
             'id', 'school', 'academic_year', 'academic_year_name',
-            'term', 'term_name', 'exam_type', 'exam_type_name', 'exam_type_weight',
+            'term', 'term_name', 'exam_type', 'exam_type_name', 'exam_type_weight', 'is_test',
             'name', 'description', 'start_date', 'end_date',
             'classes_count', 'exams', 'auto_off_days', 'off_after_last_paper',
             'is_active', 'created_at', 'updated_at',

@@ -4,6 +4,7 @@ import { TONE } from '../../components/ui/statusTones'
 import PageHeader from '../../components/ui/PageHeader'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { examinationsApi } from '../../services/api'
+import { KindOptions } from './examKind'
 import ClassSelector from '../../components/ClassSelector'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
@@ -198,6 +199,7 @@ export default function ResultsPage() {
       class_obj: resolvedClassFilter || undefined,
       // Whole-class exams plus this section's own, not a sibling section's.
       session_class_id: selectedSessionClassId || undefined,
+      page_size: 9999,
     }),
     staleTime: 5 * 60_000,
   })
@@ -326,7 +328,7 @@ export default function ResultsPage() {
             <label className="block text-xs font-medium text-gray-500 mb-1">Exam</label>
             <select value={selectedExamId} onChange={e => setSelectedExamId(e.target.value)} className="input w-full text-sm">
               <option value="">Select exam...</option>
-              {exams.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+              <KindOptions items={exams} />
             </select>
           </div>
         </div>

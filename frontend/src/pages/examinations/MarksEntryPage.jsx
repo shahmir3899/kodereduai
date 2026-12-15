@@ -3,6 +3,7 @@ import { TONE } from '../../components/ui/statusTones'
 import PageHeader from '../../components/ui/PageHeader'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { examinationsApi, studentsApi } from '../../services/api'
+import { KindOptions } from './examKind'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useToast } from '../../components/Toast'
 import ClassSelector from '../../components/ClassSelector'
@@ -226,6 +227,8 @@ export default function MarksEntryPage() {
     mutationFn: (data) => examinationsApi.bulkEntryMarks(data),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['marks'] })
+      // Entered marks decide whether Announce Results is on, and what results and report cards show.
+      ;['exams', 'examGroups', 'examResults', 'reportCard'].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }))
       // The server skips rows it rejects (e.g. above the maximum) and still answers 200.
       const rejected = res?.data?.errors || []
       if (rejected.length) {
@@ -438,7 +441,7 @@ export default function MarksEntryPage() {
               className="input w-full text-sm"
             >
               <option value="">Select exam type...</option>
-              {examTypes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              <KindOptions items={examTypes} />
             </select>
           </div>
           <div>
@@ -450,7 +453,7 @@ export default function MarksEntryPage() {
               disabled={!selectedExamType}
             >
               <option value="">Select exam...</option>
-              {exams.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+              <KindOptions items={exams} />
             </select>
           </div>
           <div>

@@ -27,12 +27,17 @@ from .models import ExamGroup, ExamSubject
 logger = logging.getLogger(__name__)
 
 ENTRY_NAME = 'Exam Break'
-# Tests run alongside normal lessons, so a day without one is an ordinary school day.
 TEST_WORDS = re.compile(r'\b(tests?|quiz(zes)?|monthly|weekly|assessments?)\b', re.IGNORECASE)
 
 
-def default_auto_off_days(exam_type_name):
-    return not TEST_WORDS.search(exam_type_name or '')
+def looks_like_test(exam_type_name):
+    """For a type made by a client that does not send `is_test` yet."""
+    return bool(TEST_WORDS.search(exam_type_name or ''))
+
+
+def default_auto_off_days(exam_type):
+    # Tests run alongside normal lessons, so a day without one is an ordinary school day.
+    return not (exam_type and exam_type.is_test)
 
 
 class _Year:

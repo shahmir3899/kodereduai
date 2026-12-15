@@ -186,8 +186,14 @@ export default function BulkWordPapers({ files, onDone }) {
     }
   }
 
+  // Named as the list names it. A class with several sections has the label "Class 4 (Sections: A, B)": too much for a title.
+  const classNameOf = (row) => {
+    const option = classes.find((c) => String(c.id) === row.classId)
+    const sections = sessionClasses.filter((c) => String(c.class_obj) === row.classId && c.is_active !== false)
+    return sections.length === 1 ? option?.label : option?.name
+  }
   const titleOf = (row, subjectName) => [
-    targetsOf(row)[0]?.exam_name, classes.find((c) => String(c.id) === row.classId)?.name, subjectName,
+    targetsOf(row)[0]?.exam_name, classNameOf(row), subjectName,
   ].filter(Boolean).join(' - ').slice(0, 250)
 
   const save = useMutation({

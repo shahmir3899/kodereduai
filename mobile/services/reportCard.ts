@@ -6,19 +6,23 @@ import { day } from './dates';
 
 export const MAX_EXAMS = 4;
 
-export interface ExamRef { id: number; name: string; start_date?: string | null; end_date?: string | null }
+export interface ExamRef { id: number; name: string; start_date?: string | null; end_date?: string | null; is_test?: boolean }
 
-// Oldest first by end (else start) date, ties by id: the last one is the main exam.
+// The server's order: tests, then exams, each oldest first. The last ticked one is the main exam, so a test
+// never takes that place from an exam.
 export function sortExams<T extends ExamRef>(exams: T[]): T[] {
   const when = (e: ExamRef) => e.end_date || e.start_date || '';
-  return [...exams].sort((a, b) => when(a).localeCompare(when(b)) || a.id - b.id);
+  return [...exams].sort((a, b) => Number(!!b.is_test) - Number(!!a.is_test)
+    || when(a).localeCompare(when(b)) || (a.start_date || '').localeCompare(b.start_date || '') || a.id - b.id);
 }
 
-// Defaults to the latest exam (the common single-exam card) and drops ticks that no longer apply.
+// Defaults to the latest exam (the common single-exam card) and drops ticks that no longer apply. Tests are
+// only ever added by hand, so a class with tests alone starts with nothing ticked.
 export function normalizeExamSelection(selected: number[], exams: ExamRef[]): number[] {
-  if (exams.length === 0) return [];
   const valid = selected.filter((id) => exams.some((e) => e.id === id));
-  return valid.length > 0 ? valid : [exams[exams.length - 1].id];
+  if (valid.length > 0) return valid;
+  const newest = exams.filter((e) => !e.is_test).pop();
+  return newest ? [newest.id] : [];
 }
 
 // Ticks an exam on or off. At most MAX_EXAMS; ticking one more than that is ignored, and the

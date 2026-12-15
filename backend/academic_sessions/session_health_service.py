@@ -339,7 +339,7 @@ class SessionHealthService:
 
         exams = list(Exam.objects.filter(
             school_id=self.school_id, academic_year=academic_year, is_active=True,
-        ))
+        ).select_related('exam_type'))
         total_exams = len(exams)
 
         # An exam nobody has been marked on yet (e.g. a scheduled one) must not
@@ -359,6 +359,8 @@ class SessionHealthService:
         passed = assessed = pending = 0
         pct_sum = 0.0
         for class_exams in by_class.values():
+            # A class test is a main result only where there is no exam at all.
+            class_exams = [e for e in class_exams if not e.exam_type.is_test] or class_exams
             class_exams.sort(key=lambda e: (e.end_date or e.start_date or date.min, e.id), reverse=True)
             covered = set()
             for exam in class_exams:

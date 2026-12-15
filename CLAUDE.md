@@ -25,6 +25,7 @@ Multi-tenant school management SaaS (ERP) for K-12 schools, covering attendance,
 - **Never paste, print, or commit credentials, tokens, connection strings, or API keys** — in `settings.local.json`, chat, commit messages, or any tracked or untracked file. If a command needs a secret, reference it via an env var (`$SOME_VAR` / `os.getenv(...)`), never inline.
 - **Always show `git show` (or an equivalent diff) before a commit is approved.**
 - **Confirm before any destructive git operation** — force push, `reset --hard`, history rewrite, branch deletion.
+- **Never restore a backup over the live database, and never copy a backup (`D:\Backups\EducationAI`) into the repo, chat or any shared place.** It holds all schools' personal data. Lost rows are restored into a local Docker copy and put back by a script approved first (`docs/BACKUP_AND_RESTORE.md`).
 - **Confirm before dropping or altering any database table or column.** The Master Class / Session Class migration (`CLASS_SYSTEM_GUIDE.md`) is still mid-rollout — schema changes need explicit sign-off, not just a passing test suite.
 - **Every new-feature plan must cover all six surfaces**, each as its own section (write "not needed" with a reason rather than leaving one out):
   1. **Web app** — the `frontend/` pages, components and API calls.
@@ -237,5 +238,13 @@ School ID **37** (SEED_TEST_School_Alpha). To add **only** showcase graph layers
 - Redis is Upstash (`CELERY_BROKER_URL`/`CELERY_RESULT_BACKEND`, `rediss://`); SSL cert verification is relaxed (`ssl_cert_reqs: CERT_NONE`) to work with Upstash's setup.
 - Required Render env vars are listed in `render.yaml` (`sync: false` entries are set manually in the dashboard) and mirrored in `backend/.env.example`.
 - `python manage.py run_scheduled_jobs --all` / `run_cleanup_jobs --all` exist as manual fallbacks if Celery Beat is ever disabled in production.
+
+## Backups
+
+- A monthly copy of the live Supabase database and the `atten-reg` storage files is kept on the dev PC in `D:\Backups\EducationAI` (one folder per run, last 12 kept). It only reads from Supabase. Built 2026-12-14 after the term-delete incident.
+- Runs by itself: the Windows task "EducationAI monthly backup" runs on the 1st at 10:00 (or at the next chance), as the logged-in user. By hand: `scripts\backup\backup_now.bat`; add `--test-restore` to prove the copy restores into a throwaway Docker `pgvector/pgvector:pg17`.
+- Each run ends with "Backup checked: OK" in its `backup.log`, and warns about any table that lost more than 10% of its rows since the last backup. A failed run leaves `LAST_BACKUP_FAILED.txt` in the backups folder.
+- It needs the PostgreSQL client tools (`C:\Program Files\PostgreSQL\18\bin`, not on PATH) and `DATABASE_URL` / `SUPABASE_URL` / `SUPABASE_KEY` / `SUPABASE_BUCKET` from `backend/.env`. `pg_dump` uses the session pooler (port 5432), not the app's transaction pooler (6543).
+- Full guide (running, reading the report, troubleshooting, restoring): `docs/BACKUP_AND_RESTORE.md`. Code and tests: `scripts/backup/`.
 
 ## Do not create virtual environments

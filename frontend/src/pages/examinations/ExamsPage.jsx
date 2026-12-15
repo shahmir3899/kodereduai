@@ -7,6 +7,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import EmptyState from '../../components/ui/EmptyState'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { examinationsApi, sessionsApi, academicsApi, classesApi } from '../../services/api'
+import { KindOptions } from './examKind'
 import ClassSelector from '../../components/ClassSelector'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useAuth } from '../../contexts/AuthContext'
@@ -728,8 +729,10 @@ export default function ExamsPage() {
   // UI state
   const [showWizard, setShowWizard] = useState(false)
   const [showBulkTestModal, setShowBulkTestModal] = useState(false)
+  const [testChooser, setTestChooser] = useState(false) // one class or several?
   const [showModal, setShowModal] = useState(false)
   const [editId, setEditId] = useState(null)
+  const [editSingle, setEditSingle] = useState(false) // not part of an exam group
   const [form, setForm] = useState(() => createEmptyForm())
   const [errors, setErrors] = useState({})
   const [selectedSubjects, setSelectedSubjects] = useState([])
@@ -744,9 +747,9 @@ export default function ExamsPage() {
   const [yearFilter, setYearFilter] = useState('')
   const [activeTab, setActiveTab] = useState('exams') // 'exams' | 'tests'
   const [examStatusFilter, setExamStatusFilter] = useState('active') // 'active' | 'inactive' | 'all'
-  // Bulk-select, one Set per tab -- a group id and a standalone-exam id could
-  // coincidentally collide, and each tab bulk-deletes through a different
-  // endpoint, so they can't share one Set.
+  // Bulk-select, one Set per kind of row -- a group id and a single-exam id could
+  // coincidentally collide, and each bulk-deletes through a different endpoint,
+  // so they can't share one Set.
   const [selectedGroupIds, setSelectedGroupIds] = useState(new Set())
   const [selectedExamIds, setSelectedExamIds] = useState(new Set())
   const selectedFormAcademicYearId = form.academic_year || activeAcademicYear?.id
@@ -828,9 +831,7 @@ export default function ExamsPage() {
     return () => clearTimeout(t)
   }, [listError])
 
-  // Clear both tabs' selections on tab switch -- a group id selected on the
-  // Exams tab has no meaning on the Tests tab (different resource, different
-  // bulk-delete endpoint), so carrying it over would just be stale state.
+  // Clear both selections on tab switch: the ticked rows are no longer on screen.
   useEffect(() => {
     setSelectedGroupIds(new Set())
     setSelectedExamIds(new Set())
@@ -849,7 +850,9 @@ export default function ExamsPage() {
       ...examStatusParams,
     }),
   })
-  const groups = groupsRes?.data?.results || groupsRes?.data || []
+  const isTestTab = activeTab === 'tests'
+  const allGroups = groupsRes?.data?.results || groupsRes?.data || []
+  const groups = allGroups.filter(g => !!g.is_test === isTestTab)
 
   // Standalone (ungrouped) exams
   const { data: standaloneRes, isLoading: standaloneLoading } = useQuery({
@@ -862,7 +865,12 @@ export default function ExamsPage() {
       ...examStatusParams,
     }),
   })
-  const standaloneExams = standaloneRes?.data?.results || standaloneRes?.data || []
+  const allSingles = standaloneRes?.data?.results || standaloneRes?.data || []
+  const standaloneExams = allSingles.filter(e => !!e.is_test === isTestTab)
+  // Both tabs list groups (several classes) and then singles (one class).
+  const kindCount = (test) => [...allGroups, ...allSingles].filter(x => !!x.is_test === test).length
+  const tabLabel = (name, test) => (kindCount(test) ? `${name} (${kindCount(test)})` : name)
+  const kindWord = isTestTab ? 'test' : 'exam'
 
   const { data: yearsRes } = useQuery({
     queryKey: ['academicYears'],
@@ -896,9 +904,9 @@ export default function ExamsPage() {
   const allSubjects = allSubjectsRes?.data?.results || allSubjectsRes?.data || []
 
   // Fetches the exam's actual ExamSubject rows -- feeds the per-subject Test
-  // Schedule rows (tests tab only) AND the Exams-tab edit form's "subjects on
+  // Schedule rows AND the group-exam edit form's "subjects on
   // this exam vs. subjects on the class" comparison below, so it's not gated
-  // to activeTab === 'tests' the way it used to be.
+  // to single exams the way it used to be.
   const { data: examSubjectsForEditRes } = useQuery({
     queryKey: ['testScheduleRows', editId],
     queryFn: () => examinationsApi.getExamSubjects({ exam: editId, page_size: 9999 }),
@@ -1120,7 +1128,7 @@ export default function ExamsPage() {
       end_date: item.end_date || '', status: item.status,
       fail_threshold_subjects: String(item.fail_threshold_subjects ?? 3),
     })
-    setEditId(item.id); setErrors({}); setTestScheduleRows([]); setShowModal(true)
+    setEditId(item.id); setEditSingle(!item.exam_group); setErrors({}); setTestScheduleRows([]); setShowModal(true)
   }
   const closeModal = () => { setShowModal(false); setEditId(null); setForm(getDefaultForm()); setErrors({}); setSelectedSubjects([]); setTestScheduleRows([]) }
 
@@ -1165,20 +1173,20 @@ export default function ExamsPage() {
     }
 
     if (editId) {
-      const isTestEdit = activeTab === 'tests'
+      const isSingleEdit = editSingle
       const needsBulkAssign = classSubjects.length === 0 && selectedSubjects.length > 0
       // A subject added to the class *after* this exam was created never makes it
       // onto the exam's own ExamSubject rows on its own -- Save closes that gap,
       // but only for the subjects the admin actually checked (full control, not
       // populate-subjects' all-or-nothing add-everything-missing).
-      const subjectsToAdd = !isTestEdit ? selectedMissingSubjectIds : []
+      const subjectsToAdd = !isSingleEdit ? selectedMissingSubjectIds : []
       const totalMarks = parseFloat(newSubjectTotalMarks) || 100
       const passingMarks = parseFloat(newSubjectPassingMarks) || 33
 
       setIsSubmitting(true)
       setErrors({})
       try {
-        if (!isTestEdit && needsBulkAssign) {
+        if (!isSingleEdit && needsBulkAssign) {
           await academicsApi.bulkAssignSubjects({ class_obj: parseInt(resolvedFormClassObj), subjects: selectedSubjects })
           await examinationsApi.populateExamSubjects(editId)
         }
@@ -1191,7 +1199,7 @@ export default function ExamsPage() {
           ...form, class_obj: resolvedFormClassObj, term: form.term || null,
           fail_threshold_subjects: parseInt(form.fail_threshold_subjects, 10) || 3,
         }
-        if (isTestEdit) {
+        if (isSingleEdit) {
           const datedRows = testScheduleRows.filter(r => !!r.exam_date)
           if (datedRows.length > 0) {
             const orderedDates = datedRows.map(r => r.exam_date).sort()
@@ -1216,7 +1224,7 @@ export default function ExamsPage() {
         queryClient.invalidateQueries({ queryKey: ['exams'] })
         queryClient.invalidateQueries({ queryKey: ['examGroups'] })
         queryClient.invalidateQueries({ queryKey: ['testScheduleRows', editId] })
-        showSuccess(isTestEdit ? 'Test updated.' : 'Exam updated.')
+        showSuccess(isTestTab ? 'Test updated.' : 'Exam updated.')
         closeModal()
       } catch (err) {
         const errData = err.response?.data || {}
@@ -1285,7 +1293,7 @@ export default function ExamsPage() {
 
   // ── Render helpers ──
 
-  const isLoading = groupsLoading && standaloneLoading
+  const isLoading = groupsLoading || standaloneLoading
 
   const toggleGroup = (id) => setExpandedGroupId(prev => prev === id ? null : id)
 
@@ -1311,29 +1319,26 @@ export default function ExamsPage() {
     setSelectedExamIds(checked ? new Set(standaloneExams.map(e => e.id)) : new Set())
   }
 
-  const handleBulkDeleteGroups = async () => {
-    const n = selectedGroupIds.size
-    const ok = await confirm({
-      title: 'Delete Exam Groups',
-      message: `Delete ${n} selected exam group${n !== 1 ? 's' : ''} and their class exams? Groups whose exams already have marks can't be deleted; clear the marks first.`,
-    })
-    if (ok) bulkDeleteGroupsMut.mutate([...selectedGroupIds])
-  }
+  const selectedCount = selectedGroupIds.size + selectedExamIds.size
+  const bulkDeleting = bulkDeleteGroupsMut.isPending || bulkDeleteExamsMut.isPending
+  const clearSelection = () => { setSelectedGroupIds(new Set()); setSelectedExamIds(new Set()) }
 
-  const handleBulkDeleteExams = async () => {
-    const n = selectedExamIds.size
+  const handleBulkDelete = async () => {
+    const things = `${kindWord}${selectedCount !== 1 ? 's' : ''}`
     const ok = await confirm({
-      title: 'Delete Tests',
-      message: `Delete ${n} selected test${n !== 1 ? 's' : ''}? Tests that already have marks can't be deleted; clear their marks first.`,
+      title: `Delete ${isTestTab ? 'Tests' : 'Exams'}`,
+      message: `Delete ${selectedCount} selected ${things}${selectedGroupIds.size ? ', in every class they cover' : ''}? Any that already have marks can't be deleted; clear the marks first.`,
     })
-    if (ok) bulkDeleteExamsMut.mutate([...selectedExamIds])
+    if (!ok) return
+    if (selectedGroupIds.size) bulkDeleteGroupsMut.mutate([...selectedGroupIds])
+    if (selectedExamIds.size) bulkDeleteExamsMut.mutate([...selectedExamIds])
   }
 
   return (
     <div className="pb-24">
       {/* Header */}
       <PageHeader title="Exams & Tests" subtitle="Create and manage exams and tests" className="mb-6" actions={<>
-{isSchoolAdmin && (activeTab === 'exams' ? (
+{isSchoolAdmin && (!isTestTab ? (
           <button
             onClick={() => setShowWizard(true)}
             onMouseEnter={prefetchWizardData}
@@ -1343,7 +1348,7 @@ export default function ExamsPage() {
             + Create Exam
           </button>
         ) : (
-          <button onClick={() => setShowBulkTestModal(true)} className="btn-primary text-sm px-4 py-2">
+          <button onClick={() => setTestChooser(true)} className="btn-primary text-sm px-4 py-2">
             + Create Test
           </button>
         ))}
@@ -1367,13 +1372,13 @@ export default function ExamsPage() {
             onClick={() => setActiveTab('exams')}
             className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'exams' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
           >
-            Exams{groups.length > 0 ? ` (${groups.length})` : ''}
+            {tabLabel('Exams', false)}
           </button>
           <button
             onClick={() => setActiveTab('tests')}
             className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'tests' ? 'border-primary-600 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
           >
-            Tests{standaloneExams.length > 0 ? ` (${standaloneExams.length})` : ''}
+            {tabLabel('Tests', true)}
           </button>
         </div>
       </div>
@@ -1392,10 +1397,10 @@ export default function ExamsPage() {
         </div>
       ) : (
         <>
-          {/* ── Exams Tab ── */}
-          {activeTab === 'exams' && (
-            groups.length > 0 ? (
+          {/* ── Several classes at once ── */}
+          {groups.length > 0 && (
             <div>
+              {standaloneExams.length > 0 && <h3 className="text-sm font-semibold text-gray-700 mb-2">Several classes</h3>}
               {isSchoolAdmin && (
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-xs text-gray-500">{selectedGroupIds.size > 0 ? `${selectedGroupIds.size} selected` : ''}</p>
@@ -1724,7 +1729,8 @@ export default function ExamsPage() {
                 })}
               </div>
             </div>
-            ) : (
+          )}
+          {!isTestTab && groups.length === 0 && standaloneExams.length === 0 && (
             <div className="card p-4 sm:p-6">
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-sm bg-blue-100 text-blue-700 ring-2 ring-blue-300">
@@ -1759,13 +1765,12 @@ export default function ExamsPage() {
                 </button>
               )}
             </div>
-            )
           )}
 
-          {/* ── Tests Tab ── */}
-          {activeTab === 'tests' && (
-            standaloneExams.length > 0 ? (
-            <div>
+          {/* ── One class ── */}
+          {standaloneExams.length > 0 && (
+            <div className={groups.length > 0 ? 'mt-6' : ''}>
+              {groups.length > 0 && <h3 className="text-sm font-semibold text-gray-700 mb-2">One class</h3>}
 
               {/* Desktop Table */}
               <div className="hidden md:block overflow-x-auto">
@@ -1941,7 +1946,8 @@ export default function ExamsPage() {
                 ))}
               </div>
             </div>
-            ) : (
+          )}
+          {isTestTab && groups.length === 0 && standaloneExams.length === 0 && (
             <div className="card p-4 sm:p-6">
               <div className="flex items-center gap-3 flex-wrap">
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-full text-sm bg-blue-100 text-blue-700 ring-2 ring-blue-300">
@@ -1959,14 +1965,13 @@ export default function ExamsPage() {
                   Enter Marks
                 </div>
               </div>
-              <p className="text-sm text-gray-500 mt-3">No tests yet. Tests are quick assessments — no wizard needed.</p>
+              <p className="text-sm text-gray-500 mt-3">No tests yet. A test can be for one class or for several.</p>
               {isSchoolAdmin && (
-                <button onClick={() => setShowBulkTestModal(true)} className="btn-primary text-sm px-4 py-2 mt-3">
+                <button onClick={() => setTestChooser(true)} className="btn-primary text-sm px-4 py-2 mt-3">
                   + Create Test
                 </button>
               )}
             </div>
-            )
           )}
         </>
       )}
@@ -1974,6 +1979,7 @@ export default function ExamsPage() {
       {/* ── Wizard Modal ── */}
       {isSchoolAdmin && showWizard && (
         <ExamWizard
+          kind={isTestTab ? 'test' : 'exam'}
           onClose={() => setShowWizard(false)}
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['examGroups'] })
@@ -1981,6 +1987,25 @@ export default function ExamsPage() {
             setShowWizard(false)
           }}
         />
+      )}
+
+      {isSchoolAdmin && testChooser && (
+        <Modal open onClose={() => setTestChooser(false)} title="Who takes this test?">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {[
+              ['One class', 'Pick a class and its subjects. Each subject gets its own test.', () => setShowBulkTestModal(true)],
+              ['Several classes', 'Tick the classes and set one date sheet for all of them.', () => setShowWizard(true)],
+            ].map(([label, hint, open]) => (
+              <button
+                key={label} type="button" onClick={() => { setTestChooser(false); open() }}
+                className="text-left p-4 rounded-lg border border-gray-200 hover:border-primary-500 hover:bg-primary-50"
+              >
+                <span className="block text-sm font-semibold text-gray-900">{label}</span>
+                <span className="block text-xs text-gray-500 mt-1">{hint}</span>
+              </button>
+            ))}
+          </div>
+        </Modal>
       )}
 
       {isSchoolAdmin && showBulkTestModal && (
@@ -2024,42 +2049,30 @@ export default function ExamsPage() {
             setClearMarksExam(null)
             queryClient.invalidateQueries({ queryKey: ['exams'] })
             queryClient.invalidateQueries({ queryKey: ['examGroups'] })
+            ;['marks', 'examResults', 'reportCard'].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }))
             showSuccess(`${n} mark${n === 1 ? '' : 's'} cleared. The exam can now be deleted.`)
           }}
         />
       )}
 
       {/* ── Bulk Delete Action Bar ── */}
-      {activeTab === 'exams' && selectedGroupIds.size > 0 && (
+      {selectedCount > 0 && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 bg-white rounded-xl shadow-2xl border border-gray-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-center gap-3">
-          <span className="text-sm font-medium text-gray-700">{selectedGroupIds.size} selected</span>
-          <button onClick={() => setSelectedGroupIds(new Set())} className="text-sm text-gray-500 hover:underline">Clear</button>
+          <span className="text-sm font-medium text-gray-700">{selectedCount} selected</span>
+          <button onClick={clearSelection} className="text-sm text-gray-500 hover:underline">Clear</button>
           <button
-            onClick={handleBulkDeleteGroups}
-            disabled={bulkDeleteGroupsMut.isPending}
+            onClick={handleBulkDelete}
+            disabled={bulkDeleting}
             className="px-3 py-1.5 text-red-600 border border-red-300 rounded-lg text-sm hover:bg-red-50 disabled:opacity-50"
           >
-            {bulkDeleteGroupsMut.isPending ? 'Deleting...' : 'Delete Selected'}
-          </button>
-        </div>
-      )}
-      {activeTab === 'tests' && selectedExamIds.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 bg-white rounded-xl shadow-2xl border border-gray-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-center gap-3">
-          <span className="text-sm font-medium text-gray-700">{selectedExamIds.size} selected</span>
-          <button onClick={() => setSelectedExamIds(new Set())} className="text-sm text-gray-500 hover:underline">Clear</button>
-          <button
-            onClick={handleBulkDeleteExams}
-            disabled={bulkDeleteExamsMut.isPending}
-            className="px-3 py-1.5 text-red-600 border border-red-300 rounded-lg text-sm hover:bg-red-50 disabled:opacity-50"
-          >
-            {bulkDeleteExamsMut.isPending ? 'Deleting...' : 'Delete Selected'}
+            {bulkDeleting ? 'Deleting...' : 'Delete Selected'}
           </button>
         </div>
       )}
 
       {/* ── Quick Create / Edit Modal ── */}
       {isSchoolAdmin && showModal && (
-        <Modal open onClose={closeModal} title={editId ? (activeTab === 'exams' ? 'Edit Exam' : 'Edit Test') : 'Create Test'} size="lg">
+        <Modal open onClose={closeModal} title={editId ? (isTestTab ? 'Edit Test' : 'Edit Exam') : 'Create Test'} size="lg">
 
             {(errors.detail || errors.non_field_errors) && (
               <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm">
@@ -2092,7 +2105,7 @@ export default function ExamsPage() {
                 <Field label="Exam Type" required>
 <select value={form.exam_type} onChange={e => setForm(p => ({ ...p, exam_type: e.target.value }))} className="input w-full" required>
                     <option value="">Select...</option>
-                    {examTypes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    <KindOptions items={examTypes} />
                   </select>
 </Field>
                 <div>
@@ -2219,9 +2232,9 @@ export default function ExamsPage() {
 
               {editId && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Subjects on this {activeTab === 'tests' ? 'test' : 'exam'}</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Subjects on this {kindWord}</label>
                   {testScheduleRows.length === 0 ? (
-                    <p className="text-xs text-gray-500">No subjects found for this {activeTab === 'tests' ? 'test' : 'exam'}.</p>
+                    <p className="text-xs text-gray-500">No subjects found for this {kindWord}.</p>
                   ) : (
                     <div className="border border-gray-200 rounded-lg overflow-x-auto">
                       <table className="min-w-full text-sm">

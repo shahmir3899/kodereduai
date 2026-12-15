@@ -863,6 +863,7 @@ export const examinationsApi = {
   createExamType: (data: object) => api.post('/api/examinations/exam-types/', data),
   updateExamType: (id: number, data: object) => api.patch(`/api/examinations/exam-types/${id}/`, data),
   deleteExamType: (id: number) => api.delete(`/api/examinations/exam-types/${id}/`),
+  getExamTypeExams: (id: number) => api.get(`/api/examinations/exam-types/${id}/exams/`),
   getGradeScales: (params?: Record<string, unknown>) =>
     api.get('/api/examinations/grade-scales/', { params }),
   createGradeScale: (data: object) => api.post('/api/examinations/grade-scales/', data),

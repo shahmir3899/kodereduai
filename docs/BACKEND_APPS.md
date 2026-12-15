@@ -271,7 +271,9 @@ school(FK), class_obj(FK), slot(FK), day_of_week (0=Mon..6=Sun), subject(FK, nul
 ## examinations — Exams & Marks
 
 ### ExamType
-school(FK), name, description, is_active
+school(FK), name, weight, is_final, is_test, is_active
+
+`is_test` says whether exams of this type are exams or class tests (never together with `is_final`). Every exam follows its type: lists (`?kind=`), off-day default, the report card's automatic exam, promotion advice and session health use it. Plan: `docs/EXAM_OR_TEST_PLAN.md`.
 
 ### Exam
 school(FK), exam_type(FK), academic_year(FK), term(FK nullable), name, start_date, end_date, is_published

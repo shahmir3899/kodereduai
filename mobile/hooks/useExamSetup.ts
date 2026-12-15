@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { examinationsApi } from '../services/api';
 import { listOf } from '../services/academicYear';
-import type { ExamTypeRow, GradeRow } from '../services/examSetup';
+import type { ExamTypeExam, ExamTypeRow, GradeRow } from '../services/examSetup';
 import { useScopedQuery } from './useScopedQuery';
 
 // Roots shared with the exam pickers (`examTypes`) so a new type shows there straight away. A grade
@@ -10,7 +10,13 @@ const refresh = (qc: ReturnType<typeof useQueryClient>, roots: string[]) =>
   roots.forEach((root) => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === root }));
 
 export function useExamTypeSetupList() {
-  return useScopedQuery('examTypes', ['setup'], async () => listOf<ExamTypeRow>((await examinationsApi.getExamTypes({ page_size: 9999 })).data));
+  return useScopedQuery('examTypes', ['setup'], async () => listOf<ExamTypeRow>((await examinationsApi.getExamTypes({ page_size: 9999, with_usage: true })).data),
+    { staleTime: 0 }); // exams are added and deleted on other screens, so the counts are always reloaded
+}
+
+export function useExamTypeExams(typeId: number, enabled: boolean) {
+  return useScopedQuery('examTypes', ['exams', typeId], async () =>
+    (await examinationsApi.getExamTypeExams(typeId)).data as ExamTypeExam[], { enabled, staleTime: 0, retry: false });
 }
 
 export function useExamTypeActions() {

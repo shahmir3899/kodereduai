@@ -46,8 +46,9 @@ export default function BulkTestsScreen() {
 
   const terms = useScopedQuery<Named[]>('bulkTestTerms', [details.yearId], async () =>
     listOf<Named>((await sessionsApi.getTerms({ academic_year: details.yearId, page_size: 100 })).data), { enabled: !!details.yearId });
-  const types = useScopedQuery<Array<Named & { is_active?: boolean }>>('examTypes', [], async () =>
-    listOf<Named & { is_active?: boolean }>((await examinationsApi.getExamTypes({ page_size: 200 })).data), { staleTime: 60_000 });
+  const types = useScopedQuery<Array<Named & { is_active?: boolean; is_test?: boolean }>>('examTypes', [], async () =>
+    listOf<Named & { is_active?: boolean; is_test?: boolean }>((await examinationsApi.getExamTypes({ page_size: 200 })).data), { staleTime: 60_000 });
+  const testTypes = (types.data ?? []).filter((t) => t.is_active !== false && t.is_test);
   const subjectsQ = useScopedQuery<ClassSubjectLite[]>('bulkTestSubjects', [details.classObj, details.yearId], async () =>
     listOf<ClassSubjectLite>((await academicsApi.getClassSubjects({ class_obj: details.classObj, academic_year: details.yearId, page_size: 500 })).data),
   { enabled: !!details.classObj });
@@ -90,7 +91,7 @@ export default function BulkTestsScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.hint}>One standalone test per subject you choose, for one class.</Text>
+      <Text style={styles.hint}>One test per subject you choose, for one class.</Text>
       {/* Tapping goes back only; going forward runs the checks of the Next button. */}
       <SegmentedTabs tabs={STEPS} value={String(step) as '1' | '2' | '3'} onChange={(v) => { const s = Number(v) as Step; if (s < step) { setStep(s); setError(null); } }} />
 
@@ -102,8 +103,9 @@ export default function BulkTestsScreen() {
             options={[{ value: NO_TERM, label: 'No term' }, ...(terms.data ?? []).map((t) => ({ value: t.id, label: t.name }))]}
             onChange={(v) => change({ termId: v === NO_TERM ? null : Number(v) })} />
           <Select label="Test type" value={details.examTypeId} placeholder="Choose a type"
-            options={(types.data ?? []).filter((t) => t.is_active !== false).map((t) => ({ value: t.id, label: t.name }))}
+            options={testTypes.map((t) => ({ value: t.id, label: t.name }))}
             onChange={(v) => change({ examTypeId: Number(v) })} />
+          {types.data && testTypes.length === 0 ? <Text style={styles.hint}>No exam type is marked as a test yet. Add one in Exam Types.</Text> : null}
           <Select label="Class" value={details.classObj} placeholder="Choose a class" searchable
             options={(classes.data ?? []).filter((c) => c.is_active !== false).map((c) => ({ value: Number(c.id), label: String(c.name) }))}
             onChange={(v) => change({ classObj: Number(v), subjectIds: [] })} />

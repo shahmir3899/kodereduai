@@ -6,9 +6,9 @@ import { examinationsApi, questionPaperApi } from '../../../services/api'
 
 vi.mock('../../../contexts/AcademicYearContext', () => ({ useAcademicYear: () => ({ activeAcademicYear: { id: 1 } }) }))
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => ({ isTeacher: false, activeSchool: { id: 1 } }) }))
-vi.mock('../../../hooks/useSessionClasses', () => ({
-  useSessionClasses: () => ({ sessionClasses: [{ id: 11, class_obj: 4, class_obj_name: 'Class 4', display_name: 'Class 4', label: 'Class 4' }] }),
-}))
+const oneSection = [{ id: 11, class_obj: 4, class_obj_name: 'Class 4', display_name: 'Class 4', label: 'Class 4' }]
+let mockSections = oneSection
+vi.mock('../../../hooks/useSessionClasses', () => ({ useSessionClasses: () => ({ sessionClasses: mockSections }) }))
 vi.mock('../../../hooks/useClassSubjects', () => ({ useClassSubjects: (id) => ({ subjects: id ? [{ id: 7, name: 'English' }, { id: 8, name: 'Urdu' }] : [], isLoading: false }) }))
 vi.mock('../../../components/Toast', () => ({ useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn() }) }))
 vi.mock('../blocks/BlockScanReview', () => ({ default: ({ result, onAccept, onReadWithAI }) => (
@@ -33,6 +33,7 @@ const show = () => render(<QueryClientProvider client={new QueryClient()}><BulkW
 describe('BulkWordPapers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockSections = oneSection
     examinationsApi.getExamSubjects.mockResolvedValue({ data: { results: [
       { id: 70, exam: 5, exam_name: '2nd Term', exam_group: 76, exam_group_name: '2nd Term', class_obj: 4, subject: 7, total_marks: '50.00' },
     ] } })
@@ -70,6 +71,21 @@ describe('BulkWordPapers', () => {
       class_obj: '4', subject: '7', exam: 5, exam_subject: 70, paper_title: '2nd Term - Class 4 - English',
     }))
     expect(questionPaperApi.savePaperMarking).toHaveBeenCalledWith(33, { rows: [], exam_subjects: [70] })
+  })
+
+  const sectionOf = (id, section, display) => ({ id, class_obj: 4, class_obj_name: 'Old Class 4', display_name: display, section, label: display })
+  it.each([
+    ['the class as the list shows it', [sectionOf(11, 'A', 'Class 4')], '2nd Term - Class 4 - English'],
+    ['no section names when the class has several', [sectionOf(11, 'A', 'Class 4'), sectionOf(12, 'B', 'Class 4')], '2nd Term - Old Class 4 - English'],
+  ])('puts in the paper title %s', async (_, sections, title) => {
+    mockSections = sections
+    show()
+    await waitFor(() => expect(screen.getByLabelText('Subject of a.docx')).toHaveValue('7'))
+    fireEvent.change(await screen.findByLabelText('Subject of b.docx'), { target: { value: '8' } })
+    fireEvent.change(screen.getByRole('combobox', { name: /Exam/ }), { target: { value: '76' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Read 2 papers' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Check and save' }))
+    expect(screen.getByText(title)).toBeInTheDocument()
   })
 
   it('reads a Word file without AI first, and with it when asked', async () => {

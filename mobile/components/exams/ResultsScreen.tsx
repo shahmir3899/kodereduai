@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
+import { kindOptions } from '../../services/examKind';
 import { parseShortcut } from '../../services/examsAdmin';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { examinationsApi } from '../../services/api';
@@ -9,6 +10,7 @@ import { formatPercent, resultStatus, summarizeResults, type ResultRow } from '.
 import { useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import Select from '../ui/Select';
 import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
@@ -57,7 +59,7 @@ export default function ResultsScreen({ classOptions }: Props) {
   const sectionId = option?.isSession ? option.id : null;
 
   const examsQ = useScopedQuery('resultsExams', [yearId, masterClassId, sectionId], async () =>
-    listOf<{ id: number; name: string }>((await examinationsApi.getExams({
+    listOf<{ id: number; name: string; is_test?: boolean }>((await examinationsApi.getExams({
       academic_year: yearId || undefined,
       class_obj: masterClassId || undefined,
       // Whole-class exams plus this section's own, not a sibling section's.
@@ -70,6 +72,7 @@ export default function ResultsScreen({ classOptions }: Props) {
     listOf<ResultRow>((await examinationsApi.getExamResults(examId!, sectionId ? { session_class_id: sectionId } : undefined)).data),
   { enabled: !!examId, staleTime: 0 });
 
+  useRefreshOnFocus('examResults');
   const refreshControl = useRefreshControl(examsQ.refetch, resultsQ.refetch);
   const rows = resultsQ.data ?? [];
   const summary = useMemo(() => summarizeResults(rows), [rows]);
@@ -82,7 +85,7 @@ export default function ResultsScreen({ classOptions }: Props) {
     <View>
       <Select label="Class" value={classId} options={options.map((o) => ({ value: o.id, label: o.label }))}
         onChange={(id) => { setClassId(id); setExamId(null); setOpen(null); }} placeholder="Select a class" />
-      <Select label="Exam" value={examId} options={(examsQ.data ?? []).map((e) => ({ value: e.id, label: e.name }))}
+      <Select label="Exam" value={examId} options={kindOptions(examsQ.data ?? [])}
         onChange={(id) => { setExamId(id); setOpen(null); }}
         placeholder={option && !examsQ.isLoading && (examsQ.data ?? []).length === 0 ? 'No exams for this class' : 'Select exam'}
         disabled={!option} />

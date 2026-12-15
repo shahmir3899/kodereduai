@@ -5,6 +5,7 @@
 // group, one exam per class and the date sheet in a single transaction, so a failed run leaves
 // nothing behind.
 
+import type { ExamKind } from './examKind';
 import type { ClassOption } from './attendanceEntry';
 
 export interface ClassSubjectDto { session_class?: number | null; class_obj?: number | null; subject: number; subject_name: string; subject_code?: string }
@@ -29,6 +30,13 @@ export function suggestName(typeName: string | undefined, termName: string | und
   const term = termName && !typeName.toLowerCase().includes(termName.toLowerCase()) ? ` - ${termName}` : '';
   const year = yearName ? ` ${yearName.replace(/^academic\s+year\s*/i, '').trim()}` : '';
   return `${typeName}${term}${year}`.trim();
+}
+
+// Tests repeat within a term, so the month tells them apart. No dash: shortExamName cuts a name at one.
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function suggestTestName(typeName: string | undefined, start: string): string {
+  if (!typeName) return '';
+  return start ? `${typeName} ${MONTHS[Number(start.slice(5, 7)) - 1]} ${start.slice(0, 4)}` : typeName;
 }
 
 export function validateDetails(d: WizardDetails): string | null {
@@ -179,4 +187,5 @@ export function validateNewType(name: string, weight: string): string | null {
   if (w && (!/^\d+(\.\d+)?$/.test(w) || Number(w) <= 0 || Number(w) > 100)) return 'The weight is a number from 1 to 100.';
   return null;
 }
-export const newTypePayload = (name: string, weight: string) => ({ name: name.trim(), weight: weight.trim() ? Number(weight) : 100 });
+export const newTypePayload = (name: string, weight: string, kind: ExamKind) =>
+  ({ name: name.trim(), weight: weight.trim() ? Number(weight) : 100, is_test: kind === 'test' });

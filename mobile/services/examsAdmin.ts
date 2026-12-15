@@ -38,6 +38,7 @@ export interface ExamRow {
   term_name?: string | null;
   exam_type: number;
   exam_type_name?: string;
+  is_test?: boolean;
   class_obj: number;
   session_class?: number | null;
   class_name?: string;

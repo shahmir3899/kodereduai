@@ -117,7 +117,7 @@ describe('wizard new exam type', () => {
     expect(validateNewType(' ', '100')).toMatch(/name/);
     expect(validateNewType('Mid', '0')).toMatch(/weight/);
     expect(validateNewType('Mid', '')).toBeNull();
-    expect(newTypePayload(' Mid ', '')).toEqual({ name: 'Mid', weight: 100 });
-    expect(newTypePayload('Mid', '30')).toEqual({ name: 'Mid', weight: 30 });
+    expect(newTypePayload(' Mid ', '', 'exam')).toEqual({ name: 'Mid', weight: 100, is_test: false });
+    expect(newTypePayload('Mid', '30', 'exam')).toEqual({ name: 'Mid', weight: 30, is_test: false });
   });
 });

@@ -30,6 +30,12 @@ class ExamType(models.Model):
         default=False,
         help_text="Only a final exam decides promotion; report cards show/edit promotion status only for these.",
     )
+    # db_default: the migration reaches the live database before the code that knows this column.
+    is_test = models.BooleanField(
+        default=False, db_default=False,
+        help_text="A class test, not an exam: exams of this type are listed under Tests and never picked by default "
+                  "for a report card.",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

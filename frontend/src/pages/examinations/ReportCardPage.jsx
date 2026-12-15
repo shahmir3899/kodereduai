@@ -5,6 +5,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { examinationsApi, sessionsApi, schoolsApi } from '../../services/api'
+import { normalizeExamIds, sortForReportCard } from './examKind'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useToast } from '../../components/Toast'
@@ -136,22 +137,12 @@ export default function ReportCardPage() {
     enabled: !!masterClassId && !!yearId,
     staleTime: 5 * 60_000,
   })
-  const exams = useMemo(() => {
-    const list = examsRes?.data?.results || examsRes?.data || []
-    const when = (e) => e.end_date || e.start_date || ''
-    return [...list].sort((a, b) => when(a).localeCompare(when(b)) || a.id - b.id)
-  }, [examsRes])
+  const exams = useMemo(() => sortForReportCard(examsRes?.data?.results || examsRes?.data || []), [examsRes])
 
   // Default to the latest exam (the common single-exam card) and drop ticks that no longer apply.
   useEffect(() => {
-    if (!exams.length) {
-      if (examIds.length) setExamIds([])
-      return
-    }
-    const valid = examIds.filter(id => exams.some(e => String(e.id) === id))
-    if (valid.length !== examIds.length || valid.length === 0) {
-      setExamIds(valid.length ? valid : [String(exams[exams.length - 1].id)])
-    }
+    const next = normalizeExamIds(examIds, exams)
+    if (next.join() !== examIds.join()) setExamIds(next)
   }, [exams, examIds])
 
   const { data: enrollmentsRes } = useQuery({

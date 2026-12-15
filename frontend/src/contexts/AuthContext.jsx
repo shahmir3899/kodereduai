@@ -694,7 +694,7 @@ export function AuthProvider({ children }) {
       if (isModuleAvailable({ moduleKey: 'examinations', enabledModules, isSuperAdmin })) {
         addPrefetch(
           ['upcomingExams', activeAcademicYearId],
-          () => examinationsApi.getExams({ status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYearId || undefined }),
+          () => examinationsApi.getExams({ kind: 'exam', status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYearId || undefined }),
         )
       }
       if (isModuleAvailable({ moduleKey: 'transport', enabledModules, isSuperAdmin })) {

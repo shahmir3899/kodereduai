@@ -59,7 +59,7 @@ async function fillStep1(user, { startDate = '2026-05-01', endDate = '2026-05-01
   renderWithProviders(<ExamWizard onClose={vi.fn()} onSuccess={vi.fn()} />)
 
   await waitFor(() => {
-    expect(screen.getByText('Create Exam Group')).toBeInTheDocument()
+    expect(screen.getByText('Create Exam')).toBeInTheDocument()
   })
 
   const examTypeOption = await screen.findByRole('option', { name: 'Mid-Term (50%)' })
@@ -74,11 +74,12 @@ async function advanceToStep2(user, dateOpts) {
   await fillStep1(user, dateOpts)
   await user.click(screen.getByRole('button', { name: 'Next' }))
   await waitFor(() => {
-    expect(screen.getByText('Select classes for this exam')).toBeInTheDocument()
+    expect(screen.getByText(/Every class with subjects is ticked/)).toBeInTheDocument()
   })
 }
 
 async function selectClasses(user, { class1 = true, class2 = true } = {}) {
+  await user.click(screen.getByRole('button', { name: 'Clear' })) // an exam starts with every class ticked
   if (class1) {
     const class1Checkbox = screen.getByText('Class 1 - A').closest('label').querySelector('input[type="checkbox"]')
     await user.click(class1Checkbox)
@@ -144,7 +145,7 @@ describe('ExamWizard', () => {
       const user = userEvent.setup()
       renderWithProviders(<ExamWizard onClose={vi.fn()} onSuccess={vi.fn()} />)
 
-      await waitFor(() => expect(screen.getByText('Create Exam Group')).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText('Create Exam')).toBeInTheDocument())
       const examTypeOption = await screen.findByRole('option', { name: 'Mid-Term (50%)' })
       await user.selectOptions(examTypeOption.closest('select'), '5')
 
@@ -152,7 +153,7 @@ describe('ExamWizard', () => {
 
       // Still on Step 1 — required-field errors shown, class-selection UI never appears.
       expect(screen.getAllByText(/Required — Step 3 builds a calendar/).length).toBe(2)
-      expect(screen.queryByText('Select classes for this exam')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Every class with subjects is ticked/)).not.toBeInTheDocument()
     })
   })
 
@@ -191,6 +192,35 @@ describe('ExamWizard', () => {
       expect(screen.getByText('Junior 1 - A')).toBeInTheDocument()
       expect(screen.queryByText('Class 1 - A')).not.toBeInTheDocument()
       expect(screen.getByText('Class 2 - B')).toBeInTheDocument()
+    })
+  })
+
+  describe('Exam or Test', () => {
+    const ticks = () => ['Class 1 - A', 'Class 2 - B'].map(
+      name => screen.getByText(name).closest('label').querySelector('input[type="checkbox"]').checked)
+
+    it('starts an exam with every class ticked, and keeps a change', async () => {
+      const user = userEvent.setup()
+      await advanceToStep2(user)
+      expect(ticks()).toEqual([true, true])
+      await user.click(screen.getByText('Class 2 - B'))
+      expect(ticks()).toEqual([true, false])
+    })
+
+    it('starts a test with none ticked, offers only test types and names it by month', async () => {
+      mockGetExamTypes.mockResolvedValue({ data: [
+        { id: 5, name: 'Mid-Term', weight: 50 }, { id: 6, name: 'Monthly Test', weight: 10, is_test: true },
+      ] })
+      const user = userEvent.setup()
+      renderWithProviders(<ExamWizard kind="test" onClose={vi.fn()} onSuccess={vi.fn()} />)
+      const option = await screen.findByRole('option', { name: 'Monthly Test (10%)' })
+      expect(screen.queryByRole('option', { name: /Mid-Term/ })).not.toBeInTheDocument()
+      await user.selectOptions(option.closest('select'), '6')
+      document.querySelectorAll('input[type="date"]').forEach(
+        input => fireEvent.change(input, { target: { value: '2026-05-01' } }))
+      expect(screen.getByDisplayValue('Monthly Test May 2026')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Next' }))
+      expect(ticks()).toEqual([false, false])
     })
   })
 

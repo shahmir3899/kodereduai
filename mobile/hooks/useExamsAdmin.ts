@@ -3,33 +3,34 @@ import { academicsApi, examinationsApi, sessionsApi } from '../services/api';
 import type { ClassSubjectDto } from '../services/examWizard';
 import { listOf } from '../services/academicYear';
 import { examListParams, type ExamRow, type ExamSubjectRow } from '../services/examsAdmin';
+import type { ExamKind } from '../services/examKind';
 import { useAcademicYear } from './useAcademicYear';
 import { useScopedPagedQuery, useScopedQuery } from './useScopedQuery';
 import { REFERENCE_STALE_MS } from '../services/queryRules';
 
 
-// `ungrouped`: only exams outside any exam group, which the web calls tests.
-export function useExamsPaged(status: string, ungrouped = false, enabled = true) {
+// `kind`: only the exams, or only the tests, that stand outside any group (one class each). Without it, all.
+export function useExamsPaged(status: string, kind?: ExamKind) {
   const { current } = useAcademicYear();
-  return useScopedPagedQuery<ExamRow>('examsAdmin', ['paged', status, ungrouped, current?.id ?? null], async (page) => {
+  return useScopedPagedQuery<ExamRow>('examsAdmin', ['paged', status, kind ?? null, current?.id ?? null], async (page) => {
     const data = (await examinationsApi.getExams({
-      page, page_size: 20, include_marks_status: true, ...(ungrouped ? { ungrouped: true } : {}),
+      page, page_size: 20, include_marks_status: true, ...(kind ? { ungrouped: true, kind } : {}),
       ...examListParams(status), ...(current?.id ? { academic_year: current.id } : {}),
     })).data as { results?: ExamRow[]; next?: string | null; count?: number } | ExamRow[];
     if (Array.isArray(data)) return { results: data, next: null, count: data.length };
     return { results: data.results ?? [], next: data.next ?? null, count: data.count ?? 0 };
-  }, { enabled: enabled && !!current?.id });
+  }, { enabled: !!current?.id });
 }
 
 export function useExamTypeList() {
   return useScopedQuery('examTypes', [], async () =>
-    listOf<{ id: number; name: string; is_active?: boolean }>((await examinationsApi.getExamTypes({ page_size: 200 })).data)
+    listOf<{ id: number; name: string; is_active?: boolean; is_test?: boolean }>((await examinationsApi.getExamTypes({ page_size: 200 })).data)
       .filter((t) => t.is_active !== false), { staleTime: 5 * 60_000 });
 }
 
 // The marks entry screen's exam type picker (active types only, all of them).
 export const fetchActiveExamTypes = async () =>
-  listOf<{ id: number; name: string }>((await examinationsApi.getExamTypes({ page_size: 9999, is_active: true })).data);
+  listOf<{ id: number; name: string; is_test?: boolean }>((await examinationsApi.getExamTypes({ page_size: 9999, is_active: true })).data);
 
 export function useTermList() {
   const { current } = useAcademicYear();

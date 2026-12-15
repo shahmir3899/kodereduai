@@ -10,6 +10,8 @@ export const SEARCH_FROM = 8;
 export interface SelectOption<V extends string | number = string | number> {
   value: V;
   label: string;
+  // A heading shown above the first option of each section; give the options already in section order.
+  section?: string;
 }
 
 interface SelectProps<V extends string | number> {
@@ -77,7 +79,8 @@ export default function Select<V extends string | number>({
           initialNumToRender={20}
           windowSize={7}
           ListEmptyComponent={<Text style={styles.empty}>No options</Text>}
-          renderItem={({ item: o }) => (
+          renderItem={({ item: o, index }) => (<>
+            {o.section && o.section !== shown[index - 1]?.section ? <Text style={styles.section}>{o.section}</Text> : null}
             <TouchableOpacity
               style={[styles.row, o.value === value && styles.rowActive]}
               accessibilityRole="button"
@@ -92,7 +95,7 @@ export default function Select<V extends string | number>({
               <Text style={[styles.rowText, o.value === value && styles.rowTextActive]}>{o.label}</Text>
               {o.value === value ? <Text style={styles.tick}>✓</Text> : null}
             </TouchableOpacity>
-          )}
+          </>)}
         />
       </BottomSheet>
     </View>
@@ -121,6 +124,7 @@ const styles = StyleSheet.create({
   error: { fontSize: FontSize.xs, color: Colors.error, marginTop: Spacing.xs },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
   rowActive: { backgroundColor: Colors.infoLight },
+  section: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, fontSize: FontSize.sm, fontWeight: '700', color: Colors.textSecondary },
   rowText: { fontSize: FontSize.md, color: Colors.text },
   rowTextActive: { color: Colors.primary, fontWeight: '600' },
   tick: { color: Colors.primary, fontWeight: '700' },

@@ -8,12 +8,14 @@ import { examinationsApi } from '../../services/api';
 import { useExamActions, useExamsPaged, useExamTypeList, useTermList } from '../../hooks/useExamsAdmin';
 import { useGroupPublishing } from '../../hooks/useExamGroups';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { feeClassOptions } from '../../services/feeStructure';
 import {
   announceHint, bulkDeleteDone, datesPill, toggleId, buildExamPayload, emptyExamForm, EDITABLE_STATUSES, EXAM_FILTERS, examShortcutParams, examToForm, isRemoved, marksProgress,
   populateText, reactivatePayload, resultsPill, testActions, validateExam, workingStatusText,
   type ExamForm, type ExamRow,
 } from '../../services/examsAdmin';
+import { kindOptions, type ExamKind } from '../../services/examKind';
 import { inventoryErrorMessage } from '../../services/inventory';
 import SegmentedTabs from '../ui/SegmentedTabs';
 import Select from '../ui/Select';
@@ -58,8 +60,9 @@ function SubjectLines({ examId }: { examId: number }) {
   );
 }
 
-// The three views, as the web Exams page splits them: exam groups (one card per exam, all its
-// classes), tests (exams outside any group), and every class exam as a flat list for search and bulk delete.
+// Exams and tests, by their exam type and as the web splits them: each lists the ones for several classes
+// (one card per exam), then the ones for one class. The third view is every class exam as a flat list for
+// search and bulk delete.
 type View3 = 'groups' | 'tests' | 'all';
 const VIEWS: Array<{ value: View3; label: string }> = [
   { value: 'groups', label: 'Exams' }, { value: 'tests', label: 'Tests' }, { value: 'all', label: 'All class exams' },
@@ -78,7 +81,9 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
   const { current: year } = useAcademicYear();
   const [view, setView] = useState<View3>('groups');
   const [status, setStatus] = useState('');
-  const query = useExamsPaged(status, view === 'tests', view !== 'groups');
+  const kind = view === 'all' ? undefined : view === 'tests' ? 'test' : 'exam';
+  const query = useExamsPaged(status, kind);
+  useRefreshOnFocus('examsAdmin');
   const types = useExamTypeList();
   const terms = useTermList();
   const sections = useAttendanceClassOptions().options;
@@ -181,7 +186,7 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
       pub: { title: 'Publish the dates?', message: `Students, parents and teachers of ${e.class_name ?? 'this class'} will see the dates of ${e.name}.`, confirmLabel: 'Publish' },
       unpub: { title: 'Hide the dates?', message: 'The dates are hidden from students and parents again.', confirmLabel: 'Hide' },
       announce: { title: 'Announce results?', message: `Results of ${e.name} become visible to students and parents, who are notified.`, confirmLabel: 'Announce' },
-      withdraw: { title: 'Withdraw results?', message: 'Results and report cards of this test are hidden from students and parents again.', confirmLabel: 'Withdraw', destructive: true },
+      withdraw: { title: 'Withdraw results?', message: 'These results and report cards are hidden from students and parents again.', confirmLabel: 'Withdraw', destructive: true },
     }[kind];
     if (!(await confirm(ask))) return;
     try {
@@ -190,20 +195,25 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
       else if (kind === 'announce') await pub.announceExam.mutateAsync(e.id);
       else await pub.unpublishExam.mutateAsync(e.id);
       toast.success(kind === 'pub' ? 'Dates published.' : kind === 'unpub' ? 'Dates hidden.' : kind === 'announce' ? 'Results announced.' : 'Results withdrawn.');
-    } catch (err) { toast.error(inventoryErrorMessage(err, 'Could not change this test.')); }
+    } catch (err) { toast.error(inventoryErrorMessage(err, 'Could not change this.')); }
   };
   const pubBusy = Object.values(pub).some((m) => m.isPending);
 
   const openExam = (e: ExamRow) => { setForm(examToForm(e)); setError(null); setEditing(e); };
 
+  const openWizard = (k: ExamKind) => router.push({ pathname: '/(admin)/exam-wizard', params: { kind: k } } as unknown as Href);
+
   const header = (
     <View>
-      <SegmentedTabs tabs={VIEWS} value={view} onChange={(v) => { setView(v as View3); setSelecting(false); setPicked([]); }} />
-      {view === 'groups' ? null : <SegmentedTabs tabs={EXAM_FILTERS} value={status} onChange={setStatus} scrollable />}
+      <SegmentedTabs tabs={VIEWS} value={view} onChange={(v) => { setView(v as View3); setStatus(''); setSelecting(false); setPicked([]); }} />
+      {view !== 'all' ? null : <SegmentedTabs tabs={EXAM_FILTERS} value={status} onChange={setStatus} scrollable />}
       {readOnly ? null : <>
         {view === 'tests'
-          ? <Button title="+ Create tests (one class, several subjects)" size="sm" onPress={() => router.push('/(admin)/bulk-tests' as Href)} />
-          : <Button title="+ New exams for several classes" size="sm" onPress={() => router.push('/(admin)/exam-wizard' as Href)} />}
+          ? <View style={styles.selectBar}>
+              <Button title="+ Test, one class" size="sm" style={styles.half} onPress={() => router.push('/(admin)/bulk-tests' as Href)} />
+              <Button title="+ Test, several classes" size="sm" variant="outline" style={styles.half} onPress={() => openWizard('test')} />
+            </View>
+          : <Button title="+ New exam for all classes" size="sm" onPress={() => openWizard('exam')} />}
         {view === 'all' ? <>
           <View style={{ height: Spacing.sm }} />
           <Button title="+ One exam for one class" size="sm" variant="outline" onPress={() => { setForm(emptyExamForm()); setError(null); setEditing('new'); }} />
@@ -221,13 +231,14 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
   );
 
   const existing = editing && editing !== 'new' ? editing : null;
-  const existingIsTest = !!existing && existing.exam_group == null;
+  const existingIsTest = !!existing?.is_test;
+  const existingIsSingle = !!existing && existing.exam_group == null; // one class: its dates are edited here
 
   const renderExam = (e: ExamRow) => {
-    const isTest = view === 'tests';
+    const isSingle = view !== 'all'; // a card of its own, so it is published from here
     const t = testActions(e);
     const working = workingStatusText(e);
-    const hint = isTest && !readOnly ? announceHint(e) : null;
+    const hint = isSingle && !readOnly ? announceHint(e) : null;
     const dates = datesPill(e);
     return (
       <RecordCard
@@ -241,8 +252,8 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
         footer={
           <View style={styles.footer}>
             {isRemoved(e) ? null : <View style={styles.pillRow}><StatusPill label={dates.label} tone={dates.tone} /></View>}
-            {isTest && t.noSubjects ? <Text style={styles.warn}>No subjects, so marks entry will not work. Open it to add subjects.</Text> : null}
-            {isTest && !readOnly && !selecting && t.schedule ? (
+            {isSingle && t.noSubjects ? <Text style={styles.warn}>No subjects, so marks entry will not work. Open it to add subjects.</Text> : null}
+            {isSingle && !readOnly && !selecting && t.schedule ? (
               <View style={styles.selectBar}>
                 <Button title={t.schedule === 'hide' ? 'Hide dates' : 'Publish dates'} size="sm" variant="outline" style={styles.half} disabled={pubBusy}
                   onPress={() => testAction(e, t.schedule === 'hide' ? 'unpub' : 'pub')} />
@@ -262,8 +273,20 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
   if (!year) return <EmptyState title="No academic year" message="Create or activate an academic year on the web first." />;
 
   let body: React.ReactNode;
-  if (view === 'groups') {
-    body = <ExamGroupsScreen header={header} readOnly={readOnly} onOpenExam={readOnly ? undefined : (g) => openExam(g as unknown as ExamRow)} />;
+  if (view !== 'all') {
+    // Tests are mostly for one class, so that part always shows; for exams only when there are some.
+    const singles = view === 'tests' || rows.length > 0 || status ? (
+      <View>
+        <Text style={styles.heading}>One class</Text>
+        <SegmentedTabs tabs={EXAM_FILTERS} value={status} onChange={setStatus} scrollable />
+        {query.isLoading ? <Skeleton />
+          : query.isError && !query.data ? <ErrorState error={query.error} onRetry={() => query.refetch()} />
+          : rows.length === 0 ? <EmptyState title={view === 'tests' ? 'No tests for one class' : 'No exams for one class'} message={status ? 'Nothing matches this filter.' : 'Create one with the buttons above.'} />
+          : rows.map((e) => <React.Fragment key={e.id}>{renderExam(e)}</React.Fragment>)}
+        {query.hasNextPage ? <Button title="Show more" size="sm" variant="outline" loading={query.isFetchingNextPage} onPress={() => query.fetchNextPage()} /> : null}
+      </View>
+    ) : undefined;
+    body = <ExamGroupsScreen key={view} kind={kind} header={header} footer={singles} onRefresh={query.refetch} readOnly={readOnly} onOpenExam={readOnly ? undefined : (g) => openExam(g as unknown as ExamRow)} />;
   } else if (query.isLoading) {
     body = <View style={styles.content}>{header}<Skeleton /></View>;
   } else if (query.isError && !query.data) {
@@ -278,8 +301,7 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
         ListHeaderComponent={header}
         onEndReached={() => query.hasNextPage && !query.isFetchingNextPage && query.fetchNextPage()}
         onEndReachedThreshold={0.5}
-        ListEmptyComponent={status === 'REMOVED' ? <EmptyState title={view === 'tests' ? 'No removed tests' : 'No removed exams'} message="What you delete appears here, and can be brought back." />
-          : view === 'tests' ? <EmptyState title="No tests" message="Create tests for one class and several subjects." />
+        ListEmptyComponent={status === 'REMOVED' ? <EmptyState title="No removed exams" message="What you delete appears here, and can be brought back." />
           : <EmptyState title="No exams" message="Create the first exam for this academic year." />}
         ListFooterComponent={query.isFetchingNextPage ? <ActivityIndicator color={Colors.primary} style={{ margin: Spacing.lg }} /> : null}
         renderItem={({ item }) => renderExam(item)}
@@ -295,7 +317,7 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
         submitLabel="Save" busy={actions.create.isPending || actions.update.isPending || actions.populate.isPending} error={error}>
         <Input label="Name" value={form.name} onChangeText={(v) => set('name', v)} />
         <Select label="Exam type" value={form.examType} onChange={(v) => set('examType', v)} placeholder="Choose a type"
-          options={(types.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+          options={kindOptions(types.data ?? [])} />
         {existing ? <Text style={styles.sub}>Class: {existing.class_name}</Text> : (
           <Select label="Class (all its sections)" searchable value={form.classObj} onChange={(v) => set('classObj', v)} placeholder="Choose a class"
             options={classes.map((c) => ({ value: c.id, label: c.label }))} />
@@ -307,15 +329,15 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
         {/* Results are announced only with Announce results (marks check, notifications); the server
             refuses PUBLISHED through an edit, so the choice is not offered and an announced exam is locked. */}
         {form.status === 'PUBLISHED'
-          ? <Text style={styles.locked}>Results announced. To change this, use Withdraw results{existingIsTest ? ' on the test card' : ' on the exam card'}.</Text>
+          ? <Text style={styles.locked}>Results announced. To change this, use Withdraw results{existingIsSingle ? ' on its own card' : ' on the exam card'}.</Text>
           : <Select label="Status" value={form.status} onChange={(v) => set('status', v)} options={EDITABLE_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />}
         <Input label="Failed subjects that fail the exam" value={form.failThreshold} onChangeText={(v) => set('failThreshold', v)} keyboardType="number-pad" />
         {existing && !isRemoved(existing) ? <Button title="Enter marks" variant="outline" size="sm" onPress={() => openShortcut(existing, '/(admin)/marks-entry')} /> : null}
         {existing && !isRemoved(existing) ? <Button title="View results" variant="outline" size="sm" onPress={() => openShortcut(existing, '/(admin)/results')} /> : null}
         {existing && !isRemoved(existing) ? (
           <ExamSubjectsEditor examId={existing.id} classObj={existing.class_obj} sessionClass={existing.session_class}
-            withDates={existingIsTest}
-            onPeriod={existingIsTest ? async (p) => {
+            withDates={existingIsSingle}
+            onPeriod={existingIsSingle ? async (p) => {
               await actions.update.mutateAsync({ id: existing.id, data: p });
               setForm((f) => ({ ...f, start: p.start_date, end: p.end_date }));
             } : undefined} />
@@ -344,6 +366,7 @@ const styles = StyleSheet.create({
   footer: { gap: Spacing.xs, marginTop: Spacing.xs },
   pillRow: { flexDirection: 'row' },
   half: { flex: 1 },
+  heading: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text, marginBottom: Spacing.sm },
   warn: { fontSize: FontSize.sm, color: Colors.warning },
   locked: { fontSize: FontSize.sm, color: Colors.success, marginVertical: Spacing.sm },
 });

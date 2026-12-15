@@ -783,6 +783,7 @@ export const examinationsApi = {
   createExamType: (data) => api.post('/api/examinations/exam-types/', data),
   updateExamType: (id, data) => api.patch(`/api/examinations/exam-types/${id}/`, data),
   deleteExamType: (id) => api.delete(`/api/examinations/exam-types/${id}/`),
+  getExamTypeExams: (id) => api.get(`/api/examinations/exam-types/${id}/exams/`),
 
   // Exams
   getExams: (params) => api.get('/api/examinations/exams/', { params }),

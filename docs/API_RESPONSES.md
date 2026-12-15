@@ -1617,11 +1617,31 @@ _(No exam data in current schools — expected fields from serializers)_
 {
   "results": [
     {
-      "id": 0, "school": 0, "name": "", "weight": 0,
+      "id": 0, "school": 0, "name": "", "weight": 0, "is_final": false, "is_test": false,
       "is_active": true, "created_at": "", "updated_at": ""
     }
   ]
 }
+```
+Exams and exam groups also carry a read-only `is_test`, taken from their type.
+
+With `?with_usage=true` each type also has:
+```json
+"usage": {
+  "exam_count": 14, "year_count": 2, "latest_date": "2026-10-05",
+  "removed_count": 0, "question_count": 12, "can_delete": false
+}
+```
+
+### GET /api/examinations/exam-types/{id}/exams/
+```json
+[
+  {
+    "name": "Mid-Term 2026", "academic_year_name": "2026-27",
+    "start_date": "2026-10-05", "end_date": "2026-10-09",
+    "class_count": 3, "is_group": true, "removed": false
+  }
+]
 ```
 
 ### GET /api/examinations/exams/

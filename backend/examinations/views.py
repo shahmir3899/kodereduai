@@ -55,6 +55,7 @@ from .serializers import (
 )
 from .tasks import recompute_question_stats
 from .overall_result import calculate_overall_pass, subject_is_pass
+from .exam_type_usage import exams_of_type, usage_by_type
 from .exam_off_days import default_auto_off_days, preview_off_days, sync_exam_off_days
 from .term_periods import attendance_summaries, report_attendance_window as _report_attendance_window
 
@@ -609,7 +610,7 @@ def _build_bulk_test_plan(request, data):
         school_id=school_id,
         id=data['exam_type'],
         is_active=True,
-    ).only('id', 'name').first()
+    ).only('id', 'name', 'is_test').first()
     if not exam_type:
         raise ValidationError({'exam_type': 'Exam type is invalid for the active school.'})
 
@@ -672,9 +673,12 @@ def _build_bulk_test_plan(request, data):
     else:
         existing_tests_qs = existing_tests_qs.filter(exam__term__isnull=True)
 
+    # A test is repeated in a term (monthly), so only one with the same name clashes.
     existing_by_subject = {}
+    existing_by_name = {}
     for exam_subject in existing_tests_qs:
         existing_by_subject.setdefault(exam_subject.subject_id, exam_subject)
+        existing_by_name.setdefault((exam_subject.subject_id, exam_subject.exam.name.strip().lower()), exam_subject)
 
     items = []
     for row in data['tests']:
@@ -719,6 +723,8 @@ def _build_bulk_test_plan(request, data):
             })
             continue
 
+        if exam_type.is_test:
+            existing_exam_subject = existing_by_name.get((subject.id, resolved_name.lower()))
         if existing_exam_subject:
             items.append({
                 'subject_id': subject.id,
@@ -730,7 +736,8 @@ def _build_bulk_test_plan(request, data):
                 'start_time': row.get('start_time'),
                 'end_time': row.get('end_time'),
                 'status': 'conflict',
-                'reason': f'Active test "{existing_exam_subject.exam.name}" already exists for this subject.',
+                'reason': f'Active test "{existing_exam_subject.exam.name}" already exists for this subject.'
+                          + (' Give this one another name.' if exam_type.is_test else ''),
                 'existing_exam_id': existing_exam_subject.exam_id,
             })
             continue
@@ -771,6 +778,12 @@ def _build_bulk_test_plan(request, data):
     }
 
 
+def _filter_kind(qs, request):
+    """`?kind=exam` or `?kind=test`, by the exam type. Anything else: both."""
+    kind = request.query_params.get('kind')
+    return qs.filter(exam_type__is_test=kind == 'test') if kind in ('exam', 'test') else qs
+
+
 class ExamTypeViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet):
     required_module = 'examinations'
     queryset = ExamType.objects.all()
@@ -789,6 +802,27 @@ class ExamTypeViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelView
 
     def get_queryset(self):
         return super().get_queryset()
+
+    def _may_see_usage(self):
+        # The counts are school-wide; a teacher's exam list is limited to their own classes.
+        return get_effective_role(self.request) in (*ADMIN_ROLES, 'MANAGER')
+
+    def list(self, request, *args, **kwargs):
+        """`?with_usage=true` adds `usage` to each type. Opt-in: the exam pickers load this list too."""
+        response = super().list(request, *args, **kwargs)
+        if request.query_params.get('with_usage', '').lower() == 'true' and self._may_see_usage():
+            rows = response.data['results'] if isinstance(response.data, dict) else response.data
+            usage = usage_by_type([row['id'] for row in rows])
+            for row in rows:
+                row['usage'] = usage[row['id']]
+        return response
+
+    @action(detail=True, methods=['get'])
+    def exams(self, request, pk=None):
+        """GET /api/examinations/exam-types/{id}/exams/ - where this type is used."""
+        if not self._may_see_usage():
+            raise PermissionDenied('Only admins and managers can see where an exam type is used.')
+        return Response(exams_of_type(self.get_object().id))
 
 
 def _exam_class_label(exam, year_sections):
@@ -960,7 +994,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         term = self.request.query_params.get('term')
         if term:
             qs = qs.filter(term_id=term)
-        return qs
+        return _filter_kind(qs, self.request)
 
     def perform_update(self, serializer):
         super().perform_update(serializer)
@@ -995,7 +1029,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         ).first()
         return Response({
             **preview_off_days(_resolve_school_id(request), year_id, rows, _date(request.data.get('end_date'))),
-            'suggested': default_auto_off_days(exam_type.name if exam_type else ''),
+            'suggested': default_auto_off_days(exam_type),
         })
 
     def perform_destroy(self, instance):
@@ -1096,7 +1130,11 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         # the academic year (not just term) since a master class's id is
         # reused across years -- without this, two unrelated years' exams for
         # the same class/type with a blank term could look like a conflict. A
-        # whole-class exam already covers each of its sections.
+        # whole-class exam already covers each of its sections. An exam is sat
+        # once a term; a test is repeated (monthly), so only the same name clashes.
+        is_test = ExamType.objects.filter(
+            school_id=school_id, id=data['exam_type'], is_test=True,
+        ).exists()
         conflicts = []
         for target in targets:
             existing = Exam.objects.filter(
@@ -1107,6 +1145,9 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 term_id=data.get('term'),
                 is_active=True,
             )
+            if is_test:
+                name = data['name'].strip()
+                existing = existing.filter(Q(exam_group__name__iexact=name) | Q(name__iexact=name))
             if target['session_class'] is not None:
                 existing = existing.filter(
                     Q(session_class__isnull=True) | Q(session_class=target['session_class'])
@@ -1176,7 +1217,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         if not existing_group and 'auto_off_days' not in off_day_settings:
             # A phone app from before this setting.
             exam_type = ExamType.objects.filter(school_id=school_id, id=data['exam_type']).first()
-            off_day_settings['auto_off_days'] = default_auto_off_days(exam_type.name if exam_type else '')
+            off_day_settings['auto_off_days'] = default_auto_off_days(exam_type)
 
         try:
             with transaction.atomic():
@@ -1724,6 +1765,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         exam_type = self.request.query_params.get('exam_type')
         if exam_type:
             qs = qs.filter(exam_type_id=exam_type)
+        qs = _filter_kind(qs, self.request)
         status_filter = self.request.query_params.get('status')
         if status_filter:
             qs = qs.filter(status=status_filter)
@@ -3424,8 +3466,9 @@ REPORT_CARD_MAX_EXAMS = 4
 
 
 def _exam_sort_key(exam):
-    """Oldest -> newest; the last exam is a report card's main exam."""
-    return (exam.end_date or exam.start_date or date.min, exam.start_date or date.min, exam.id)
+    """Tests, then exams, each oldest -> newest; the last one is a report card's main exam, so a test added by hand
+    never takes that place from an exam. Needs exam_type."""
+    return (not exam.exam_type.is_test, exam.end_date or exam.start_date or date.min, exam.start_date or date.min, exam.id)
 
 
 def _parse_exam_ids(value):
@@ -3639,8 +3682,9 @@ class ReportCardView(ModuleAccessMixin, APIView):
                 session_class_id=enrollment.session_class_id,
             )
         else:
+            # Tests are only on a card when someone picks them.
             fallback = Exam.objects.filter(
-                school_id=school_id, class_obj=enrollment.class_obj, is_active=True,
+                exam_type__is_test=False, school_id=school_id, class_obj=enrollment.class_obj, is_active=True,
                 academic_year_id=enrollment.academic_year_id,
             ).filter(
                 Q(session_class__isnull=True) | Q(session_class_id=enrollment.session_class_id)

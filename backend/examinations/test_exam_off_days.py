@@ -119,7 +119,7 @@ class TestSync:
         assert off(create(auto_off_days=False)) == {}
 
     def test_tests_default_to_off(self, create, school):
-        monthly = ExamType.objects.create(school=school['sa'], name='Monthly Tests OFF')
+        monthly = ExamType.objects.create(school=school['sa'], name='Monthly Tests OFF', is_test=True)
         assert off(create(exam_type=monthly)) == {}
 
     def test_a_manual_off_day_is_left_alone(self, create, school):

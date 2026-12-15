@@ -1,20 +1,55 @@
 import {
-  buildExamTypePayload, buildGradePayload, emptyExamTypeForm, emptyGradeForm, examTypeToForm, gradeToForm, gradeTone,
+  buildExamTypePayload, buildGradePayload, deleteBlockedText, deleteTypeMessage, editWarnings, emptyExamTypeForm, examDetail, examsByYear, usageLine, emptyGradeForm, examTypeToForm, gradeToForm, gradeTone,
   scaleWarnings, validateExamType, validateGrade,
 } from '../services/examSetup';
 
 describe('exam types', () => {
   it('needs a name and a weight from 0 to 100', () => {
     expect(validateExamType(emptyExamTypeForm())).toMatch(/name/i);
-    expect(validateExamType({ name: 'Mid', weight: '', isFinal: false })).toMatch(/weight/i);
-    expect(validateExamType({ name: 'Mid', weight: '101', isFinal: false })).toMatch(/weight/i);
-    expect(validateExamType({ name: 'Mid', weight: 'x', isFinal: false })).toMatch(/weight/i);
-    expect(validateExamType({ name: 'Mid', weight: '40.5', isFinal: true })).toBeNull();
+    expect(validateExamType({ name: 'Mid', weight: '', isFinal: false, isTest: false })).toMatch(/weight/i);
+    expect(validateExamType({ name: 'Mid', weight: '101', isFinal: false, isTest: false })).toMatch(/weight/i);
+    expect(validateExamType({ name: 'Mid', weight: 'x', isFinal: false, isTest: false })).toMatch(/weight/i);
+    expect(validateExamType({ name: 'Mid', weight: '40.5', isFinal: true, isTest: false })).toBeNull();
   });
 
   it('builds the payload and round-trips the form', () => {
-    expect(buildExamTypePayload({ name: ' Final ', weight: '60', isFinal: true })).toEqual({ name: 'Final', weight: 60, is_final: true });
-    expect(examTypeToForm({ id: 1, name: 'Final', weight: '60.00', is_final: true })).toEqual({ name: 'Final', weight: '60.00', isFinal: true });
+    expect(buildExamTypePayload({ name: ' Final ', weight: '60', isFinal: true, isTest: false })).toEqual({ name: 'Final', weight: 60, is_final: true, is_test: false });
+    expect(examTypeToForm({ id: 1, name: 'Final', weight: '60.00', is_final: true })).toEqual({ name: 'Final', weight: '60.00', isFinal: true, isTest: false });
+  });
+});
+
+describe('exam type usage', () => {
+  const usage = { exam_count: 14, year_count: 2, latest_date: '2026-10-05', removed_count: 0, question_count: 0, can_delete: false };
+  const unused = { ...usage, exam_count: 0, year_count: 0, latest_date: null, can_delete: true };
+  const row = (u?: typeof usage | typeof unused) => ({ id: 1, name: 'Mid-Term', weight: '30.00', is_final: false, usage: u });
+
+  it('says where a type is used, and nothing for an older server', () => {
+    expect(usageLine(usage)).toBe('Used by 14 exams in 2 years · latest Oct 2026');
+    expect(usageLine({ ...usage, exam_count: 0, removed_count: 2 })).toBe('Only used by 2 removed exams');
+    expect(usageLine(unused)).toBe('Not used yet');
+    expect(usageLine(undefined)).toBe('');
+  });
+
+  it('blocks delete only when the server would', () => {
+    expect(deleteBlockedText(usage)).toBe("In use, can't be deleted");
+    expect(deleteBlockedText({ ...usage, exam_count: 0, removed_count: 1 })).toBe("Used by removed exams, can't be deleted");
+    expect(deleteBlockedText(unused)).toBe('');
+    expect(deleteBlockedText(undefined)).toBe('');
+    expect(deleteTypeMessage(row({ ...unused, question_count: 1 }))).toContain('1 question in the question bank will lose this label.');
+  });
+
+  it('warns only about fields that really change on a used type', () => {
+    expect(editWarnings(row(usage), { name: 'Mid-Term', weight: '30', isFinal: false, isTest: false })).toEqual([]);
+    expect(editWarnings(row(usage), { name: 'Mid', weight: '40', isFinal: true, isTest: false })).toHaveLength(3);
+    expect(editWarnings(row(unused), { name: 'Mid', weight: '40', isFinal: true, isTest: false })).toEqual([]);
+    expect(editWarnings(row(undefined), { name: 'Mid', weight: '40', isFinal: true, isTest: false })).toEqual([]);
+  });
+
+  it('describes and groups the exams', () => {
+    const exam = { name: 'A', academic_year_name: '2026-27', start_date: '2026-10-05', end_date: '2026-10-09', class_count: 3, is_group: true, removed: false };
+    expect(examDetail(exam)).toBe('5 Oct 2026 to 9 Oct 2026 · 3 classes');
+    expect(examDetail({ ...exam, start_date: null, end_date: null, class_count: 1 })).toBe('No dates · 1 class');
+    expect(examsByYear([exam, exam, { ...exam, academic_year_name: '2025-26' }]).map((g) => g.rows.length)).toEqual([2, 1]);
   });
 });
 

@@ -4,8 +4,8 @@ export const MAX_REPORT_EXAMS = 4
 
 /**
  * Multi-select of the class's exams. One tick is a single-exam card (the common case);
- * several combine them, with the last (newest) exam as the card's main exam. Exams arrive
- * oldest first and are grouped by term purely for scanning - term is no longer a filter.
+ * several combine them, with the last (newest) exam as the card's main exam. They arrive in
+ * sortForReportCard order (tests, then exams) and are grouped by term purely for scanning - term is no longer a filter.
  */
 export function ExamPicker({ exams, selected, onChange, disabled }) {
   const [open, setOpen] = useState(false)
@@ -32,9 +32,12 @@ export function ExamPicker({ exams, selected, onChange, disabled }) {
     }
   }
 
+  const tests = exams.filter(e => e.is_test)
+  const bothKinds = tests.length > 0 && tests.length < exams.length
   const groups = []
-  exams.forEach(e => {
-    const label = e.term_name || 'No term'
+  ;[...exams.filter(e => !e.is_test), ...tests].forEach(e => {
+    const term = e.term_name || 'No term'
+    const label = bothKinds ? `${e.is_test ? 'Tests' : 'Exams'} · ${term}` : term
     let group = groups.find(g => g.label === label)
     if (!group) { group = { label, exams: [] }; groups.push(group) }
     group.exams.push(e)
@@ -62,7 +65,7 @@ export function ExamPicker({ exams, selected, onChange, disabled }) {
       {open && (
         <div className="absolute z-20 mt-1 w-full min-w-[16rem] bg-white border border-gray-200 rounded-lg shadow-lg max-h-72 overflow-y-auto p-2">
           <p className="text-[11px] text-gray-500 px-1 pb-1">
-            Tick one exam, or several to show earlier results beside the newest. The newest ticked exam decides the result.
+            Tick one exam, or several to show earlier results beside the newest. The newest ticked exam decides the result{bothKinds ? ', never a test beside it' : ''}.
           </p>
           {exams.length === 0 && <p className="text-sm text-gray-400 px-1 py-2">No exams for this class yet.</p>}
           {groups.map(group => (

@@ -99,7 +99,7 @@ export default function AdminDashboard() {
   // Module overview figures. Same query keys as DashboardPage, so the caches are shared.
   const { data: examsData } = useQuery({
     queryKey: ['upcomingExams', activeAcademicYear?.id],
-    queryFn: () => examinationsApi.getExams({ status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYear?.id || undefined }),
+    queryFn: () => examinationsApi.getExams({ kind: 'exam', status: 'SCHEDULED', page_size: 1, academic_year: activeAcademicYear?.id || undefined }),
     enabled: schoolReady && isModuleEnabled('examinations'),
   })
   const { data: transportData, isLoading: loadingTransportQuery } = useQuery({

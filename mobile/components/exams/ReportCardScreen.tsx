@@ -9,6 +9,7 @@ import {
   toggleExam, REPORT_TEMPLATES, normalizeTemplate, reportCardFileName, reportCardPdfError, reportCardQueryParams, reportCardExamParams, reportCardLoadError,
   type Attendance, type EnrollmentRef, type ExamRef, type ReportExam, type ReportTemplate,
 } from '../../services/reportCard';
+import { ofKind } from '../../services/examKind';
 import { shareReportFile } from '../../services/reportShare';
 import { makeReportCardPdf } from '../../services/reportCardPdf';
 import type { CardReport } from '../../services/reportCardHtml';
@@ -155,7 +156,10 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
         onChange={(id) => { if (id !== yearId) { setPickedYear(id); reset('year'); } }} />
       <Select label="Class" value={classId} options={classes.options.map((o) => ({ value: o.id, label: o.label }))}
         onChange={(id) => { if (id !== classId) { setClassId(id); reset('class'); } }} placeholder="Select a class" disabled={classes.isLoading} />
-      <MultiSelect label="Exams" values={examIds} options={exams.map((e) => ({ value: e.id, label: shortExamName(e.name) }))}
+      <MultiSelect label="Exams" values={examIds} options={[
+        ...ofKind(exams, 'exam').map((e) => ({ value: e.id, label: shortExamName(e.name) })),
+        ...ofKind(exams, 'test').map((e) => ({ value: e.id, label: `Test: ${e.name}` })),
+      ]}
         onToggle={(id) => setExamIds((cur) => toggleExam(cur, id))} placeholder="Select exams" disabled={!option}
         hint="The latest exam decides the result; earlier ones are shown for reference. Up to 4." />
       <Select label="Student" value={enrollmentId} searchable
