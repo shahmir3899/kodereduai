@@ -1,5 +1,5 @@
 import {
-  buildClassOptions, buildRows, buildSavePayload, classParams, countStatuses, isDirty,
+  buildClassOptions, buildRows, buildSavePayload, classParams, countStatuses, isDirty, splitSectionId,
   isFutureDate, markAll, setStatus, todayString, type ClassOption,
 } from '../services/attendanceEntry';
 import { listOf, pickAcademicYear } from '../services/academicYear';
@@ -135,5 +135,17 @@ describe('academic year', () => {
     expect(listOf([1, 2])).toEqual([1, 2]);
     expect(listOf({ results: [3] })).toEqual([3]);
     expect(listOf(undefined)).toEqual([]);
+  });
+});
+
+describe('splitSectionId', () => {
+  const o = (id: number, classObj: number | null, isSession = true) => ({ id, label: String(id), classObj, isSession });
+  const options = [o(11, 1), o(12, 1), o(21, 2)];
+
+  it('gives the section only when its class has several', () => {
+    expect(splitSectionId(options[1], options)).toBe(12);
+    expect(splitSectionId(options[2], options)).toBeNull();
+    expect(splitSectionId(o(1, null, false), [o(1, null, false)])).toBeNull();
+    expect(splitSectionId(undefined, options)).toBeNull();
   });
 });

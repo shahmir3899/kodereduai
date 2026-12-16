@@ -663,11 +663,14 @@ def build_guide():
     pdf.step("Choose the class and the exam to see marks and grades. Check them before you announce.")
     pdf.step("Optional: click 'Generate Comments' to draft a comment for every student. Open a student's row to read or edit it.")
     pdf.step("To show results to students and parents, open 'Exams', expand the exam group and click 'Announce Results', then confirm. If some classes are still missing marks, use 'Announce Ready Classes'.")
+    pdf.step("A manager can open this page to see marks, grades and comments, but cannot change a comment or announce results.")
 
     pdf.section_title("Step 6: Generate Report Cards")
     pdf.nav_path("Sidebar > Academics > Report Cards")
     pdf.step("Choose a class, then the student. You can also filter by session and exams.")
     pdf.step("The preview shows exam results, grades and GPA. Click 'Download PDF' for a printable report card.")
+    pdf.step("To get every student's report card at once, choose the class and exams, then click 'Download all'. You get one ZIP file with a PDF for each student.")
+    pdf.step("A manager can view and download report cards but cannot edit them.")
 
     pdf.section_title("Weighted Average Configuration")
     pdf.nav_path("Sidebar > Settings > School Profile > Examination Settings")

@@ -1348,6 +1348,11 @@
               "type": "step",
               "number": 4,
               "text": "If 'Announce Results' is grey, look at the line on that class. It says how many marks are missing; click 'See what's missing' for the subjects and students. A student marked question by question stays on the list until every question has a mark, so type 0 for a question not answered."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "A manager can open this page to see marks, grades and comments, but cannot change a comment or announce results."
             }
           ],
           "video": "ch6-step-5-view-publish-results"
@@ -1371,6 +1376,16 @@
               "type": "step",
               "number": 2,
               "text": "The Exams box lists the class's exams; the newest ticked exam decides the result. A 'Draft' banner means results have not been announced yet. The preview shows exam results, grades and GPA. Click 'Download PDF' for a printable report card."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "To get every student's report card at once, choose the class and exams, then click 'Download all'. You get one ZIP file with a PDF for each student."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "A manager can view and download report cards but cannot edit them."
             }
           ],
           "video": "ch6-step-6-generate-report-cards"

@@ -24,6 +24,8 @@ import AppList from '../ui/AppList';
 interface Props {
   // Teachers pass their own sections; admins leave it out and get every class.
   classOptions?: ClassOption[];
+  // A manager views results only: no comment generation or editing (the server refuses both).
+  readOnly?: boolean;
 }
 
 const RANK_COLOR: Record<number, string> = { 1: Colors.gold, 2: Colors.silver, 3: Colors.bronze };
@@ -31,7 +33,7 @@ const RANK_COLOR: Record<number, string> = { 1: Colors.gold, 2: Colors.silver, 3
 // Ranked results for one exam, with a pass/fail summary, and the AI report-card comment tools
 // (generate for the exam, then edit or regenerate per student). The server decides who may do
 // what; its refusal is shown as it is.
-export default function ResultsScreen({ classOptions }: Props) {
+export default function ResultsScreen({ classOptions, readOnly = false }: Props) {
   const { year, options, isLoading: classesLoading } = useAttendanceClassOptions(classOptions);
   const yearId = year.current?.id ?? null;
   const [classId, setClassId] = useState<number | null>(null);
@@ -90,7 +92,7 @@ export default function ResultsScreen({ classOptions }: Props) {
         placeholder={option && !examsQ.isLoading && (examsQ.data ?? []).length === 0 ? 'No exams for this class' : 'Select exam'}
         disabled={!option} />
 
-      {examId ? <CommentJobCard examId={examId} onFinished={() => resultsQ.refetch()} /> : null}
+      {examId && !readOnly ? <CommentJobCard examId={examId} onFinished={() => resultsQ.refetch()} /> : null}
 
       {summary ? (
         <>
@@ -160,7 +162,7 @@ export default function ResultsScreen({ classOptions }: Props) {
                   </View>
                 ))}
                 <Text style={styles.commentsTitle}>Comments</Text>
-                <StudentComments examId={examId!} studentId={item.student_id} rows={commentRows(item)} onChanged={() => resultsQ.refetch()} />
+                <StudentComments examId={examId!} studentId={item.student_id} rows={commentRows(item)} readOnly={readOnly} onChanged={() => resultsQ.refetch()} />
               </View>
             ) : null}
           </View>

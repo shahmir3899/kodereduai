@@ -45,6 +45,24 @@ describe('face attendance', () => {
   })
 })
 
+describe('exam results', () => {
+  const PAGES = ['/academics/results', '/academics/report-cards']
+
+  it('are offered to admins, teachers and managers, not staff or drivers', () => {
+    for (const role of ['SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER', 'MANAGER']) {
+      expect(navFor(role)).toEqual(expect.arrayContaining(PAGES))
+    }
+    for (const role of ['STAFF', 'DRIVER']) {
+      for (const page of PAGES) expect(navFor(role)).not.toContain(page)
+    }
+  })
+
+  it('do not open marks entry, assessments or attendance to a manager', () => {
+    const manager = navFor('MANAGER')
+    for (const page of ['/academics/marks-entry', '/assessments', '/attendance/register']) expect(manager).not.toContain(page)
+  })
+})
+
 describe('Aura insights link', () => {
   it('is offered to school admins and principals only', () => {
     expect(navFor('SCHOOL_ADMIN')).toContain('/aura-insights')

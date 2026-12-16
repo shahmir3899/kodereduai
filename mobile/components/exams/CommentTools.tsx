@@ -95,10 +95,12 @@ interface RowProps {
   onRegenerate: () => Promise<void>;
   // The report card does not know where a comment came from, so it passes false and shows no badge.
   showSource?: boolean;
+  // A manager reads comments only: no Edit, Write or Regenerate.
+  readOnly?: boolean;
 }
 
 // One comment (overall or one subject): the text with its source, edit in place, regenerate.
-export function CommentRow({ row, onSave, onRegenerate, showSource = true }: RowProps) {
+export function CommentRow({ row, onSave, onRegenerate, showSource = true, readOnly = false }: RowProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState<'save' | 'regen' | null>(null);
@@ -147,10 +149,12 @@ export function CommentRow({ row, onSave, onRegenerate, showSource = true }: Row
       ) : (
         <>
           <Text style={[styles.text, !row.text && styles.empty]}>{row.text || 'No comment yet.'}</Text>
-          <View style={styles.buttons}>
-            <Button title={row.text ? 'Edit' : 'Write'} size="sm" variant="outline" onPress={() => { setDraft(row.text); setError(null); setEditing(true); }} disabled={busy !== null} />
-            <Button title="Regenerate" size="sm" variant="ghost" onPress={regenerate} loading={busy === 'regen'} disabled={busy !== null} />
-          </View>
+          {readOnly ? null : (
+            <View style={styles.buttons}>
+              <Button title={row.text ? 'Edit' : 'Write'} size="sm" variant="outline" onPress={() => { setDraft(row.text); setError(null); setEditing(true); }} disabled={busy !== null} />
+              <Button title="Regenerate" size="sm" variant="ghost" onPress={regenerate} loading={busy === 'regen'} disabled={busy !== null} />
+            </View>
+          )}
         </>
       )}
       {error ? <Text accessibilityLiveRegion="polite" style={styles.rowError}>{error}</Text> : null}
@@ -159,13 +163,13 @@ export function CommentRow({ row, onSave, onRegenerate, showSource = true }: Row
 }
 
 // Overall plus per-subject comments for one student in one exam (the Results screen).
-export function StudentComments({ examId, studentId, rows, onChanged }: {
-  examId: number; studentId: number; rows: CommentRowData[]; onChanged: () => void;
+export function StudentComments({ examId, studentId, rows, onChanged, readOnly }: {
+  examId: number; studentId: number; rows: CommentRowData[]; onChanged: () => void; readOnly?: boolean;
 }) {
   return (
     <View>
       {rows.map((r) => (
-        <CommentRow key={r.key} row={r}
+        <CommentRow key={r.key} row={r} readOnly={readOnly}
           onSave={async (comment) => { await examinationsApi.editComment(examId, { studentId, subjectId: r.subjectId, comment }); onChanged(); }}
           onRegenerate={async () => { await examinationsApi.regenerateComment(examId, { studentId, subjectId: r.subjectId }); onChanged(); }} />
       ))}

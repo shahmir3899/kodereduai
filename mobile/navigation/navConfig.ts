@@ -100,7 +100,7 @@ export function buildStaffNavigation(ctx: NavContext): NavGroup[] {
           ? [item('Assessments', '/assessments'), item('Marks Entry', '/academics/marks-entry')]
           : []),
         ...(isSchoolAdminNav ? [item('Grade Scale', '/academics/grade-scale')] : []),
-        ...(isSchoolAdminNav || isTeacher
+        ...(isSchoolAdminNav || isTeacher || isManager
           ? [item('Results', '/academics/results'), item('Report Cards', '/academics/report-cards')]
           : []),
       ] : []),

@@ -150,7 +150,7 @@ export interface DateSheetSubjectDto {
   subject_name: string;
   subject_code?: string;
   classes: Array<{
-    exam_subject_id: number; exam_id: number; class_name: string;
+    exam_subject_id: number; exam_id: number; class_name: string; class_order?: number;
     exam_date: string | null; start_time: string | null; end_time: string | null;
   }>;
 }
@@ -159,6 +159,7 @@ export interface DateSheetRow {
   examSubjectId: number;
   subject: string;
   className: string;
+  classOrder: number;
   date: string;
   start: string;
   end: string;
@@ -169,16 +170,16 @@ export const shortTime = (t: string | null | undefined): string => (t ? t.slice(
 
 export function toRows(subjects: DateSheetSubjectDto[]): DateSheetRow[] {
   return subjects.flatMap((s) => s.classes.map((c) => ({
-    examSubjectId: c.exam_subject_id, subject: s.subject_name, className: c.class_name,
+    examSubjectId: c.exam_subject_id, subject: s.subject_name, className: c.class_name, classOrder: c.class_order ?? 0,
     date: c.exam_date ?? '', start: shortTime(c.start_time), end: shortTime(c.end_time),
   })));
 }
 
-// Rows by date for reading the sheet: undated rows last, then by class and subject.
+// Rows by date for reading the sheet: undated rows last, then in class order (Playgroup first), then by subject.
 export function sortRows(rows: DateSheetRow[]): DateSheetRow[] {
   return [...rows].sort((a, b) => {
     if (!a.date !== !b.date) return a.date ? -1 : 1;
-    return a.date.localeCompare(b.date) || a.className.localeCompare(b.className) || a.subject.localeCompare(b.subject);
+    return a.date.localeCompare(b.date) || a.classOrder - b.classOrder || a.className.localeCompare(b.className) || a.subject.localeCompare(b.subject);
   });
 }
 

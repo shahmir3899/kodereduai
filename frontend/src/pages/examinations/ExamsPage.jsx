@@ -13,7 +13,7 @@ import ClassSelector from '../../components/ClassSelector'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
-import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
+import { getClassSelectorScope, getResolvedMasterClassId, getSplitSectionId } from '../../utils/classScope'
 import ExamWizard from './ExamWizard'
 import ExamPaperStatusModal, { PaperCell, useExamPaperStatus } from './ExamPaperStatus'
 import FailThresholdExplainer from './FailThresholdExplainer'
@@ -49,9 +49,8 @@ const STATUS_STYLES = {
 // Pivots the date-sheet GET response (subjects -> their per-class dates) into a
 // Date x Class grid for the calendar preview, mirroring the backend's
 // _build_date_sheet_grid so the in-app view and the downloads read the same way.
-// Column order is taken from the payload's own ordering (already grade_level-sorted
-// server-side) rather than re-sorted here, so it doesn't need class metadata this
-// endpoint doesn't return.
+// Columns follow the server's `class_order`: the payload lists subjects first, so a subject not
+// taught in every class would otherwise decide where the remaining classes land.
 export function buildDateSheetGrid(subjects) {
   const columnsById = {}
   const columnOrder = []
@@ -61,11 +60,11 @@ export function buildDateSheetGrid(subjects) {
   subjects.forEach(sub => {
     sub.classes.forEach(cls => {
       if (!columnsById[cls.exam_id]) {
-        columnsById[cls.exam_id] = { examId: cls.exam_id, label: cls.class_name }
+        columnsById[cls.exam_id] = { examId: cls.exam_id, label: cls.class_name, order: cls.class_order ?? 0 }
         columnOrder.push(cls.exam_id)
       }
       if (!cls.exam_date) {
-        unscheduled.push({ subjectName: sub.subject_name, className: cls.class_name })
+        unscheduled.push({ subjectName: sub.subject_name, className: cls.class_name, order: cls.class_order ?? 0 })
         return
       }
       const key = `${cls.exam_date}|${cls.exam_id}`
@@ -73,7 +72,7 @@ export function buildDateSheetGrid(subjects) {
     })
   })
 
-  const columns = columnOrder.map(id => columnsById[id])
+  const columns = columnOrder.map(id => columnsById[id]).sort((a, b) => a.order - b.order)
   const dates = [...new Set(Object.keys(cells).map(key => key.split('|')[0]))].sort()
 
   const rows = dates.map(dateStr => {
@@ -89,9 +88,9 @@ export function buildDateSheetGrid(subjects) {
     return { date: dateStr, dayName, cells: rowCells }
   })
 
-  unscheduled.sort((a, b) => a.className.localeCompare(b.className) || a.subjectName.localeCompare(b.subjectName))
+  unscheduled.sort((a, b) => a.order - b.order || a.subjectName.localeCompare(b.subjectName))
 
-  return { columns, rows, unscheduled }
+  return { columns, rows, unscheduled: unscheduled.map(({ subjectName, className }) => ({ subjectName, className })) }
 }
 
 // UTC-safe date helpers (mirrors ExamWizard.jsx) — avoid local-timezone
@@ -735,6 +734,7 @@ export default function ExamsPage() {
   const [testChooser, setTestChooser] = useState(false) // one class or several?
   const [showModal, setShowModal] = useState(false)
   const [editId, setEditId] = useState(null)
+  const [editExam, setEditExam] = useState(null)
   const [editSingle, setEditSingle] = useState(false) // not part of an exam group
   const [form, setForm] = useState(() => createEmptyForm())
   const [errors, setErrors] = useState({})
@@ -758,69 +758,13 @@ export default function ExamsPage() {
   const selectedFormAcademicYearId = form.academic_year || activeAcademicYear?.id
   const { sessionClasses } = useSessionClasses(selectedFormAcademicYearId)
   const classSelectorScope = getClassSelectorScope(selectedFormAcademicYearId)
-  const resolvedFormClassObj = getResolvedMasterClassId(form.class_obj, selectedFormAcademicYearId, sessionClasses)
-  const sessionClassIdByMaster = useMemo(() => {
-    const map = {}
-    sessionClasses.forEach((sc) => {
-      if (sc.class_obj) map[String(sc.class_obj)] = String(sc.id)
-    })
-    return map
-  }, [sessionClasses])
-
-  // Session classes for resolving exam-row labels (getExamClassLabel below). When a
-  // single year is selected in the list filter (the common case), reuse that
-  // year-scoped fetch instead of pulling every session class in the school — the
-  // SessionClass API can only filter by one academic_year at a time, so "All Years"
-  // is the one case that still needs the unscoped, every-year query.
-  const { sessionClasses: yearFilterSessionClasses } = useSessionClasses(yearFilter || undefined)
-  const { data: allSessionClassesRes } = useQuery({
-    queryKey: ['sessionClassesForExamList'],
-    queryFn: () => sessionsApi.getSessionClasses({ page_size: 9999, is_active: true }),
-    enabled: !yearFilter,
-  })
-
-  const allSessionClasses = yearFilter
-    ? yearFilterSessionClasses
-    : (allSessionClassesRes?.data?.results || allSessionClassesRes?.data || [])
-
-  const sessionClassesByYearMaster = useMemo(() => {
-    const map = {}
-    allSessionClasses.forEach((sc) => {
-      if (!sc?.academic_year || !sc?.class_obj) return
-      const key = `${sc.academic_year}:${sc.class_obj}`
-      if (!map[key]) map[key] = []
-      map[key].push(sc)
-    })
-    return map
-  }, [allSessionClasses])
-
-  const sessionClassIdByYearMaster = useMemo(() => {
-    const map = {}
-    allSessionClasses.forEach((sc) => {
-      if (!sc?.academic_year || !sc?.class_obj || !sc?.id) return
-      const key = `${sc.academic_year}:${sc.class_obj}`
-      if (!map[key]) map[key] = String(sc.id)
-    })
-    return map
-  }, [allSessionClasses])
-
-  const getExamClassLabel = (exam) => {
-    if (!exam?.academic_year || !exam?.class_obj) return exam?.class_name || '—'
-    const key = `${exam.academic_year}:${exam.class_obj}`
-    const variants = sessionClassesByYearMaster[key] || []
-    if (variants.length === 0) return exam.class_name || '—'
-    if (variants.length === 1) {
-      const only = variants[0]
-      return only.label || only.display_name || exam.class_name || '—'
-    }
-    const sections = [...new Set(
-      variants
-        .map((row) => String(row.section || '').trim())
-        .filter(Boolean),
-    )]
-    const baseName = variants[0]?.display_name || exam.class_name || 'Class'
-    return sections.length > 0 ? `${baseName} (Sections: ${sections.join(', ')})` : `${baseName} (${variants.length} session classes)`
-  }
+  // An exam keeps the class it was made for; a new one is for the chosen section when the class is split.
+  const resolvedFormClassObj = editExam
+    ? String(editExam.class_obj)
+    : getResolvedMasterClassId(form.class_obj, selectedFormAcademicYearId, sessionClasses)
+  const formSectionId = editExam
+    ? String(editExam.session_class || '')
+    : getSplitSectionId(form.class_obj, selectedFormAcademicYearId, sessionClasses)
 
   // Sync year filter with global session switcher
   useEffect(() => {
@@ -897,7 +841,10 @@ export default function ExamsPage() {
     queryFn: () => academicsApi.getClassSubjects({ class_obj: resolvedFormClassObj, page_size: 9999 }),
     enabled: !!resolvedFormClassObj && showModal,
   })
-  const classSubjects = classSubjectsRes?.data?.results || classSubjectsRes?.data || []
+  const classSubjects = useMemo(() => {
+    const rows = classSubjectsRes?.data?.results || classSubjectsRes?.data || []
+    return formSectionId ? rows.filter(cs => String(cs.session_class) === formSectionId) : rows
+  }, [classSubjectsRes, formSectionId])
 
   const { data: allSubjectsRes } = useQuery({
     queryKey: ['allSubjectsForExam'],
@@ -1117,23 +1064,19 @@ export default function ExamsPage() {
 
   // ── Modal helpers (Quick Create / Edit) ──
 
-  const openCreate = () => { setForm(getDefaultForm()); setEditId(null); setErrors({}); setSelectedSubjects([]); setTestScheduleRows([]); setShowModal(true) }
+  const openCreate = () => { setForm(getDefaultForm()); setEditId(null); setEditExam(null); setErrors({}); setSelectedSubjects([]); setTestScheduleRows([]); setShowModal(true) }
   const openView = (item) => setViewExam(item)
   const openEdit = (item) => {
-    const mappedClassObj = classSelectorScope === 'session'
-      ? (sessionClassIdByYearMaster[`${item.academic_year}:${item.class_obj}`] || sessionClassIdByMaster[String(item.class_obj)] || '')
-      : item.class_obj
-
     setForm({
       academic_year: item.academic_year, term: item.term || '',
-      exam_type: item.exam_type, class_obj: mappedClassObj,
+      exam_type: item.exam_type, class_obj: String(item.class_obj),
       name: item.name, start_date: item.start_date || '',
       end_date: item.end_date || '', status: item.status,
       fail_threshold_subjects: String(item.fail_threshold_subjects ?? 3),
     })
-    setEditId(item.id); setEditSingle(!item.exam_group); setErrors({}); setTestScheduleRows([]); setShowModal(true)
+    setEditId(item.id); setEditExam(item); setEditSingle(!item.exam_group); setErrors({}); setTestScheduleRows([]); setShowModal(true)
   }
-  const closeModal = () => { setShowModal(false); setEditId(null); setForm(getDefaultForm()); setErrors({}); setSelectedSubjects([]); setTestScheduleRows([]) }
+  const closeModal = () => { setShowModal(false); setEditId(null); setEditExam(null); setForm(getDefaultForm()); setErrors({}); setSelectedSubjects([]); setTestScheduleRows([]) }
 
   useEscapeKey(closeModal, showModal)
 
@@ -1190,7 +1133,7 @@ export default function ExamsPage() {
       setErrors({})
       try {
         if (!isSingleEdit && needsBulkAssign) {
-          await academicsApi.bulkAssignSubjects({ class_obj: parseInt(resolvedFormClassObj), subjects: selectedSubjects })
+          await academicsApi.bulkAssignSubjects({ class_obj: parseInt(resolvedFormClassObj), ...(formSectionId && { session_class: parseInt(formSectionId) }), subjects: selectedSubjects })
           await examinationsApi.populateExamSubjects(editId)
         }
         if (subjectsToAdd.length > 0) {
@@ -1249,10 +1192,10 @@ export default function ExamsPage() {
     setErrors({})
     try {
       if (needsBulkAssign) {
-        await academicsApi.bulkAssignSubjects({ class_obj: parseInt(resolvedFormClassObj), subjects: selectedSubjects })
+        await academicsApi.bulkAssignSubjects({ class_obj: parseInt(resolvedFormClassObj), ...(formSectionId && { session_class: parseInt(formSectionId) }), subjects: selectedSubjects })
       }
       const payload = {
-        ...form, class_obj: resolvedFormClassObj, term: form.term || null,
+        ...form, class_obj: resolvedFormClassObj, session_class: formSectionId || null, term: form.term || null,
         fail_threshold_subjects: parseInt(form.fail_threshold_subjects, 10) || 3,
       }
       await examinationsApi.createExam(payload)
@@ -1490,12 +1433,12 @@ export default function ExamsPage() {
                           {resultsState === 'mixed' && (
                             <div className="mt-2 p-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
                               <span className="font-semibold">Results announced for {announcedExams.length} of {exams.length} classes.</span>
-                              {' '}Pending: {exams.filter(e => e.status !== 'PUBLISHED').map(getExamClassLabel).join(', ')}.
+                              {' '}Pending: {exams.filter(e => e.status !== 'PUBLISHED').map(e => e.class_name).join(', ')}.
                             </div>
                           )}
                           {resultsState !== 'all' && exams.length > 0 && (
                             <p className={`text-xs mt-1 ${examsPendingMarks.length > 0 ? 'text-amber-700' : 'text-green-700'}`}>
-                              Marks complete: {exams.length - examsPendingMarks.length}/{exams.length} classes. {groupReadyText(exams, getExamClassLabel)}
+                              Marks complete: {exams.length - examsPendingMarks.length}/{exams.length} classes. {groupReadyText(exams, e => e.class_name)}
                               {!isExpanded && examsPendingMarks.some(e => e.marks_entered_count > 0) && ' Open the exam to see what is missing.'}
                             </p>
                           )}
@@ -1532,7 +1475,7 @@ export default function ExamsPage() {
                           {resultsState !== 'all' && (
                             <button
                               onClick={async () => {
-                                const skippedNames = examsPendingMarks.map(getExamClassLabel).join(', ')
+                                const skippedNames = examsPendingMarks.map(e => e.class_name).join(', ')
                                 const message = examsPendingMarks.length > 0
                                   ? `Announce results for ${readyExams.length} ready class(es)? Results will become visible for them. Not announced (marks incomplete): ${skippedNames}.`
                                   : 'Announce results for all exams in this group? Results will become visible.'
@@ -1608,7 +1551,7 @@ export default function ExamsPage() {
                                   <tbody className="divide-y divide-gray-100">
                                     {exams.map(exam => (
                                       <tr key={exam.id} className={exam.is_active ? 'hover:bg-gray-50/50' : 'bg-gray-50 text-gray-400 opacity-75'}>
-                                        <td className="px-4 py-2 text-gray-900 font-medium">{getExamClassLabel(exam)}</td>
+                                        <td className="px-4 py-2 text-gray-900 font-medium">{exam.class_name || '—'}</td>
                                         <td className="px-4 py-2 text-center">
                                           {exam.subjects_count === 0 ? (
                                             <span className="text-amber-600 text-xs">0</span>
@@ -1676,7 +1619,7 @@ export default function ExamsPage() {
                                 {exams.map(exam => (
                                   <div key={exam.id} className={`px-4 py-2 flex items-center justify-between gap-3 ${exam.is_active ? '' : 'opacity-75'}`}>
                                     <div>
-                                      <p className="text-sm font-medium text-gray-900">{getExamClassLabel(exam)}</p>
+                                      <p className="text-sm font-medium text-gray-900">{exam.class_name || '—'}</p>
                                       <p className="text-xs text-gray-500">
                                         {exam.subjects_count} subjects ·{' '}
                                         <span className={`${exam.is_active ? (STATUS_STYLES[exam.status]?.includes('text-') ? STATUS_STYLES[exam.status].split(' ').find(c => c.startsWith('text-')) : 'text-gray-600') : 'text-gray-500'}`}>
@@ -1815,7 +1758,7 @@ export default function ExamsPage() {
                         </td>
                         <td className="px-4 py-2 text-sm font-medium text-gray-900">{exam.name}</td>
                         <td className="px-4 py-2 text-sm text-gray-600">{exam.exam_type_name}</td>
-                        <td className="px-4 py-2 text-sm text-gray-600">{getExamClassLabel(exam)}</td>
+                        <td className="px-4 py-2 text-sm text-gray-600">{exam.class_name || '—'}</td>
                         <td className="px-4 py-2 text-sm text-gray-600">
                           {exam.academic_year_name}
                           {exam.term_name && <span className="text-xs text-gray-400 ml-1">({exam.term_name})</span>}
@@ -1902,7 +1845,7 @@ export default function ExamsPage() {
                         )}
                         <div>
                           <p className="font-medium text-gray-900 text-sm">{exam.name}</p>
-                          <p className="text-xs text-gray-500">{exam.exam_type_name} · {getExamClassLabel(exam)}</p>
+                          <p className="text-xs text-gray-500">{exam.exam_type_name} · {exam.class_name || '—'}</p>
                         </div>
                       </div>
                       <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${exam.is_active ? (STATUS_STYLES[exam.status] || TONE.neutral) : 'bg-gray-100 text-gray-500'}`}>
@@ -2038,7 +1981,7 @@ export default function ExamsPage() {
       {viewExam && (
         <ExamViewModal
           exam={viewExam}
-          examClassLabel={getExamClassLabel(viewExam)}
+          examClassLabel={viewExam.class_name || '—'}
           onClose={() => setViewExam(null)}
         />
       )}
@@ -2113,15 +2056,19 @@ export default function ExamsPage() {
 </Field>
                 <div>
                   <label className="label">Class *</label>
-                  <ClassSelector
-                    value={form.class_obj}
-                    onChange={e => { setForm(p => ({ ...p, class_obj: e.target.value })); setSelectedSubjects([]) }}
-                    className="input w-full"
-                    scope={classSelectorScope}
-                    academicYearId={selectedFormAcademicYearId}
-                    required
-                    placeholder="Select..."
-                  />
+                  {editExam ? (
+                    <p className="input w-full bg-gray-50 text-gray-700">{editExam.class_name || '—'}</p>
+                  ) : (
+                    <ClassSelector
+                      value={form.class_obj}
+                      onChange={e => { setForm(p => ({ ...p, class_obj: e.target.value })); setSelectedSubjects([]) }}
+                      className="input w-full"
+                      scope={classSelectorScope}
+                      academicYearId={selectedFormAcademicYearId}
+                      required
+                      placeholder="Select..."
+                    />
+                  )}
                 </div>
               </div>
 

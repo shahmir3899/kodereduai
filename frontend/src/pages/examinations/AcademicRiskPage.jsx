@@ -5,6 +5,8 @@ import LoadingState from '../../components/ui/LoadingState'
 import { useQuery } from '@tanstack/react-query'
 import { examinationsApi } from '../../services/api'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
+import { useSessionClasses } from '../../hooks/useSessionClasses'
+import { buildClassOrderMaps, compareClassLabels, getClassSortMeta } from '../../utils/classOrdering'
 
 const SEVERITY_STYLES = {
   HIGH: TONE.danger,
@@ -28,6 +30,7 @@ export default function AcademicRiskPage() {
   const { activeAcademicYear, hasAcademicYear } = useAcademicYear()
   const [severityFilter, setSeverityFilter] = useState('')
   const [classFilter, setClassFilter] = useState('')
+  const { sessionClasses } = useSessionClasses(activeAcademicYear?.id)
 
   const { data, isLoading } = useQuery({
     queryKey: ['academicRisk', activeAcademicYear?.id],
@@ -39,8 +42,13 @@ export default function AcademicRiskPage() {
   const students = result?.students || []
 
   const classOptions = useMemo(
-    () => [...new Set(students.map((s) => s.class_name).filter(Boolean))].sort(),
-    [students],
+    () => {
+      const maps = buildClassOrderMaps({ sessionClasses })
+      const meta = (name) => getClassSortMeta({ class_name: name }, maps)
+      return [...new Set(students.map((s) => s.class_name).filter(Boolean))].sort((a, b) =>
+        meta(a).level - meta(b).level || meta(a).sectionOrder - meta(b).sectionOrder || compareClassLabels(a, b))
+    },
+    [students, sessionClasses],
   )
 
   const filtered = students.filter((s) => {

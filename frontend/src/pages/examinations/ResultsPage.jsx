@@ -4,6 +4,7 @@ import { TONE } from '../../components/ui/statusTones'
 import PageHeader from '../../components/ui/PageHeader'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { examinationsApi } from '../../services/api'
+import { useAuth } from '../../contexts/AuthContext'
 import { KindOptions } from './examKind'
 import ClassSelector from '../../components/ClassSelector'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
@@ -167,8 +168,33 @@ function CommentsPanel({ examId, student, onChanged }) {
   )
 }
 
+// What a manager sees in an opened row: every subject's marks and the comments, nothing to change.
+function ReadOnlyDetails({ student }) {
+  return (
+    <div className="space-y-2 text-xs">
+      {student.marks?.map(m => (
+        <div key={m.subject_id}>
+          <div className="flex justify-between gap-3">
+            <span className="font-medium text-gray-700">{m.subject_name}</span>
+            <span className="text-gray-900 whitespace-nowrap">
+              {m.is_absent ? 'Absent' : m.marks_obtained ?? '—'}{m.total_marks != null ? ` / ${m.total_marks}` : ''}
+            </span>
+          </div>
+          {m.ai_comment && <p className="mt-0.5 text-gray-600 italic">{m.ai_comment}</p>}
+        </div>
+      ))}
+      <div>
+        <span className="font-medium text-gray-700">Overall comment</span>
+        <p className={`mt-0.5 ${student.overall_comment ? 'text-gray-600 italic' : 'text-gray-400'}`}>{student.overall_comment || 'No comment yet.'}</p>
+      </div>
+    </div>
+  )
+}
+
 export default function ResultsPage() {
   const queryClient = useQueryClient()
+  // A manager views results only; the server refuses every comment change for that role.
+  const { isManager: readOnly } = useAuth()
   const { activeAcademicYear } = useAcademicYear()
   const [selectedExamId, setSelectedExamId] = useState('')
   const [yearFilter, setYearFilter] = useState('')
@@ -243,7 +269,7 @@ export default function ResultsPage() {
   const { data: jobRes } = useQuery({
     queryKey: ['commentJob', selectedExamId],
     queryFn: () => examinationsApi.getCommentJob(selectedExamId),
-    enabled: !!selectedExamId,
+    enabled: !!selectedExamId && !readOnly,
     refetchInterval: (query) => (isActive(query.state.data?.data?.status) ? 1000 : false),
   })
   const job = jobRes?.data
@@ -335,7 +361,7 @@ export default function ResultsPage() {
       </div>
 
       {/* AI Comment Generation */}
-      {selectedExamId && (
+      {selectedExamId && !readOnly && (
         <div className="card mb-4 bg-indigo-50/50 border border-indigo-200">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -407,7 +433,9 @@ export default function ResultsPage() {
           </p>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mt-3">
             <p className="text-xs text-blue-700">
-              <span className="font-semibold">Tip:</span> Expand a student row to generate AI report card comments.
+              <span className="font-semibold">Tip:</span> {readOnly
+                ? 'Expand a student row to see subject marks and comments.'
+                : 'Expand a student row to generate AI report card comments.'}
             </p>
           </div>
         </div>
@@ -527,8 +555,10 @@ export default function ResultsPage() {
                           {isExpanded && (
                             <tr>
                               <td colSpan={8} className="bg-indigo-50/50 px-6 py-3">
-                                <p className="text-[10px] font-medium text-indigo-600 uppercase mb-1.5">Comments</p>
-                                <CommentsPanel examId={selectedExamId} student={r} onChanged={refreshResults} />
+                                <p className="text-[10px] font-medium text-indigo-600 uppercase mb-1.5">{readOnly ? 'Marks and comments' : 'Comments'}</p>
+                                {readOnly
+                                  ? <ReadOnlyDetails student={r} />
+                                  : <CommentsPanel examId={selectedExamId} student={r} onChanged={refreshResults} />}
                               </td>
                             </tr>
                           )}
@@ -584,8 +614,10 @@ export default function ResultsPage() {
                       </div>
                       {isExpanded && (
                         <div className="mt-2 pt-2 border-t border-indigo-100" onClick={e => e.stopPropagation()}>
-                          <p className="text-[10px] font-medium text-indigo-600 uppercase mb-1">Comments</p>
-                          <CommentsPanel examId={selectedExamId} student={r} onChanged={refreshResults} />
+                          <p className="text-[10px] font-medium text-indigo-600 uppercase mb-1">{readOnly ? 'Marks and comments' : 'Comments'}</p>
+                          {readOnly
+                            ? <ReadOnlyDetails student={r} />
+                            : <CommentsPanel examId={selectedExamId} student={r} onChanged={refreshResults} />}
                         </div>
                       )}
                     </div>

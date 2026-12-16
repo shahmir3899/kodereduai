@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, type RefreshControlProps } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { useAcademicYear, useAttendanceClassOptions, useMasterClasses } from '../../hooks/useAcademicYear';
+import { useAcademicYear, useAttendanceClassOptions } from '../../hooks/useAcademicYear';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import { listOf } from '../../services/academicYear';
 import { examinationsApi } from '../../services/api';
@@ -9,7 +9,7 @@ import { useExamActions, useExamsPaged, useExamTypeList, useTermList } from '../
 import { useGroupPublishing } from '../../hooks/useExamGroups';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
 import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
-import { feeClassOptions } from '../../services/feeStructure';
+import { splitSectionId } from '../../services/attendanceEntry';
 import {
   bulkDeleteDone, datesPill, toggleId, buildExamPayload, emptyExamForm, EDITABLE_STATUSES, EXAM_FILTERS, examShortcutParams, examToForm, isRemoved, marksProgress,
   populateText, reactivatePayload, resultsPill, testActions, validateExam, workingStatusText,
@@ -88,8 +88,12 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
   const types = useExamTypeList();
   const terms = useTermList();
   const sections = useAttendanceClassOptions().options;
-  const masters = useMasterClasses();
-  const classes = useMemo(() => feeClassOptions(sections, (masters.data ?? []).map((c) => ({ id: Number(c.id), name: String(c.name) }))), [sections, masters.data]);
+  const [classOption, setClassOption] = useState<number | null>(null); // the new exam's class as picked
+  const pickClass = (id: number) => {
+    const o = sections.find((x) => x.id === id);
+    setClassOption(id);
+    setForm((f) => ({ ...f, classObj: o ? o.classObj ?? o.id : null, sessionClass: splitSectionId(o, sections) }));
+  };
   const refreshControl = useRefreshControl(query.refetch) as React.ReactElement<RefreshControlProps>;
   const rows = useMemo(() => query.data?.pages.flatMap((p) => p.results) ?? [], [query.data]);
 
@@ -218,7 +222,7 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
           : <Button title="+ New exam for all classes" size="sm" onPress={() => openWizard('exam')} />}
         {view === 'all' ? <>
           <View style={{ height: Spacing.sm }} />
-          <Button title="+ One exam for one class" size="sm" variant="outline" onPress={() => { setForm(emptyExamForm()); setError(null); setEditing('new'); }} />
+          <Button title="+ One exam for one class" size="sm" variant="outline" onPress={() => { setForm(emptyExamForm()); setClassOption(null); setError(null); setEditing('new'); }} />
           <View style={{ height: Spacing.sm }} />
           {selecting ? (
             <View style={styles.selectBar}>
@@ -320,8 +324,8 @@ export default function ExamsAdminScreen({ readOnly = false }: { readOnly?: bool
         <Select label="Exam type" value={form.examType} onChange={(v) => set('examType', v)} placeholder="Choose a type"
           options={kindOptions(types.data ?? [])} />
         {existing ? <Text style={styles.sub}>Class: {existing.class_name}</Text> : (
-          <Select label="Class (all its sections)" searchable value={form.classObj} onChange={(v) => set('classObj', v)} placeholder="Choose a class"
-            options={classes.map((c) => ({ value: c.id, label: c.label }))} />
+          <Select label="Class" searchable value={classOption} onChange={(v) => pickClass(Number(v))} placeholder="Choose a class"
+            options={sections.map((c) => ({ value: c.id, label: c.label }))} />
         )}
         <Select label="Term (optional)" value={form.term} onChange={(v) => set('term', v)} placeholder="No term"
           options={(terms.data ?? []).map((t) => ({ value: t.id, label: t.name }))} />

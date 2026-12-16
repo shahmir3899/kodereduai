@@ -23,7 +23,7 @@ interface CardIdentity { studentId: number; yearId: number; examIds: number[] }
 
 // The hand-set parts of one card, as in the web card's Edit mode: promotion (final exam only),
 // date of issue and the three signature captions. Saved against the card's main exam; the server
-// decides who may save (admins, managers, the class teacher) and its reason is shown otherwise.
+// decides who may save (admins, the class teacher) and its reason is shown otherwise.
 export function CardDetails({ card, promotionApplicable, promotionStatus, issueDate, signatureLabels, onSaved }: {
   card: CardIdentity;
   promotionApplicable?: boolean;

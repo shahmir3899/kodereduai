@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildSessionClassOptions,
   buildSessionLabeledMasterClassOptions,
+  getSplitSectionId,
 } from '../classScope'
 
 describe('classScope utilities', () => {
@@ -107,5 +108,16 @@ describe('classScope utilities', () => {
       expect(options).toHaveLength(1)
       expect(options[0].name).toBe('Prep')
     })
+  })
+})
+
+describe('getSplitSectionId', () => {
+  const sections = [{ id: 11, class_obj: 1 }, { id: 12, class_obj: 1 }, { id: 21, class_obj: 2 }, { id: 22, class_obj: 2, is_active: false }]
+
+  it('names the section only when the class has several this year', () => {
+    expect(getSplitSectionId('12', 5, sections)).toBe('12')
+    expect(getSplitSectionId('21', 5, sections)).toBe('')
+    expect(getSplitSectionId('12', '', sections)).toBe('')
+    expect(getSplitSectionId('', 5, sections)).toBe('')
   })
 })

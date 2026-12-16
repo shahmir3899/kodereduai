@@ -82,6 +82,13 @@ export function buildClassOptions(
   return { options: master.map((m) => m.option), useSession: false };
 }
 
+// The section to send for an exam or test of one class: the chosen one when its class is split into several
+// sections this year, else null (the only section of a class is the whole class).
+export function splitSectionId(option: ClassOption | undefined, options: ClassOption[]): number | null {
+  if (!option?.isSession) return null;
+  return options.filter((o) => o.isSession && o.classObj === option.classObj).length > 1 ? option.id : null;
+}
+
 // Class filter params shared by enrolment, records and save requests.
 export function classParams(option: ClassOption, academicYearId: number | null): Record<string, unknown> {
   if (option.isSession && academicYearId) {

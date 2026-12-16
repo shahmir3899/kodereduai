@@ -4,10 +4,11 @@ import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { academicsApi, examinationsApi, sessionsApi } from '../../services/api';
 import { listOf } from '../../services/academicYear';
-import { useAcademicYear, useMasterClasses } from '../../hooks/useAcademicYear';
+import { useAcademicYear, useClassOptionsForYear } from '../../hooks/useAcademicYear';
+import { splitSectionId } from '../../services/attendanceEntry';
 import { useScopedQuery } from '../../hooks/useScopedQuery';
 import {
-  buildTestName, bulkTestError, bulkTestPayload, previewLabel, previewSummary, previewTone, syncRows, uniqueSubjects,
+  buildTestName, bulkTestError, bulkTestPayload, previewLabel, previewSummary, previewTone, sectionSubjects, syncRows,
   validateDetails, validateSchedule, type ClassSubjectLite, type Details, type Preview, type TestRow,
 } from '../../services/bulkTests';
 import Select from '../ui/Select';
@@ -34,9 +35,10 @@ export default function BulkTestsScreen() {
   const toast = useToast();
   const qc = useQueryClient();
   const year = useAcademicYear();
-  const classes = useMasterClasses();
   const [step, setStep] = useState<Step>(1);
-  const [details, setDetails] = useState<Details>({ yearId: null, termId: null, examTypeId: null, classObj: null, subjectIds: [] });
+  const [details, setDetails] = useState<Details>({ yearId: null, termId: null, examTypeId: null, classObj: null, sessionClass: null, subjectIds: [] });
+  const [classOption, setClassOption] = useState<number | null>(null); // as picked: a section, or a class in a year without sections
+  const classes = useClassOptionsForYear(details.yearId).options;
   const [rows, setRows] = useState<TestRow[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export default function BulkTestsScreen() {
   const subjectsQ = useScopedQuery<ClassSubjectLite[]>('bulkTestSubjects', [details.classObj, details.yearId], async () =>
     listOf<ClassSubjectLite>((await academicsApi.getClassSubjects({ class_obj: details.classObj, academic_year: details.yearId, page_size: 500 })).data),
   { enabled: !!details.classObj });
-  const subjects = useMemo(() => uniqueSubjects(subjectsQ.data ?? []), [subjectsQ.data]);
+  const subjects = useMemo(() => sectionSubjects(subjectsQ.data ?? [], details.sessionClass), [subjectsQ.data, details.sessionClass]);
   const yearName = year.years.find((y) => y.id === details.yearId)?.name;
   const termName = (terms.data ?? []).find((t) => t.id === details.termId)?.name;
 
@@ -98,7 +100,7 @@ export default function BulkTestsScreen() {
       {step === 1 ? (
         <>
           <Select label="Academic year" value={details.yearId} options={year.years.map((y) => ({ value: y.id, label: y.name }))}
-            onChange={(v) => change({ yearId: Number(v), termId: null, subjectIds: [] })} />
+            onChange={(v) => { setClassOption(null); change({ yearId: Number(v), termId: null, classObj: null, sessionClass: null, subjectIds: [] }); }} />
           <Select label="Term (optional)" value={details.termId ?? NO_TERM}
             options={[{ value: NO_TERM, label: 'No term' }, ...(terms.data ?? []).map((t) => ({ value: t.id, label: t.name }))]}
             onChange={(v) => change({ termId: v === NO_TERM ? null : Number(v) })} />
@@ -106,9 +108,13 @@ export default function BulkTestsScreen() {
             options={testTypes.map((t) => ({ value: t.id, label: t.name }))}
             onChange={(v) => change({ examTypeId: Number(v) })} />
           {types.data && testTypes.length === 0 ? <Text style={styles.hint}>No exam type is marked as a test yet. Add one in Exam Types.</Text> : null}
-          <Select label="Class" value={details.classObj} placeholder="Choose a class" searchable
-            options={(classes.data ?? []).filter((c) => c.is_active !== false).map((c) => ({ value: Number(c.id), label: String(c.name) }))}
-            onChange={(v) => change({ classObj: Number(v), subjectIds: [] })} />
+          <Select label="Class" value={classOption} placeholder="Choose a class" searchable
+            options={classes.map((c) => ({ value: c.id, label: c.label }))}
+            onChange={(v) => {
+              const o = classes.find((c) => c.id === Number(v));
+              setClassOption(Number(v));
+              change({ classObj: o ? o.classObj ?? o.id : null, sessionClass: splitSectionId(o, classes), subjectIds: [] });
+            }} />
           {details.classObj ? (
             subjectsQ.isLoading ? <Text style={styles.hint}>Loading subjects...</Text> : subjects.length === 0 ? (
               <Text style={styles.hint}>No subjects are set for this class.</Text>

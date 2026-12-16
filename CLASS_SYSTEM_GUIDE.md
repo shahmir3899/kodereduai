@@ -37,9 +37,16 @@ Any PR that adds or touches class filtering/scoping MUST follow these rules:
      `unique_roll_per_legacy_class_enrollment` (session_class null)
      (`backend/academic_sessions/models.py:310-319`) — the dual-constraint pattern to copy for any
      model growing a nullable `session_class` FK on top of an existing `class_obj`-keyed uniqueness.
-   - Per-master-class only: `Exam` (`exam_group_class_unique`,
-     `backend/examinations/models.py:151-156`) — intentional, because `Exam` has no `session_class`
-     field at all (see §7, Issue 3).
+   - Both: `Exam` has `exam_group_class_unique` (`session_class` null: the exam covers the whole
+     class) and `exam_group_section_unique` (one exam per section of a split class), in
+     `backend/examinations/models.py`.
+   - **Exam class names and order** come from `backend/examinations/class_names.py` only: the name the
+     exam's academic year uses ("Junior 1", "Class 2 - B"), sorted by level, section, name. The web and
+     the phone show `class_name` as sent and sort date-sheet rows by `class_order`; never rebuild a
+     label from the master class or sort class names by alphabet.
+   - An exam or test made for one class takes `session_class`: for a split class it is saved for that
+     section only, and it stays with that section when edited. The only section of a class gets a
+     whole-class exam.
 
 4. **If a model/trigger reads `session_class` only to build a display label, that's a smell.**
    `notifications/triggers.py` has this exact anti-pattern in three places (see §7, Issues 1, 2, 2b)

@@ -58,6 +58,12 @@ const sheet: DateSheetSubjectDto[] = [
 ];
 
 describe('date sheet rows', () => {
+  it('lists the classes of one day in class order, not by alphabet', () => {
+    const cls = (id: number, name: string, order: number) => ({ exam_subject_id: id, exam_id: id, class_name: name, class_order: order, exam_date: '2026-11-02', start_time: null, end_time: null });
+    const rows = sortRows(toRows([{ subject_id: 1, subject_name: 'Maths', classes: [cls(3, 'Class 1', 2), cls(2, 'Junior 1', 1), cls(1, 'Playgroup', 0)] }]));
+    expect(rows.map((r) => r.className)).toEqual(['Playgroup', 'Junior 1', 'Class 1']);
+  });
+
   it('trims server times to HH:MM', () => {
     expect(shortTime('09:00:00')).toBe('09:00');
     expect(shortTime(null)).toBe('');
@@ -97,7 +103,7 @@ describe('date sheet edit', () => {
 });
 
 describe('trimming the exam period', () => {
-  const row = (date: string) => ({ examSubjectId: 1, subject: 'Maths', className: 'Grade 1', date, start: '', end: '' });
+  const row = (date: string) => ({ examSubjectId: 1, subject: 'Maths', className: 'Grade 1', classOrder: 0, date, start: '', end: '' });
 
   it('offers both edges when nothing is scheduled on them', () => {
     expect(periodEdgeTrims('2026-12-01', '2026-12-05', [row('2026-12-03')]))

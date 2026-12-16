@@ -85,8 +85,8 @@ export function buildStaffNavigation(ctx, I) {
           ...(isSchoolAdminNav || isTeacher ? [{ name: 'Assessments', href: '/assessments', icon: I.DocumentIcon }] : []),
           ...(isSchoolAdminNav || isTeacher ? [{ name: 'Marks Entry', href: '/academics/marks-entry', icon: I.DocumentIcon }] : []),
           ...(isSchoolAdminNav ? [{ name: 'Grade Scale', href: '/academics/grade-scale', icon: I.SettingsIcon }] : []),
-          // Per-student marks: admins + teachers only (the API refuses the rest).
-          ...(isSchoolAdminNav || isTeacher ? [
+          // Per-student results: admins, teachers, and managers view only (the API refuses the rest).
+          ...(isSchoolAdminNav || isTeacher || isManager ? [
             { name: 'Results', href: '/academics/results', icon: I.ChartIcon },
             { name: 'Report Cards', href: '/academics/report-cards', icon: I.ReportIcon },
           ] : []),

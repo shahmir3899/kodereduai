@@ -17,7 +17,7 @@ describe('exam form', () => {
   it('sends class and year only when creating', () => {
     expect(buildExamPayload({ ...ok, start: '2026-12-01', end: '2026-12-10', term: 3 }, 7, true)).toEqual({
       name: 'Midterm', exam_type: 2, term: 3, start_date: '2026-12-01', end_date: '2026-12-10', status: 'SCHEDULED',
-      fail_threshold_subjects: 3, class_obj: 5, academic_year: 7,
+      fail_threshold_subjects: 3, class_obj: 5, session_class: null, academic_year: 7,
     });
     const edit = buildExamPayload(ok, 7, false);
     expect(edit).not.toHaveProperty('class_obj');

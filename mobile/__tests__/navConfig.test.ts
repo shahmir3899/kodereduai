@@ -79,9 +79,10 @@ describe('manager screens', () => {
   it('stays inside the Manager shell', () => {
     for (const it of groups.flatMap((g) => g.items)) expect(it.href).toMatch(/^\/\(manager\)\//);
   });
-  it('does not reach student data through any route', () => {
+  it('reaches results and report cards (view only), and no other student data', () => {
     const hrefs = groups.flatMap((g) => g.items).map((i) => i.href ?? '');
-    expect(hrefs.some((h) => /students|attendance\/|fee|finance|marks|results|report-cards/.test(h))).toBe(false);
+    expect(hrefs).toEqual(expect.arrayContaining(['/(manager)/results', '/(manager)/report-cards']));
+    expect(hrefs.some((h) => /students|attendance\/|fee|finance|marks|assessments/.test(h))).toBe(false);
   });
 });
 

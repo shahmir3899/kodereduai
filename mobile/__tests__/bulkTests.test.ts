@@ -1,5 +1,5 @@
 import {
-  buildTestName, bulkTestError, bulkTestPayload, previewSummary, syncRows, uniqueSubjects, validateDetails, validateSchedule,
+  buildTestName, bulkTestError, bulkTestPayload, previewSummary, sectionSubjects, syncRows, uniqueSubjects, validateDetails, validateSchedule,
 } from '../services/bulkTests';
 import {
   draftsFromSaved, enteredCount, plainQuestion, responseRows, savedMessage, validateDrafts,
@@ -17,6 +17,12 @@ describe('bulk tests', () => {
     expect(uniqueSubjects(rows).map((s) => s.subject)).toEqual([1, 2]);
   });
 
+  it('lists only the chosen section\'s subjects when the class is split', () => {
+    const rows = [{ subject: 1, subject_name: 'Maths', session_class: 11 }, { subject: 2, subject_name: 'Urdu', session_class: 12 }];
+    expect(sectionSubjects(rows, 12).map((s) => s.subject)).toEqual([2]);
+    expect(sectionSubjects(rows, null).map((s) => s.subject)).toEqual([1, 2]);
+  });
+
   it('keeps typed values and a hand-written name when subjects change', () => {
     const subjects = [{ subject: 1, subject_name: 'English' }, { subject: 2, subject_name: 'Maths' }];
     const first = syncRows([], [1], subjects, null, '2026-27');
@@ -28,7 +34,7 @@ describe('bulk tests', () => {
   });
 
   it('checks each step', () => {
-    const d = { yearId: 1, termId: null, examTypeId: 2, classObj: 3, subjectIds: [1] };
+    const d = { yearId: 1, termId: null, examTypeId: 2, classObj: 3, sessionClass: 31, subjectIds: [1] };
     expect(validateDetails({ ...d, examTypeId: null })).toBe('Choose the test type.');
     expect(validateDetails({ ...d, subjectIds: [] })).toBe('Choose at least one subject.');
     expect(validateDetails(d)).toBeNull();
@@ -41,10 +47,10 @@ describe('bulk tests', () => {
   });
 
   it('sends the web body', () => {
-    const d = { yearId: 1, termId: null, examTypeId: 2, classObj: 3, subjectIds: [1] };
+    const d = { yearId: 1, termId: null, examTypeId: 2, classObj: 3, sessionClass: 31, subjectIds: [1] };
     const row = { subjectId: 1, subjectName: 'Maths', name: ' Test - Maths ', manualName: false, date: '2026-12-01', totalMarks: '50', start: '09:00', end: '' };
     expect(bulkTestPayload(d, [row])).toEqual({
-      academic_year: 1, term: null, exam_type: 2, class_obj: 3,
+      academic_year: 1, term: null, exam_type: 2, class_obj: 3, session_class: 31,
       tests: [{ subject_id: 1, name: 'Test - Maths', exam_date: '2026-12-01', total_marks: 50, start_time: '09:00', end_time: null }],
     });
   });

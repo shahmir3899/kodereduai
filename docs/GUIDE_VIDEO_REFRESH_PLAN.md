@@ -5,6 +5,11 @@ walkthrough"; Word upload as its own topic 6.10b; English first, Urdu after appr
 done 2026-12-15, not committed and not uploaded; next = R2.** Paper and worksheet videos have **no time limit** (user, 2026-12-15):
 never trim them for length.
 
+**Voice timing (user, 2026-12-15):** voice and action start together, the next step waits for the slower one, and many small
+steps make one video (the default in the web-demo-video skill since 2026-12-15, `style.sync: "together"`; example `docs/media/_authoring/sync_sample.py`). All
+new takes use it. R1 was recorded the old way (up to 44 s of silence after a line), so **R1 is to be re-recorded after R2; do
+not upload the current R1 files.** Of 79 saved takes, 29 have a silence over 15 s: fix those when their batch comes up.
+
 Why: the 79 published guide videos were recorded 2026-10-24 (desktop) and 2026-10-26 to 11-03 (phone). Since then
 117 commits and a large uncommitted tree changed several pages the videos show. Paper Builder, Worksheets and Word
 upload changed the most, and the Dec demo videos for them are not in the guide.
@@ -69,12 +74,11 @@ New ids need `guide_meta.py` (creates `planned` entries), then `ready` after pub
 | `ch7-recording-payments` | 7.6 | ~610 lines on Collect Payments: vouchers (+400), Kuickpay, edit payment. |
 | `ch7-creating-individual-fee-records` + `ch7-bulk-operations` | 7.4, 7.7 | Same page; check frames first, re-record only if the shown part changed. |
 
-### R4 - Students and marks (re-record)
+### R4 - Students (re-record)
 | Id | Section | Why |
 |---|---|---|
 | `ch2-step-3-add-students` | 2.3 | ~720 lines: bulk delete, parent links drawer, bulk import. |
 | `ch19-creating-student-user-accounts` | 19.3 | Same page as 2.3. |
-| `ch6-step-4-enter-marks` | 6.4 | ~660 lines: marks by question, marking scheme. Record after `MARKS_ENTRY_PARITY_PLAN.md` is deployed (Announce Results, counts, remarks by question). |
 
 ### R5 - HR and LMS (re-record)
 | Id | Section | Why |
@@ -84,13 +88,28 @@ New ids need `guide_meta.py` (creates `planned` entries), then `ready` after pub
 | `ch8-staff-attendance` | 8.7 | New Monthly view (+270). |
 
 ### R6 - Check first, re-record only if the screen differs
-`ch6-step-3-create-an-exam` (6.3, off days, paper status), `ch2-school-setup-wizard` (2.7, Students step +261),
+`ch2-school-setup-wizard` (2.7, Students step +261),
 `ch8-payroll-processing` (8.5), `ch6-step-7-monthly-skill-behaviour-assessments` (6.8).
 Check: one contact sheet of the current video next to the current page. No take unless they differ.
 
-Added 2026-12-15 (Exam or Test, `EXAM_OR_TEST_PLAN.md`), these two do differ now, so re-record once that is deployed:
-`ch6-step-2-create-exam-types` (6.2, Exam/Test choice, usage line) and `ch6-step-3-create-an-exam` (6.3, Exams and Tests
-tabs, all classes ticked, "Create a test").
+### R8 - Exams (re-record, added 2026-12-15)
+One batch, so the five videos show the same exams and the same wording. English first, Urdu after approval.
+
+| Id | Section | Takes | Why |
+|---|---|---|---|
+| `ch6-step-2-create-exam-types` | 6.2 | desktop + phone | Exam or Test choice, usage line on each card. |
+| `ch6-step-3-create-an-exam` | 6.3 | desktop + phone | Exams and Tests tabs, "Create a test", all classes ticked at the start (the video tells people to tick one), off days, paper status. |
+| `ch6-step-4-enter-marks` | 6.4 | desktop + phone | Counts, Announce Results, unsaved marks warning, marks by question with remarks. New on screen: decimals kept as typed (2.5, 2.7) and "Use at most 2 decimals"; in Total only, "By question: 48.5" and the "Delete question marks?" box with **Keep question marks**. Both scripts say marks can be edited only until the results are published or announced: wrong now, they stay editable. |
+| `ch6-step-5-view-publish-results` | 6.5 | desktop + phone | Least urgent: its steps still work. New on the Exams page: "Ready to announce", "12 of 130 marks missing", **See what's missing**, and "Ready: ... Not ready: ..." on the group. The video does not say why Announce can be grey. |
+| `ch6-step-6-generate-report-cards` | 6.6 | **phone only** | The script says the newest ticked exam decides the result and unticks Weekly Quiz. A test is no longer ticked by default beside an exam and never decides the result then. The desktop video is still right. |
+
+- **Wait for:** `EXAM_OR_TEST_PLAN.md`, `MARKS_ENTRY_PARITY_PLAN.md` and `ANNOUNCE_RESULTS_AND_DECIMAL_MARKS_PLAN.md` all
+  finished and deployed. The last one changes Marks Entry and the Exams page again, so recording earlier means doing 6.4 twice.
+- **Seed:** Weekly Quiz must be of a Test type, and one class needs all its marks in so Announce Results opens.
+  For 6.5 a second class needs a few marks missing, with one student half-filled by question. For 6.4 one student needs a
+  decimal total from questions. Demo data only: announcing notifies parents.
+- **Record 6.5 right after 6.4**, with the same class and exam: enter marks, see what is missing, complete them, announce.
+- **Checked, no change needed:** 5.3 Promotion, 6.7 Weighted Average, 15.2 Child's Information, 16.6 My Results.
 
 ### R7 - New topics (guide text first, then video)
 These have no guide topic or no video. Each needs its topic written (web + phone sentences) before recording.
@@ -109,7 +128,7 @@ These have no guide topic or no video. Each needs its topic written (web + phone
 - Phone-app (`.a.`) variant: none exist. Out of scope here.
 
 ## Not needed now (about 45 videos)
-Library, Hostel, Transport, Inventory, most HR, Promotion, Grade Scale, Exam Types, Results, Subjects, Classes,
+Library, Hostel, Transport, Inventory, most HR, Promotion, Grade Scale, Subjects, Classes,
 Timetable, Attendance, Notifications, Admissions, Calendar, Accounts (< 100 lines changed, mostly toasts and fixes).
 
 ## Surfaces
@@ -127,4 +146,4 @@ Upload changed files to `m3d1a.educationai.pk/guide/` (same names; browsers may 
 New ids: upload, then rebuild and deploy the main app (and the landing if it lists them). Nothing pushed without approval.
 
 ## Order
-R1 → R2 (the features the user named), then R3, R4, R5, R6, R7. Each batch waits on its feature being committed.
+R1 → R2 (the features the user named), then R8 (Exams) as soon as its three plans are deployed, then R3, R4, R5, R6, R7. Each batch waits on its feature being committed.

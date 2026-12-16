@@ -651,7 +651,8 @@ class SessionClassViewSet(TenantQuerySetMixin, viewsets.ModelViewSet):
                 ),
                 distinct=True,
             ),
-        )
+        # Meta.ordering is dropped on a query with an aggregate, so without this the classes came unordered.
+        ).order_by('-academic_year__start_date', 'grade_level', 'section', 'display_name', 'id')
         academic_year = self.request.query_params.get('academic_year')
         if academic_year:
             qs = qs.filter(academic_year_id=academic_year)

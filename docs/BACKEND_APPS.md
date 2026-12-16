@@ -65,6 +65,8 @@ Populates: `request.tenant_school`, `request.tenant_school_id`, `request.tenant_
 - **CanConfirmAttendance** — Admin only (confirms AI-processed attendance)
 - **IsParent / IsStudent** — Role via UserSchoolMembership
 - **CanViewStudentRecords** — Read access to Students/Classes limited to ADMIN_ROLES + TEACHER, MANAGER; blocks STAFF/DRIVER/PARENT/STUDENT reads (replaces `IsSchoolAdminOrReadOnly` on the Students app)
+- **CanViewStudentData** — Student attendance and marks: ADMIN_ROLES + TEACHER
+- **CanViewExamResults** — Exam results and report cards, read requests only: ADMIN_ROLES + TEACHER + MANAGER (2026-12-16, `docs/MANAGER_RESULTS_PLAN.md`)
 - **get_parent_children_ids(request)** — Shared helper (lazy-imports `parents.models`) returning the requesting Parent's linked student IDs; used to scope Library/Transport querysets to a parent's own children
 - **ModuleAccessMixin** — Checks school's `enabled_modules`
 

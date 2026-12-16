@@ -22,6 +22,7 @@ vi.mock('../../../hooks/useSessionClasses', () => ({
   useSessionClasses: () => ({
     sessionClasses: [
       { id: 101, class_obj: 1 },
+      { id: 102, class_obj: 1 },
     ],
   }),
 }))
@@ -29,6 +30,7 @@ vi.mock('../../../hooks/useSessionClasses', () => ({
 vi.mock('../../../utils/classScope', () => ({
   getClassSelectorScope: () => 'master',
   getResolvedMasterClassId: (value) => value,
+  getSplitSectionId: (value) => (value ? '102' : ''),
 }))
 
 vi.mock('../../../components/ClassSelector', () => ({
@@ -64,8 +66,9 @@ describe('BulkTestModal', () => {
     mockGetExamTypes.mockResolvedValue({ data: [{ id: 5, name: 'Unit Test', is_test: true }] })
     mockGetClassSubjects.mockResolvedValue({
       data: [
-        { id: 1, subject: 201, subject_name: 'Mathematics', subject_code: 'MATH' },
-        { id: 2, subject: 202, subject_name: 'English', subject_code: 'ENG' },
+        { id: 1, subject: 201, session_class: 102, subject_name: 'Mathematics', subject_code: 'MATH' },
+        { id: 2, subject: 202, session_class: 102, subject_name: 'English', subject_code: 'ENG' },
+        { id: 3, subject: 203, session_class: 101, subject_name: 'Arabic', subject_code: 'ARB' },
       ],
     })
     mockBulkTestPreview.mockResolvedValue({
@@ -110,6 +113,8 @@ describe('BulkTestModal', () => {
       expect(screen.getByText('Mathematics')).toBeInTheDocument()
       expect(screen.getByText('English')).toBeInTheDocument()
     })
+    // Taught in the other section only.
+    expect(screen.queryByText('Arabic')).not.toBeInTheDocument()
 
     const mathCheckbox = screen.getByText('Mathematics').closest('label')?.querySelector('input[type="checkbox"]')
     const englishCheckbox = screen.getByText('English').closest('label')?.querySelector('input[type="checkbox"]')
@@ -134,6 +139,7 @@ describe('BulkTestModal', () => {
       expect(payload.term).toBe(11)
       expect(payload.exam_type).toBe(5)
       expect(payload.class_obj).toBe(1)
+      expect(payload.session_class).toBe(102)
       expect(payload.tests).toHaveLength(2)
     })
 

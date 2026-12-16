@@ -1,7 +1,8 @@
 """Student-level data (attendance, marks, results, roster) by role.
 
 Admins: everything. TEACHER: only the sections they are class teacher of. FINANCE_MANAGER keeps the roster
-(fees need it) but not attendance/marks/results. MANAGER keeps classes but no student-level data.
+(fees need it) but not attendance/marks. MANAGER keeps classes. Both kinds of manager read exam results and report
+cards, view only (examinations/test_manager_results_view.py).
 STAFF/DRIVER: none. Uses the shared seed school (no per-test school)."""
 from datetime import date
 
@@ -12,7 +13,7 @@ from attendance.models import AttendanceRecord
 
 NO_STUDENT_DATA = ['finance_manager', 'manager', 'staff', 'driver']
 
-# Student-level attendance, marks and results: admins + scoped teachers only.
+# Student-level attendance and marks: admins + scoped teachers only.
 STUDENT_DATA = [
     '/api/attendance/records/',
     '/api/attendance/records/register_data/?class_id=1&date_from=2026-03-01&date_to=2026-03-31',
@@ -21,7 +22,6 @@ STUDENT_DATA = [
     '/api/attendance/records/chronic_absentees/',
     '/api/attendance/anomalies/',
     '/api/examinations/marks/',
-    '/api/examinations/report-card/',
     '/api/examinations/report-card/meta/',
 ]
 # School-wide attendance views a teacher must not reach either (admin/principal dashboards only).
@@ -176,5 +176,8 @@ def test_exam_results_action_is_student_data(api, world, seed_data):
         exam_type=ExamType.objects.create(school=seed_data['school_a'], name='Scoping'),
         class_obj=seed_data['classes'][0], name='Scoping exam',
     )
-    for role in NO_STUDENT_DATA:
-        assert api.get(f'/api/examinations/exams/{exam.id}/results/', world['token'][role], world['sid']).status_code == 403
+    for url in (f'/api/examinations/exams/{exam.id}/results/', '/api/examinations/report-card/'):
+        for role in ('staff', 'driver'):
+            assert api.get(url, world['token'][role], world['sid']).status_code == 403
+        for role in ('manager', 'finance_manager'):
+            assert api.get(url, world['token'][role], world['sid']).status_code != 403

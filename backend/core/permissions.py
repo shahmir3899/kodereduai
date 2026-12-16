@@ -470,6 +470,22 @@ class CanViewStudentData(permissions.BasePermission):
         return role in ADMIN_ROLES or role == 'TEACHER'
 
 
+class CanViewExamResults(permissions.BasePermission):
+    """Exam results and report cards, read only: admins, teachers and managers.
+
+    Separate from CanViewStudentData because a manager may read results (2026-12-16) but
+    still has no access to attendance records or marks entry, which that class guards.
+    Teachers are narrowed to their own classes by each view.
+    """
+    message = "Only admins, teachers and managers can view exam results."
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated or request.method not in permissions.SAFE_METHODS:
+            return False
+        role = get_effective_role(request)
+        return role in ADMIN_ROLES or role in ('TEACHER', 'MANAGER')
+
+
 class CanEditStudentRecord(permissions.BasePermission):
     """
     Student profile-edit policy for the update/partial_update actions:

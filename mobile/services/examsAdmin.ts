@@ -1,6 +1,6 @@
 // Pure logic for creating and editing exams; port of the rules in backend/examinations/serializers.py
-// (ExamCreateSerializer) and the Exams page. Admin and principal only. One exam per WHOLE class
-// (class_obj, every section); section-only exams, exam groups and the date sheet wizard stay on the web.
+// (ExamCreateSerializer) and the Exams page. Admin and principal only. A one-class exam is for
+// the chosen section when its class is split into several, else for the whole class.
 
 export const EXAM_STATUSES = [
   { value: 'SCHEDULED', label: 'Scheduled' }, { value: 'IN_PROGRESS', label: 'In progress' }, { value: 'MARKS_ENTRY', label: 'Marks entry' },
@@ -61,6 +61,8 @@ export interface ExamForm {
   name: string;
   examType: number | null;
   classObj: number | null;
+  // The section, when the class is split into several; null = the whole class.
+  sessionClass: number | null;
   term: number | null;
   start: string;
   end: string;
@@ -68,10 +70,10 @@ export interface ExamForm {
   failThreshold: string;
 }
 
-export const emptyExamForm = (): ExamForm => ({ name: '', examType: null, classObj: null, term: null, start: '', end: '', status: 'SCHEDULED', failThreshold: '3' });
+export const emptyExamForm = (): ExamForm => ({ name: '', examType: null, classObj: null, sessionClass: null, term: null, start: '', end: '', status: 'SCHEDULED', failThreshold: '3' });
 
 export const examToForm = (e: ExamRow): ExamForm => ({
-  name: e.name, examType: e.exam_type, classObj: e.class_obj, term: e.term ?? null, start: e.start_date ?? '', end: e.end_date ?? '',
+  name: e.name, examType: e.exam_type, classObj: e.class_obj, sessionClass: e.session_class ?? null, term: e.term ?? null, start: e.start_date ?? '', end: e.end_date ?? '',
   status: e.status, failThreshold: String(e.fail_threshold_subjects),
 });
 
@@ -101,7 +103,7 @@ export function buildExamPayload(f: ExamForm, academicYearId: number, creating: 
     status: f.status,
     fail_threshold_subjects: Number(f.failThreshold),
     // Class and year are fixed once an exam exists (marks hang off them).
-    ...(creating ? { class_obj: f.classObj, academic_year: academicYearId } : {}),
+    ...(creating ? { class_obj: f.classObj, session_class: f.sessionClass, academic_year: academicYearId } : {}),
   };
 }
 

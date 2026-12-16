@@ -37,7 +37,7 @@ export default function ExamSubjectsEditor({ examId, classObj, sessionClass, wit
   const [error, setError] = useState<string | null>(null);
 
   const rows = useMemo(() => [...(subjects.data ?? [])].sort((a, b) => a.subject_name.localeCompare(b.subject_name)), [subjects.data]);
-  const mine = useMemo(() => (classSubjects.data ?? []).filter((c) => (sessionClass != null && c.session_class === sessionClass) || (c.class_obj ?? null) === classObj), [classSubjects.data, classObj, sessionClass]);
+  const mine = useMemo(() => (classSubjects.data ?? []).filter((c) => (sessionClass != null ? c.session_class === sessionClass : (c.class_obj ?? null) === classObj)), [classSubjects.data, classObj, sessionClass]);
   const missing = useMemo(() => missingSubjects(mine, rows), [mine, rows]);
 
   const open = (id: number, s: Parameters<typeof subjectToForm>[0]) => { setError(null); setAdding(null); setForm(subjectToForm(s)); setEditing(id); };

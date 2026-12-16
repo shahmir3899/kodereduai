@@ -64,11 +64,12 @@ function EditableText({ value, onSave, saving, multiline = false, placeholder, m
 
 export default function ReportCardPage() {
   const { activeAcademicYear } = useAcademicYear()
-  const { isSchoolAdmin, isManager, isTeacher } = useAuth()
+  const { isSchoolAdmin, isTeacher } = useAuth()
   const queryClient = useQueryClient()
   const { showSuccess, showError } = useToast()
   // The server is the real gate (teachers only for classes they are class teacher of); this just hides the toggle.
-  const canEdit = isSchoolAdmin || isManager || isTeacher
+  // A manager views and downloads only.
+  const canEdit = isSchoolAdmin || isTeacher
   const [editMode, setEditMode] = useState(false)
   const [editError, setEditError] = useState('')
   const [showBulk, setShowBulk] = useState(false)

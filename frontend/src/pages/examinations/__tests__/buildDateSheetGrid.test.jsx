@@ -27,6 +27,16 @@ const SUBJECTS = [
 ]
 
 describe('buildDateSheetGrid', () => {
+  it('puts the columns in class order even when the first subject skips a class', () => {
+    const cls = (exam_id, class_name, class_order, exam_date) => ({ exam_subject_id: exam_id, exam_id, class_name, class_order, exam_date })
+    const grid = buildDateSheetGrid([
+      { subject_name: 'Arabic', classes: [cls(3, 'Class 1', 1, '2026-04-01'), cls(4, 'Class 2 - A', 2, null)] },
+      { subject_name: 'Maths', classes: [cls(1, 'Playgroup', 0, null), cls(3, 'Class 1', 1, '2026-04-02')] },
+    ])
+    expect(grid.columns.map(c => c.label)).toEqual(['Playgroup', 'Class 1', 'Class 2 - A'])
+    expect(grid.unscheduled.map(u => u.className)).toEqual(['Playgroup', 'Class 2 - A'])
+  })
+
   it('pivots into one row per date, one column per class, preserving input class order', () => {
     const grid = buildDateSheetGrid(SUBJECTS)
 

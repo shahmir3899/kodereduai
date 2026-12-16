@@ -81,7 +81,8 @@ export type DateSheet = Record<string, Slot>;
 
 export const pairKey = (classId: number, subjectId: number) => `${classId}_${subjectId}`;
 
-// Every class and subject that will be examined, subject name first like the web grid.
+// Every class and subject that will be examined, subject name first like the web grid, then in the
+// order of `classIds` (the screen keeps those in class order).
 export function buildPairs(classIds: number[], chosen: Record<number, number[]>, map: Record<number, SubjectChoice[]>, labels: Record<number, string>): Pair[] {
   const pairs: Pair[] = [];
   for (const classId of classIds) {
@@ -89,7 +90,7 @@ export function buildPairs(classIds: number[], chosen: Record<number, number[]>,
       if ((chosen[classId] ?? []).includes(s.id)) pairs.push({ key: pairKey(classId, s.id), classId, className: labels[classId] ?? `Class ${classId}`, subjectId: s.id, subjectName: s.name });
     }
   }
-  return pairs.sort((a, b) => a.subjectName.localeCompare(b.subjectName) || a.className.localeCompare(b.className));
+  return pairs.sort((a, b) => a.subjectName.localeCompare(b.subjectName) || classIds.indexOf(a.classId) - classIds.indexOf(b.classId));
 }
 
 const toUtc = (d: string) => { const [y, m, day] = d.split('-').map(Number); return new Date(Date.UTC(y, m - 1, day)); };

@@ -315,7 +315,7 @@ function ManagerRestrictedRoute({ children }) {
   return children
 }
 
-// Guard: student-level attendance, marks and results are for admins and teachers
+// Guard: student-level attendance is for admins and teachers
 // only; the API answers 403 to every other role, so don't render a page that
 // would just show errors.
 function StudentDataRoute({ children }) {
@@ -326,7 +326,24 @@ function StudentDataRoute({ children }) {
       <AccessRestrictedRedirect
         to="/dashboard"
         title="Access Restricted"
-        message="Student attendance and results are available to admins and teachers only."
+        message="Student attendance is available to admins and teachers only."
+      />
+    )
+  }
+  return children
+}
+
+// Guard: exam results and report cards. Wider than StudentDataRoute because a manager may
+// read them (view only, 2026-12-16); attendance stays closed to managers.
+function ExamResultsRoute({ children }) {
+  const { effectiveRole, isSuperAdmin } = useAuth()
+  const allowed = isSuperAdmin || ['SCHOOL_ADMIN', 'PRINCIPAL', 'MANAGER', 'TEACHER'].includes(effectiveRole)
+  if (!allowed) {
+    return (
+      <AccessRestrictedRedirect
+        to="/dashboard"
+        title="Access Restricted"
+        message="Exam results are available to admins, managers and teachers only."
       />
     )
   }
@@ -624,8 +641,8 @@ function App() {
             <Route path="academics/exam-types" element={<SchoolRoute><ModuleRoute module="examinations"><AssessmentManageRoute><ExamTypesPage /></AssessmentManageRoute></ModuleRoute></SchoolRoute>} />
             <Route path="academics/exams" element={<SchoolRoute><ModuleRoute module="examinations"><AssessmentManageRoute><ExamsPage /></AssessmentManageRoute></ModuleRoute></SchoolRoute>} />
             <Route path="academics/marks-entry" element={<SchoolRoute><ModuleRoute module="examinations"><AssessmentAccessRoute><MarksEntryPage /></AssessmentAccessRoute></ModuleRoute></SchoolRoute>} />
-            <Route path="academics/results" element={<SchoolRoute><ModuleRoute module="examinations"><StudentDataRoute><ResultsPage /></StudentDataRoute></ModuleRoute></SchoolRoute>} />
-            <Route path="academics/report-cards" element={<SchoolRoute><ModuleRoute module="examinations"><StudentDataRoute><ReportCardPage /></StudentDataRoute></ModuleRoute></SchoolRoute>} />
+            <Route path="academics/results" element={<SchoolRoute><ModuleRoute module="examinations"><ExamResultsRoute><ResultsPage /></ExamResultsRoute></ModuleRoute></SchoolRoute>} />
+            <Route path="academics/report-cards" element={<SchoolRoute><ModuleRoute module="examinations"><ExamResultsRoute><ReportCardPage /></ExamResultsRoute></ModuleRoute></SchoolRoute>} />
             {/* Grade Scale: admin-only (matches nav's isSchoolAdminNav) -- backend
                 (IsSchoolAdmin, no read fallback) already enforces this, AssessmentManageRoute
                 was too loose (only blocked TEACHER/STAFF, let MANAGER/FINANCE_MANAGER/DRIVER through). */}

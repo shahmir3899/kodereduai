@@ -303,7 +303,7 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | POST | /api/examinations/exams/{id}/publish/ | | |
 | POST | /api/examinations/exams/{id}/clear_marks/ | | School admin / principal only. Body: `{confirm_name}`, which must equal the exam name exactly (400 otherwise). Removes every mark of the exam, logs `clear_marks` in the admin log, returns `{marks_removed}`. The way to free an exam with marks for DELETE (409 until then) |
 | POST | /api/examinations/exams/{id}/generate-comments/ | | Generate AI report card comments. Body: {force: bool}. force=true regenerates all |
-| GET | /api/examinations/exams/{id}/results/ | | Includes ai_comment per mark |
+| GET | /api/examinations/exams/{id}/results/ | | Includes ai_comment per mark. Admins, teachers and managers (`CanViewExamResults`). Comment calls (`edit-comment/`, `regenerate-comment/`, `generate-comments/`, `cancel-comment-job/`) answer 403 to a manager |
 | GET | /api/examinations/exams/{id}/class_summary/ | | |
 | GET/POST | /api/examinations/exam-subjects/ | exam, class_obj | Includes `has_marking_scheme` |
 | GET/POST/DELETE | /api/examinations/exam-subjects/{id}/marking-scheme/ | | The questions marks are entered for. POST {rows: [{key?, label, title, max}], paper?}. 400 if a question that has marks is removed or its maximum set below a given mark. Same people as marks entry |
@@ -316,7 +316,7 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | GET | /api/examinations/marks/download_template/ | exam_subject_id, by_question=1 | by_question adds one column per question |
 | GET/POST | /api/examinations/grade-scales/ | | |
 | GET | /api/examinations/exams/{id}/results/ | | Now includes `exam_type_weight` in response |
-| GET | /api/examinations/report-card/ | student_id, academic_year_id or enrollment_id, term_id | Enrollment-driven historical report card. Requires `student_id` plus either `academic_year_id` or `enrollment_id`. Returns flat `subjects` array, `grade_scales`, `calculation_mode` (simple\|weighted), and `enrollment_info` with session class vs current class context |
+| GET | /api/examinations/report-card/ | student_id, academic_year_id or enrollment_id, term_id | Admins, teachers and managers (read only; `report-card/meta/` and `meta/bulk/` stay admin and class teacher). Enrollment-driven historical report card. Requires `student_id` plus either `academic_year_id` or `enrollment_id`. Returns flat `subjects` array, `grade_scales`, `calculation_mode` (simple\|weighted), and `enrollment_info` with session class vs current class context |
 | GET | /api/examinations/report-card/pdf/ | same as report-card, plus template (enhanced\|traditional, default enhanced) | The same card as a PDF built on the server from the report-card payload (`examinations/report_card_pdf.py`). Same permissions as the card; a draft is printed with a DRAFT line. Used by the mobile app's Share PDF; the web still draws its own PDF in the browser. Text is Helvetica, so characters outside Windows-1252 (for example Urdu) are not drawn |
 | **NEW CURRICULUM INTEGRATION** | | | |
 | GET/POST | /api/examinations/questions/ | subject, exam_type, question_type, difficulty, topics, lesson_plan, search, is_active | Includes `tested_topics` and `tested_topics_details` fields |
@@ -354,6 +354,10 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 
 ### Automatic exam off days
 `POST /api/examinations/exam-groups/off-day-preview/` (admin): body `academic_year`, `exam_type`, `end_date`, `date_sheet`; returns `between`, `after` (lists of `{date, sections}`) and `suggested`. Saves nothing.
+Exam lists, date sheets and messages name a class as its academic year does (`class_name`, e.g. "Junior 1", "Class 2 - B") and list classes by level. `GET exam-groups/{id}/date-sheet/` also sends `class_order` per class for sorting.
+
+`POST exams/`, `exams/bulk-test-preview/` and `exams/bulk-test-apply/` accept an optional `session_class` beside `class_obj`: a section of a split class gets an exam of its own; left out, or for the only section of a class, it is a whole-class exam. `PATCH exams/{id}/` ignores it.
+
 `wizard-create` and `PATCH exam-groups/{id}/` accept `auto_off_days` and `off_after_last_paper`. When `wizard-create` omits `auto_off_days`, it is on unless the exam type's name is a test (monthly, weekly, test, quiz, assessment).
 
 ## LMS Topics (Curriculum Coverage)

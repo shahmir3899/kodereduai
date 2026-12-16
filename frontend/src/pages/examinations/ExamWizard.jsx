@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { examinationsApi, sessionsApi, academicsApi } from '../../services/api'
 import { useClasses } from '../../hooks/useClasses'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
+import { sortClassOptions } from '../../utils/classOrdering'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 import FailThresholdExplainer from './FailThresholdExplainer'
@@ -111,7 +112,7 @@ export default function ExamWizard({ onClose, onSuccess, kind = 'exam' }) {
   // sheet (a class with one section still gets an ordinary whole-class exam
   // server-side). Schools without sections keep the master-class list.
   const sectionMode = !!wizardData.academic_year && sessionClasses.some(sc => sc.class_obj)
-  const sectionUnits = useMemo(() => sessionClasses
+  const sectionUnits = useMemo(() => sortClassOptions(sessionClasses
     .filter(sc => sc.class_obj)
     .map(sc => ({
       id: sc.id,
@@ -119,7 +120,7 @@ export default function ExamWizard({ onClose, onSuccess, kind = 'exam' }) {
       section: sc.section,
       label: sc.label || (sc.section ? `${sc.display_name} - ${sc.section}` : sc.display_name),
       grade_level: sc.grade_level,
-    })), [sessionClasses])
+    }))), [sessionClasses])
   const classes = sectionMode
     ? sectionUnits
     : (wizardData.academic_year ? classesInSelectedYear : (classesFromHook || EMPTY_ARRAY))
@@ -227,7 +228,8 @@ export default function ExamWizard({ onClose, onSuccess, kind = 'exam' }) {
   // "unscheduled" list.
   const subjectClassPairs = useMemo(() => {
     const selectedClassMap = {}
-    classes.forEach(c => { selectedClassMap[c.id] = c })
+    const position = {}
+    classes.forEach((c, i) => { selectedClassMap[c.id] = c; position[c.id] = i })
     const rows = []
     allClassSubjects
       .filter(cs => wizardData.class_ids.includes(unitOf(cs))
@@ -247,7 +249,7 @@ export default function ExamWizard({ onClose, onSuccess, kind = 'exam' }) {
       })
     rows.sort((a, b) => {
       const s = a.subjectName.localeCompare(b.subjectName)
-      return s !== 0 ? s : a.className.localeCompare(b.className)
+      return s !== 0 ? s : position[a.classId] - position[b.classId]
     })
     return rows
   }, [allClassSubjects, wizardData.class_ids, wizardData.subject_ids_by_class, classes, sessionDisplayNameByClassObj, sectionMode])

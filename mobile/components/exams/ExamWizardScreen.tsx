@@ -76,7 +76,8 @@ export default function ExamWizardScreen({ kind = 'exam' }: { kind?: ExamKind })
   useEffect(() => {
     if (!isTest && !picked) setClassIds(everyone ? everyone.split(',').map(Number) : []);
   }, [isTest, picked, everyone]);
-  const pick = (ids: number[]) => { setPicked(true); setClassIds(ids); };
+  // Kept in class order, not in the order they were ticked: every later step lists them this way.
+  const pick = (ids: number[]) => { setPicked(true); setClassIds(sections.filter((o) => ids.includes(o.id)).map((o) => o.id)); };
 
   useEffect(() => setChosen((c) => withDefaultSubjects(c, classIds, bySection)), [classIds, bySection]);
 

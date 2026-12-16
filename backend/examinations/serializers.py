@@ -3,6 +3,7 @@ from decimal import Decimal
 from core.mixins import ensure_tenant_school_id
 from core.permissions import get_effective_role, get_teacher_combined_scope
 from lms.models import Topic
+from .class_names import section_exam_target
 from .exam_off_days import looks_like_test
 from .models import (
     ExamType, ExamGroup, Exam, ExamSubject, StudentMark, GradeScale,
@@ -178,7 +179,9 @@ class ExamSerializer(serializers.ModelSerializer):
         if session_name:
             section = getattr(obj, 'session_display_section', None)
             return f"{session_name} - {section}" if section else session_name
-        return obj.class_obj.name if obj.class_obj_id else None
+        # A year without session classes: two master sections would otherwise both read "Class 1".
+        cls = obj.class_obj
+        return f'{cls.name} - {cls.section}' if cls.section else cls.name
 
     def get_marks_expected_count(self, obj):
         # subjects_count/enrolled_count come from the ExamViewSet/ExamGroupViewSet
@@ -208,12 +211,22 @@ class ExamCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Exam
         fields = [
-            'academic_year', 'term', 'exam_type', 'class_obj',
+            'academic_year', 'term', 'exam_type', 'class_obj', 'session_class',
             'name', 'start_date', 'end_date', 'status',
             'fail_threshold_subjects',
         ]
 
     def validate(self, data):
+        section = data.pop('session_class', None)
+        if self.instance is None and section:
+            # Fixed once the exam exists: its subjects and marks belong to the section it was made for.
+            found, section_only = section_exam_target(
+                self.context.get('school_id'), data['academic_year'].id, section.id)
+            if not found or found.class_obj_id != data['class_obj'].id:
+                raise serializers.ValidationError(
+                    {'session_class': 'Section is invalid for this class and academic year.'})
+            if section_only:
+                data['session_class'] = found
         if data.get('start_date') and data.get('end_date'):
             if data['start_date'] > data['end_date']:
                 raise serializers.ValidationError(
@@ -259,6 +272,7 @@ class BulkTestRequestSerializer(serializers.Serializer):
     term = serializers.IntegerField(required=False, allow_null=True)
     exam_type = serializers.IntegerField()
     class_obj = serializers.IntegerField()
+    session_class = serializers.IntegerField(required=False, allow_null=True)
     tests = BulkTestEntrySerializer(many=True, min_length=1)
 
     def validate(self, data):

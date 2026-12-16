@@ -125,6 +125,8 @@ const MANAGER_ROUTES: Record<string, string> = {
   '/academics/sessions': '/(manager)/sessions-web',
   '/academics/promotion': '/(manager)/promotion-web',
   '/academics/exams': '/(manager)/exams',
+  '/academics/results': '/(manager)/results',
+  '/academics/report-cards': '/(manager)/report-cards',
   '/academics/assignments': '/(manager)/assignments',
   '/academics/questions': '/(manager)/questions',
   '/academics/paper-builder': '/(manager)/paper-builder',

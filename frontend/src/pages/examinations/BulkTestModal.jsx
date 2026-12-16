@@ -6,7 +6,7 @@ import { academicsApi, examinationsApi, sessionsApi } from '../../services/api'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
 import ClassSelector from '../../components/ClassSelector'
-import { getClassSelectorScope, getResolvedMasterClassId } from '../../utils/classScope'
+import { getClassSelectorScope, getResolvedMasterClassId, getSplitSectionId } from '../../utils/classScope'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 
 const STEPS = [
@@ -53,6 +53,7 @@ export default function BulkTestModal({ onClose, onSuccess }) {
   const { sessionClasses } = useSessionClasses(selectedAcademicYearId)
   const classSelectorScope = getClassSelectorScope(selectedAcademicYearId)
   const resolvedClassObj = getResolvedMasterClassId(form.class_obj, selectedAcademicYearId, sessionClasses)
+  const sectionId = getSplitSectionId(form.class_obj, selectedAcademicYearId, sessionClasses)
 
   const { data: yearsRes } = useQuery({
     queryKey: ['academicYears'],
@@ -82,8 +83,10 @@ export default function BulkTestModal({ onClose, onSuccess }) {
   const examTypes = (examTypesRes?.data?.results || examTypesRes?.data || []).filter(t => t.is_test)
   const availableSubjects = useMemo(() => {
     const items = classSubjectsRes?.data?.results || classSubjectsRes?.data || []
-    return [...items].sort((a, b) => a.subject_name.localeCompare(b.subject_name))
-  }, [classSubjectsRes])
+    return items
+      .filter(cs => !sectionId || String(cs.session_class) === sectionId)
+      .sort((a, b) => a.subject_name.localeCompare(b.subject_name))
+  }, [classSubjectsRes, sectionId])
 
   const selectedYear = years.find((year) => String(year.id) === String(form.academic_year))
   const selectedTerm = terms.find((term) => String(term.id) === String(form.term))
@@ -159,6 +162,7 @@ export default function BulkTestModal({ onClose, onSuccess }) {
     term: form.term ? Number(form.term) : null,
     exam_type: Number(form.exam_type),
     class_obj: Number(resolvedClassObj),
+    session_class: sectionId ? Number(sectionId) : null,
     tests: testRows.map((row) => ({
       subject_id: Number(row.subject_id),
       name: row.name.trim(),

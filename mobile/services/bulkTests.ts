@@ -2,7 +2,11 @@
 // Details -> schedule -> server preview -> create. The server re-checks everything on apply and
 // refuses when the preview has conflicts, so the phone only creates when the preview says it can.
 
-export interface ClassSubjectLite { subject: number; subject_name: string; subject_code?: string | null }
+export interface ClassSubjectLite { session_class?: number | null; subject: number; subject_name: string; subject_code?: string | null }
+
+// The subjects of the chosen section; of the whole class when no section is given.
+export const sectionSubjects = (rows: ClassSubjectLite[], sessionClass: number | null): ClassSubjectLite[] =>
+  uniqueSubjects(sessionClass == null ? rows : rows.filter((r) => r.session_class === sessionClass));
 
 // Class-subject rows repeat a subject (one per section or teacher): one entry per subject, A to Z.
 export function uniqueSubjects(rows: ClassSubjectLite[]): ClassSubjectLite[] {
@@ -43,7 +47,9 @@ export function syncRows(previous: TestRow[], subjectIds: number[], subjects: Cl
   });
 }
 
-export interface Details { yearId: number | null; termId: number | null; examTypeId: number | null; classObj: number | null; subjectIds: number[] }
+export interface Details { yearId: number | null; termId: number | null; examTypeId: number | null; classObj: number | null;
+  // The section, when the class is split into several; null = the whole class.
+  sessionClass: number | null; subjectIds: number[] }
 
 export function validateDetails(d: Details): string | null {
   if (!d.yearId) return 'Choose the academic year.';
@@ -69,7 +75,7 @@ export function validateSchedule(rows: TestRow[]): string | null {
 
 export function bulkTestPayload(d: Details, rows: TestRow[]) {
   return {
-    academic_year: d.yearId, term: d.termId, exam_type: d.examTypeId, class_obj: d.classObj,
+    academic_year: d.yearId, term: d.termId, exam_type: d.examTypeId, class_obj: d.classObj, session_class: d.sessionClass,
     tests: rows.map((r) => ({
       subject_id: r.subjectId, name: r.name.trim(), exam_date: r.date, total_marks: Number(r.totalMarks),
       start_time: r.start || null, end_time: r.end || null,

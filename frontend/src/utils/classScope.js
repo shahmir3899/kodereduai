@@ -25,6 +25,16 @@ export function resolveSessionClassId(classId, activeAcademicYearId, sessionClas
   return match ? String(classId) : ''
 }
 
+// The chosen section when its class is split into several this year, else ''. An exam for one class is then
+// for that section only; the only section of a class is the whole class.
+export function getSplitSectionId(classId, activeAcademicYearId, sessionClasses = []) {
+  if (!classId || !activeAcademicYearId) return ''
+  const match = sessionClasses.find(sc => String(sc.id) === String(classId))
+  if (!match?.class_obj) return ''
+  const sections = sessionClasses.filter(sc => sc.is_active !== false && String(sc.class_obj) === String(match.class_obj))
+  return sections.length > 1 ? String(match.id) : ''
+}
+
 export function buildStudentClassFilterParams({
   classId,
   activeAcademicYearId,

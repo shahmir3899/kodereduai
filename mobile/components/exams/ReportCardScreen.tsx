@@ -60,14 +60,16 @@ interface Props {
   useClassOptions: (yearId: number | null) => { options: ClassOption[]; isLoading: boolean; isError?: boolean };
   // Teachers get their first section pre-selected, as on the web.
   autoSelectFirst?: boolean;
-  // Admin and principal: make every student's card for the class as one ZIP.
+  // Make every student's card for the class as one ZIP.
   canBulk?: boolean;
+  // A manager views and downloads only: no comments, promotion or print details (the server refuses them).
+  readOnly?: boolean;
 }
 
 // Report card, one student at a time. The numbers all come from the server; the card is keyed to
 // the main (latest) exam. Comments, promotion, date of issue and signature captions can be edited
 // here (the server decides who may save them), and the PDF is drawn on the phone.
-export default function ReportCardScreen({ useClassOptions, autoSelectFirst, canBulk }: Props) {
+export default function ReportCardScreen({ useClassOptions, autoSelectFirst, canBulk, readOnly = false }: Props) {
   const year = useAcademicYear();
   const [pickedYear, setPickedYear] = useState<number | null>(null);
   const yearId = pickedYear ?? year.current?.id ?? null;
@@ -169,7 +171,7 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
       {canBulk && option && students.length > 0 && examIds.length > 0 && yearId ? (
         <Button title={`All report cards (${students.length}) as ZIP`} variant="outline" size="sm" onPress={() => setBulkOpen(true)} style={styles.bulkBtn} />
       ) : null}
-      {option && students.length > 0 && examIds.length > 0 && yearId ? (
+      {!readOnly && option && students.length > 0 && examIds.length > 0 && yearId ? (
         <Button title="Class print details" variant="outline" size="sm" onPress={() => setDetailsOpen(true)} style={styles.bulkBtn} />
       ) : null}
 
@@ -197,7 +199,7 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
             <SegmentedTabs tabs={REPORT_TEMPLATES} value={template} onChange={chooseTemplate} />
             <Button title="Share report card PDF" onPress={sharePdf} loading={sharing} disabled={sharing} fullWidth />
           </Card>
-        <Card_ report={report} studentId={enrollment.student} yearId={yearId!} examIds={examIds} onChanged={() => reportQ.refetch()} />
+        <Card_ report={report} studentId={enrollment.student} yearId={yearId!} examIds={examIds} readOnly={readOnly} onChanged={() => reportQ.refetch()} />
         </>
       ) : null}
       {canBulk && yearId ? (
@@ -205,7 +207,7 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
           className={option?.label ?? 'Class'}
           students={students.map((e) => ({ studentId: e.student, enrollmentId: e.id, name: e.student_name, roll: e.roll_number }))} />
       ) : null}
-      {yearId ? (
+      {!readOnly && yearId ? (
         <ClassDetailsSheet visible={detailsOpen} onClose={() => setDetailsOpen(false)} yearId={yearId} examIds={examIds}
           students={students.map((e) => ({ studentId: e.student, name: e.student_name, roll: e.roll_number }))} />
       ) : null}
@@ -213,7 +215,9 @@ export default function ReportCardScreen({ useClassOptions, autoSelectFirst, can
   );
 }
 
-function Card_({ report, studentId, yearId, examIds, onChanged }: { report: Report; studentId: number; yearId: number; examIds: number[]; onChanged: () => void }) {
+function Card_({ report, studentId, yearId, examIds, readOnly, onChanged }: {
+  report: Report; studentId: number; yearId: number; examIds: number[]; readOnly: boolean; onChanged: () => void;
+}) {
   const subjects = report.subjects ?? [];
   const exams = report.exams ?? [];
   const multi = exams.length > 1;
@@ -353,9 +357,9 @@ function Card_({ report, studentId, yearId, examIds, onChanged }: { report: Repo
 
       <Text style={styles.section}>Comments</Text>
       <Card style={styles.block}>
-        {editableComments.length === 0 ? <SectionEmpty message="No exam to attach a comment to yet." /> : null}
+        {editableComments.length === 0 ? <SectionEmpty message={readOnly ? 'No comments yet.' : 'No exam to attach a comment to yet.'} /> : null}
         {editableComments.map((c) => (
-          <CommentRow key={c.key} row={c.row} showSource={false}
+          <CommentRow key={c.key} row={c.row} showSource={false} readOnly={readOnly}
             onSave={async (comment) => { await examinationsApi.editComment(c.examId, { studentId, subjectId: c.row.subjectId, comment }); onChanged(); }}
             onRegenerate={async () => { await examinationsApi.regenerateComment(c.examId, { studentId, subjectId: c.row.subjectId }); onChanged(); }} />
         ))}
@@ -366,9 +370,11 @@ function Card_({ report, studentId, yearId, examIds, onChanged }: { report: Repo
         <Text style={styles.sig}>{sig.class_teacher}  ·  {sig.principal}  ·  {sig.parent}</Text>
       </Card>
 
-      <CardDetails card={{ studentId, yearId, examIds }} promotionApplicable={report.promotion_applicable}
-        promotionStatus={report.promotion_status} issueDate={report.issue_date} signatureLabels={report.signature_labels}
-        onSaved={onChanged} />
+      {readOnly ? null : (
+        <CardDetails card={{ studentId, yearId, examIds }} promotionApplicable={report.promotion_applicable}
+          promotionStatus={report.promotion_status} issueDate={report.issue_date} signatureLabels={report.signature_labels}
+          onSaved={onChanged} />
+      )}
     </View>
   );
 }

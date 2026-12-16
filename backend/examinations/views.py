@@ -22,7 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.mixins import TenantQuerySetMixin, ensure_tenant_school_id
-from core.permissions import ADMIN_ROLES, IsSchoolAdmin, IsSchoolAdminOrReadOnly, HasSchoolAccess, ModuleAccessMixin, CanManageStudentAssessments, CanViewStudentData, get_effective_role, get_teacher_combined_scope
+from core.permissions import ADMIN_ROLES, IsSchoolAdmin, IsSchoolAdminOrReadOnly, HasSchoolAccess, ModuleAccessMixin, CanManageStudentAssessments, CanViewExamResults, CanViewStudentData, get_effective_role, get_teacher_combined_scope
 from core.class_scope import resolve_class_scope
 from core.ai_jobs import complete_ai_job, create_ai_job, fail_ai_job
 from core.embeddings import generate_text_embedding
@@ -53,6 +53,7 @@ from .serializers import (
     PaperFeedbackSerializer, QuestionReviewSerializer,
     WorksheetSerializer, WorksheetDraftEnsureSerializer, WorksheetDraftAutosaveSerializer,
 )
+from .class_names import class_order, exam_class_key, exam_class_label, exam_class_labels, section_exam_target
 from .tasks import recompute_question_stats
 from .overall_result import calculate_overall_pass, subject_is_pass
 from .exam_type_usage import exams_of_type, usage_by_type
@@ -294,7 +295,7 @@ def _assert_can_bulk_generate_comments(request, exam, school_id):
     edit/regenerate) a subject teacher isn't enough -- only the class teacher or
     an admin role may trigger it."""
     role = get_effective_role(request)
-    allowed = role in ADMIN_ROLES or role == 'MANAGER' or (
+    allowed = role in ADMIN_ROLES or (
         role == 'TEACHER'
         and _is_teacher_class_teacher_for_class(request, exam.class_obj_id, school_id=school_id)
     )
@@ -594,6 +595,7 @@ def _build_bulk_test_plan(request, data):
     _assert_bulk_test_role(request)
 
     from academic_sessions.models import AcademicYear, Term
+    from academic_sessions.utils import resolve_class_display_name
     from academics.models import ClassSubject, Subject
     from students.models import Class
 
@@ -627,9 +629,16 @@ def _build_bulk_test_plan(request, data):
         school_id=school_id,
         id=data['class_obj'],
         is_active=True,
-    ).only('id', 'name').first()
+    ).only('id', 'name', 'section').first()
     if not class_obj:
         raise ValidationError({'class_obj': 'Class is invalid for the active school.'})
+
+    # A section of a split class gets its own tests; without one (or from an older app) it is the whole class.
+    section, section_only = None, False
+    if data.get('session_class'):
+        section, section_only = section_exam_target(school_id, academic_year.id, data['session_class'])
+        if not section or section.class_obj_id != class_obj.id:
+            raise ValidationError({'session_class': 'Section is invalid for this class and academic year.'})
 
     role = get_effective_role(request)
     teacher_scope = get_teacher_combined_scope(
@@ -659,6 +668,8 @@ def _build_bulk_test_plan(request, data):
         Q(academic_year_id=academic_year.id) | Q(academic_year__isnull=True)
     ).select_related('subject')
 
+    if section_only:
+        class_subjects_qs = class_subjects_qs.filter(session_class_id=section.id)
     if role == 'TEACHER':
         class_subjects_qs = class_subjects_qs.filter(teacher__user=request.user)
 
@@ -681,6 +692,11 @@ def _build_bulk_test_plan(request, data):
         existing_tests_qs = existing_tests_qs.filter(exam__term_id=term.id)
     else:
         existing_tests_qs = existing_tests_qs.filter(exam__term__isnull=True)
+
+    if section_only:
+        # A whole-class test covers this section too; a sibling section's does not.
+        existing_tests_qs = existing_tests_qs.filter(
+            Q(exam__session_class__isnull=True) | Q(exam__session_class_id=section.id))
 
     # A test is repeated in a term (monthly), so only one with the same name clashes.
     existing_by_subject = {}
@@ -774,7 +790,8 @@ def _build_bulk_test_plan(request, data):
 
     return {
         'class_obj': class_obj.id,
-        'class_name': class_obj.name,
+        'session_class': section.id if section_only else None,
+        'class_name': section.label if section else resolve_class_display_name(school_id, academic_year.id, class_obj),
         'academic_year': academic_year.id,
         'academic_year_name': academic_year.name,
         'term': term.id if term else None,
@@ -834,20 +851,6 @@ class ExamTypeViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelView
         return Response(exams_of_type(self.get_object().id))
 
 
-def _exam_class_label(exam, year_sections):
-    """The class of an exam as its academic year names it. `year_sections`: calendar_rules.sections_by_class."""
-    if exam.session_class_id:
-        return exam.session_class.label
-    cls = exam.class_obj
-    sections = year_sections.get(cls.id)
-    if not sections:
-        return f'{cls.name} - {cls.section}' if cls.section else cls.name
-    if len(sections) == 1:
-        return sections[0].label
-    names = {sc.display_name for sc in sections}  # one paper for all sections of the class
-    return names.pop() if len(names) == 1 else ', '.join(sc.label for sc in sections)
-
-
 def _build_date_sheet_grid(group, school_id):
     """Pivot an ExamGroup's per-(class, subject) exam dates into a Date x Class grid.
 
@@ -875,20 +878,15 @@ def _build_date_sheet_grid(group, school_id):
         section = es.exam.session_class
         key = f'section-{section.id}' if section else cls.id
         if key not in columns_by_id:
-            label = _exam_class_label(es.exam, year_sections)
-            named = [section] if section else year_sections.get(cls.id)
-            grade = named[0].grade_level if named else cls.grade_level
+            label = exam_class_label(es.exam, year_sections)
             columns_by_id[key] = {
                 'key': key,
                 'class_id': cls.id,
                 'label': label,
-                '_sort_key': (grade if grade is not None else 0, label),
+                '_sort_key': exam_class_key(es.exam, year_sections),
             }
         if not es.exam_date:
-            unscheduled.append({
-                'subject_name': es.subject.name,
-                'class_name': columns_by_id[key]['label'],
-            })
+            unscheduled.append((columns_by_id[key]['_sort_key'], es.subject.name, columns_by_id[key]['label']))
             continue
         cells.setdefault((es.exam_date, key), []).append(es.subject.name)
 
@@ -909,12 +907,12 @@ def _build_date_sheet_grid(group, school_id):
             'cells': row_cells,
         })
 
-    unscheduled.sort(key=lambda item: (item['class_name'], item['subject_name']))
+    unscheduled.sort()
 
     return {
         'columns': columns,
         'rows': rows,
-        'unscheduled': unscheduled,
+        'unscheduled': [{'subject_name': name, 'class_name': label} for _key, name, label in unscheduled],
     }
 
 
@@ -941,7 +939,9 @@ def _refuse_if_marked(exams, subject=None):
         exam = exams[0]
         raise DeleteBlocked(blocked_message(
             exam.name, [f"marks for {counted(marked[exam.id], 'student', 'students')}"], hint))
-    names = ', '.join(f'{exam.name} ({exam.class_obj.name})' for exam in exams if exam.id in marked)
+    exams = [exam for exam in exams if exam.id in marked]
+    labels = exam_class_labels(exams)
+    names = ', '.join(f'{exam.name} ({labels[exam.id]})' for exam in exams)
     if subject:
         raise DeleteBlocked(blocked_message(
             subject, [f"marks in {counted(len(marked), 'exam', 'exams')}"], f'Clear their marks first: {names}.'))
@@ -971,6 +971,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
 
     def get_queryset(self):
         from django.db.models import Prefetch
+        from academic_sessions.utils import annotate_session_class_display
         qs = super().get_queryset().select_related(
             'school', 'academic_year', 'term', 'exam_type',
         )
@@ -985,11 +986,14 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 exam_filter = False
 
         exams_prefetch_qs = Exam.objects.select_related(
-            'class_obj', 'exam_type', 'academic_year', 'term',
+            'class_obj', 'session_class', 'exam_type', 'academic_year', 'term',
         ).annotate(
             subjects_count=Count('exam_subjects', filter=Q(exam_subjects__is_active=True)),
         )
         exams_prefetch_qs = _annotate_marks_completion(exams_prefetch_qs)
+        # Without the year's names the phone listed "Nursery" where the school says "Junior 1", and
+        # without an order the classes came back in whatever order the database kept them.
+        exams_prefetch_qs = annotate_session_class_display(exams_prefetch_qs).order_by(*class_order(), 'id')
         if exam_filter is not None:
             exams_prefetch_qs = exams_prefetch_qs.filter(is_active=exam_filter)
 
@@ -1049,7 +1053,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         # being visible anywhere as a group. Explicitly delete them first; Exam
         # cascades (CASCADE) to ExamSubject -> StudentMark on its own.
         school_id, year_id = instance.school_id, instance.academic_year_id
-        _refuse_if_marked(list(instance.exams.select_related('class_obj')), subject=instance.name)
+        _refuse_if_marked(list(instance.exams.select_related('class_obj', 'session_class')), subject=instance.name)
         instance.exams.all().delete()
         instance.delete()  # its automatic off days go with it
         sync_exam_off_days(school_id, year_id)
@@ -1068,7 +1072,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
         queryset = self.get_queryset().filter(id__in=ids)
         group_ids = list(queryset.values_list('id', flat=True))
         years = set(queryset.values_list('school_id', 'academic_year_id'))
-        exams = list(Exam.objects.filter(exam_group_id__in=group_ids).select_related('class_obj'))
+        exams = list(Exam.objects.filter(exam_group_id__in=group_ids).select_related('class_obj', 'session_class'))
         _refuse_if_marked(exams)
         Exam.objects.filter(exam_group_id__in=group_ids).delete()
         queryset.delete()
@@ -1326,10 +1330,12 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 exam__is_active=True,
                 is_active=True,
                 school_id=school_id,
-            ).select_related('subject', 'exam', 'exam__class_obj', 'exam__session_class').order_by(
-                'subject__name', 'exam__class_obj__grade_level', 'exam__session_class__section',
-            )
+            ).select_related('subject', 'exam', 'exam__class_obj', 'exam__session_class')
             year_sections = sections_by_class(school_id, group.academic_year_id)
+            keys = {es.exam_id: exam_class_key(es.exam, year_sections) for es in exam_subjects}
+            # Sent with every class: the apps list rows by date, so they need the class order itself.
+            position = {exam_id: i for i, exam_id in enumerate(sorted(keys, key=keys.get))}
+            exam_subjects = sorted(exam_subjects, key=lambda es: (es.subject.name, position[es.exam_id]))
 
             by_subject = {}
             for es in exam_subjects:
@@ -1345,7 +1351,8 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
                 by_subject[sid]['classes'].append({
                     'exam_subject_id': es.id,
                     'exam_id': es.exam_id,
-                    'class_name': _exam_class_label(es.exam, year_sections),
+                    'class_name': exam_class_label(es.exam, year_sections),
+                    'class_order': position[es.exam_id],
                     'exam_date': str(es.exam_date) if es.exam_date else None,
                     'start_time': str(es.start_time) if es.start_time else None,
                     'end_time': str(es.end_time) if es.end_time else None,
@@ -1570,12 +1577,13 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
 
         group = self.get_object()
         exams_qs = group.exams.filter(is_active=True).select_related(
-            'school', 'class_obj', 'academic_year',
+            'school', 'class_obj', 'session_class', 'academic_year',
         ).annotate(
             subjects_count=Count('exam_subjects', filter=Q(exam_subjects__is_active=True)),
         )
         exams_qs = _annotate_marks_completion(exams_qs)
-        exams = list(exams_qs)
+        year_sections = sections_by_class(group.school_id, group.academic_year_id)
+        exams = sorted(exams_qs, key=lambda exam: exam_class_key(exam, year_sections))
 
         # Already-announced classes are left alone: re-publishing them would re-send
         # the results notification to their parents/students/teachers.
@@ -1596,7 +1604,7 @@ class ExamGroupViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVie
             'skipped': [
                 {
                     'id': exam.id,
-                    'class_name': exam.class_obj.name if exam.class_obj_id else None,
+                    'class_name': exam_class_label(exam, year_sections),
                     'marks_entered_count': exam.marks_entered_count,
                     'marks_expected_count': exam.subjects_count * exam.enrolled_count,
                 }
@@ -1715,8 +1723,10 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
             'generate_comments', 'comment_job', 'cancel_comment_job',
         ):
             return [IsAuthenticated(), HasSchoolAccess()]
-        if self.action in ('results', 'marks_missing'):
-            # Per-student marks and grades: not for roles that only read exam definitions.
+        if self.action == 'results':
+            return [IsAuthenticated(), CanViewExamResults(), HasSchoolAccess()]
+        if self.action == 'marks_missing':
+            # Per-student marks: not for roles that only read exam definitions.
             return [IsAuthenticated(), CanViewStudentData(), HasSchoolAccess()]
         return super().get_permissions()
 
@@ -1729,14 +1739,10 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         from academic_sessions.utils import annotate_session_class_display
 
         qs = super().get_queryset().select_related(
-            'school', 'academic_year', 'term', 'exam_type', 'class_obj', 'exam_group',
+            'school', 'academic_year', 'term', 'exam_type', 'class_obj', 'session_class', 'exam_group',
         ).annotate(
             subjects_count=Count('exam_subjects', filter=Q(exam_subjects__is_active=True)),
-        # Django ignores Meta.ordering on a query with an aggregate (GROUP BY), so the
-        # model's '-start_date' never applied here and pagination warned about an
-        # unordered queryset. id breaks ties between exams on the same start date so
-        # pages never repeat or skip rows.
-        ).order_by('-start_date', '-id')
+        )
         # The two correlated subqueries in _annotate_marks_completion are only
         # needed by ExamsPage's announce-results badges -- every other caller
         # (exam pickers on MarksEntryPage/ResultsPage/ReportCardPage/etc.) just
@@ -1748,7 +1754,10 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         # queryset through get_object(), not a list request.
         if self.action == 'announce_results' or self.request.query_params.get('include_marks_status', '').lower() == 'true':
             qs = _annotate_marks_completion(qs)
-        qs = annotate_session_class_display(qs)
+        # Django ignores Meta.ordering on a query with an aggregate (GROUP BY), so the order is set here.
+        # Classes of one exam share its start date: they follow the class order. id breaks the last ties
+        # so pages never repeat or skip rows.
+        qs = annotate_session_class_display(qs).order_by('-start_date', '-exam_group_id', *class_order(), '-id')
         qs = _apply_teacher_exam_scope(qs, self.request, class_field='class_obj_id')
         scope = resolve_class_scope(
             self.request,
@@ -1842,6 +1851,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
                         term_id=preview['term'],
                         exam_type_id=preview['exam_type'],
                         class_obj_id=preview['class_obj'],
+                        session_class_id=preview['session_class'],
                         exam_group=None,
                         name=item['name'],
                         start_date=item['exam_date'],
@@ -1934,7 +1944,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         if not isinstance(ids, list) or not ids:
             return Response({'detail': 'ids must be a non-empty list.'}, status=status.HTTP_400_BAD_REQUEST)
         queryset = self.get_queryset().filter(id__in=ids)
-        _refuse_if_marked(list(queryset.select_related('class_obj')))
+        _refuse_if_marked(list(queryset.select_related('class_obj', 'session_class')))
         deleted_count = queryset.count()
         years = set(queryset.order_by().values_list('school_id', 'academic_year_id'))
         queryset.delete()  # Cascades (CASCADE) to ExamSubject -> StudentMark
@@ -2082,6 +2092,10 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         subject teacher, same scope as marks entry). Returns (school_id, student_id,
         subject_id, mark_or_None) or raises PermissionDenied / ValidationError.
         """
+        # A manager reads results but changes nothing on them. Checked here because
+        # _can_manage_exam_scope below lets MANAGER through for the Paper Builder.
+        if get_effective_role(request) == 'MANAGER':
+            raise PermissionDenied('Only admins and teachers can change comments.')
         school_id = _resolve_school_id(request)
         student_id = request.data.get('student_id')
         subject_id = request.data.get('subject_id') or None
@@ -2090,7 +2104,7 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         student_id = int(student_id)
         if subject_id is None:
             role = get_effective_role(request)
-            allowed = role in ADMIN_ROLES or role == 'MANAGER' or (
+            allowed = role in ADMIN_ROLES or (
                 role == 'TEACHER'
                 and _is_teacher_class_teacher_for_class(request, exam.class_obj_id, school_id=school_id)
             )
@@ -3533,7 +3547,7 @@ def _report_exams_for(school_id, class_obj_id, year_id, exam_ids, published_only
 
 class ReportCardView(ModuleAccessMixin, APIView):
     required_module = 'examinations'
-    permission_classes = [IsAuthenticated, CanViewStudentData, HasSchoolAccess]
+    permission_classes = [IsAuthenticated, CanViewExamResults, HasSchoolAccess]
 
     @staticmethod
     def _months_in_range(start_date, end_date):
@@ -4030,7 +4044,7 @@ class ReportCardView(ModuleAccessMixin, APIView):
 class ReportCardMetaView(ModuleAccessMixin, APIView):
     """Saves the hand-editable parts of a report card: promotion status (final exams
     only), issue date and signature captions. All of it belongs to the card's main
-    (last) exam, so exam_ids is required. Admins/managers edit within their school; a
+    (last) exam, so exam_ids is required. Admins edit within their school; a
     teacher only for students in a class they are class teacher of."""
     required_module = 'examinations'
     permission_classes = [IsAuthenticated, CanViewStudentData, HasSchoolAccess]
@@ -4058,7 +4072,7 @@ class ReportCardMetaView(ModuleAccessMixin, APIView):
             return Response({'detail': 'No enrollment found for that student and year.'}, status=404)
 
         role = get_effective_role(request)
-        allowed = role in ADMIN_ROLES or role == 'MANAGER' or (
+        allowed = role in ADMIN_ROLES or (
             role == 'TEACHER'
             and _is_teacher_class_teacher_for_class(request, enrollment.class_obj_id, school_id=school_id)
         )
@@ -4143,7 +4157,7 @@ class ReportCardBulkMetaView(ModuleAccessMixin, APIView):
         class_id = next(iter(class_ids))
 
         role = get_effective_role(request)
-        if not (role in ADMIN_ROLES or role == 'MANAGER'):
+        if role not in ADMIN_ROLES:
             if role != 'TEACHER' or not _is_teacher_class_teacher_for_class(request, class_id, school_id=school_id):
                 raise PermissionDenied('Only admins or the class teacher can edit report card details.')
 
@@ -4979,7 +4993,6 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
     def exam_status(self, request):
         """Which subjects of an exam have a paper. ?group=<exam group> or ?for_exam=<exam> (not ``exam``: that narrows
         the papers themselves). state: missing, empty (a draft with no question), draft or ready."""
-        from academic_sessions.utils import get_session_class_label_map
         from .paper_blocks.registry import question_blocks
 
         if get_effective_role(request) not in (*ADMIN_ROLES, 'MANAGER', 'TEACHER'):
@@ -4992,8 +5005,9 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
         targets = list(_apply_teacher_exam_scope(
             ExamSubject.objects.filter(school_id=school_id, is_active=True, exam__is_active=True, **wanted),
             request, class_field='exam__class_obj_id', subject_field='subject_id',
-        ).select_related('exam', 'exam__class_obj', 'exam__session_class', 'subject')
-         .order_by('exam__class_obj__grade_level', 'exam__class_obj__name', 'exam_id', 'subject__name'))
+        ).select_related('exam', 'exam__class_obj', 'exam__session_class', 'subject'))
+        years = {y: sections_by_class(school_id, y) for y in {t.exam.academic_year_id for t in targets}}
+        targets.sort(key=lambda t: (exam_class_key(t.exam, years[t.exam.academic_year_id]), t.subject.name))
         # Sections (2-A, 2-B) have separate exams but sit one paper, linked to the first of them.
         near = Q(exam__in=[t.exam_id for t in targets]) | Q(id__in=[t.marking_paper_id for t in targets if t.marking_paper_id])
         groups = {t.exam.exam_group_id for t in targets if t.exam.exam_group_id}
@@ -5008,10 +5022,6 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
             return paper.exam_id == target.exam_id or (
                 target.exam.exam_group_id and paper.exam and paper.exam.exam_group_id == target.exam.exam_group_id)
 
-        labels = {}
-        for year_id in {t.exam.academic_year_id for t in targets}:
-            labels[year_id] = get_session_class_label_map(
-                school_id, year_id, [t.exam.class_obj_id for t in targets if t.exam.academic_year_id == year_id])
         rows = []
         for target in targets:
             found = []
@@ -5021,9 +5031,7 @@ class ExamPaperViewSet(BlockDocumentActionsMixin, ModuleAccessMixin, TenantQuery
                     state = 'empty' if empty else 'draft' if paper.status == ExamPaper.Status.DRAFT else 'ready'
                     found.append({'id': paper.id, 'title': paper.paper_title, 'state': state, 'total_marks': paper.total_marks})
             found.sort(key=lambda p: ('ready', 'draft', 'empty').index(p['state']))
-            label = labels[target.exam.academic_year_id].get(target.exam.class_obj_id)
-            class_name = (target.exam.session_class.label if target.exam.session_class_id
-                          else label['name'] if label else target.exam.class_obj.name)
+            class_name = exam_class_label(target.exam, years[target.exam.academic_year_id])
             rows.append({
                 'exam_subject': target.id, 'exam': target.exam_id, 'class_obj': target.exam.class_obj_id,
                 'class_name': class_name, 'subject': target.subject_id, 'subject_name': target.subject.name,
