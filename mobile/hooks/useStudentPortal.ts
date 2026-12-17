@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { sessionsApi, studentPortalApi } from '../services/api';
 import { listOf } from '../services/academicYear';
 import type {
-  ExamScheduleExam, LibraryIssue, PortalAssignment, PortalAttendance, PortalDashboard, PortalFee,
+  ExamScheduleExam, LibraryIssue, PortalAssignment, PortalAttendance, PortalDashboard, PortalFeePage,
   DayStatusMap, PortalResultExam, PortalStudent, PortalTimetable, PortalTransport,
 } from '../services/studentPortal';
 import type { KuickpayBillSummary } from '../services/kuickpayBill';
@@ -28,7 +28,7 @@ export function useStudentAttendance(year: number, month: number) {
 // 'feeSummary' is a money root: always stale, never cached across a payment.
 export function useStudentFees() {
   return useScopedQuery('feeSummary', ['student'], async () =>
-    listOf<PortalFee>((await studentPortalApi.getFees()).data));
+    (await studentPortalApi.getFees({ with_summary: 1 })).data as PortalFeePage);
 }
 
 export function useStudentKuickpayBill() {
@@ -79,10 +79,13 @@ export function useSubmitAssignment() {
 }
 
 // School calendar status (off days, holidays) for a date range, scoped to the student's class
-// like the web. An error leaves the map empty: the screens then fall back to Sundays only.
-export function useStudentDayStatus(from: string, to: string, classId?: number | null) {
-  return useScopedQuery<DayStatusMap>('studentDayStatus', [from, to, classId ?? null], async () => {
-    const res = await sessionsApi.getCalendarDayStatus({ date_from: from, date_to: to, class_id: classId || undefined });
+// like the web. A parent's screen knows the child and not the class, so it passes studentId and the
+// server finds the class. An error leaves the map empty: the screens then fall back to Sundays only.
+export function useStudentDayStatus(from: string, to: string, classId?: number | null, studentId?: number) {
+  return useScopedQuery<DayStatusMap>('studentDayStatus', [from, to, classId ?? null, studentId ?? null], async () => {
+    const res = await sessionsApi.getCalendarDayStatus({
+      date_from: from, date_to: to, class_id: classId || undefined, student_id: studentId || undefined,
+    });
     return (res.data?.days ?? {}) as DayStatusMap;
   }, { staleTime: 5 * 60_000 });
 }

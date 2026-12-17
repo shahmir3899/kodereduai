@@ -1,5 +1,5 @@
 import {
-  attendanceCells, attendanceTile, examTotals, pctTone, subjectResult, type PortalResultExam,
+  attendanceCells, attendanceTile, pctTone, subjectResult, type PortalResultExam,
 } from '../services/studentPortal';
 
 type Sub = PortalResultExam['subjects'][number];
@@ -17,16 +17,6 @@ describe('subjectResult', () => {
   it('reads absent and unmarked rows without a pass or fail', () => {
     expect(subjectResult(sub({ is_absent: true, marks_obtained: null }))).toBe('absent');
     expect(subjectResult(sub({ marks_obtained: null }))).toBe('none');
-  });
-});
-
-describe('examTotals', () => {
-  it('leaves absent subjects out of the total', () => {
-    const exam = { exam_id: 1, exam_name: 'T', subjects: [sub({ marks_obtained: 80 }), sub({ is_absent: true, marks_obtained: null }), sub({ marks_obtained: 60, total_marks: 50 })] } as PortalResultExam;
-    expect(examTotals(exam)).toEqual({ got: 140, max: 150, pct: 93 });
-  });
-  it('has no percentage when nothing was sat', () => {
-    expect(examTotals({ exam_id: 1, exam_name: 'T', subjects: [] }).pct).toBeNull();
   });
 });
 

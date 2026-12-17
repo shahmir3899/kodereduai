@@ -6,17 +6,17 @@ import { parentsApi } from '../../services/api'
 import Spinner from '../../components/ui/Spinner'
 import FeeLedger from '../../components/fees/FeeLedger'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
-import { feeTotals, groupByBranch } from '../../utils/portalFees'
+import { feePage, num } from '../../utils/portalFees'
 
 export default function ChildFees() {
   const { studentId } = useParams()
   const { activeAcademicYear, loading: yearLoading } = useAcademicYear()
 
-  // Every year's and every branch's rows come back as one plain list; FeeLedger applies the
+  // Every year's and every branch's rows come back together; FeeLedger applies the
   // academic year to the current branch and gives each earlier branch its own tab.
   const { data: feesData, isLoading } = useQuery({
     queryKey: ['childFees', studentId],
-    queryFn: () => parentsApi.getChildFees(studentId),
+    queryFn: () => parentsApi.getChildFees(studentId, { with_summary: 1 }),
     enabled: !!studentId,
   })
 
@@ -27,12 +27,9 @@ export default function ChildFees() {
     enabled: !!studentId,
   })
 
-  const rows = Array.isArray(feesData?.data) ? feesData.data : []
-  // What is owed at the current branch this year (monthly running balance + yearly fees); drives
-  // the pay banner below. Earlier branches are history and never payable here.
-  const payments = groupByBranch(rows, activeAcademicYear?.id)[0].rows
-  const outstanding = feeTotals(payments.filter((p) => p.fee_type === 'MONTHLY'), 'MONTHLY').balance
-    + feeTotals(payments.filter((p) => p.fee_type !== 'MONTHLY'), 'ANNUAL').balance
+  const { rows, summary } = feePage(feesData?.data)
+  // What the family owes today, all fees together: drives the pay banner below.
+  const outstanding = num(summary?.outstanding)
 
   if (isLoading || yearLoading) {
     return (
@@ -65,7 +62,7 @@ export default function ChildFees() {
 
       <KuickpayBillCard summary={kuickpayData?.data} />
 
-      <FeeLedger rows={rows} activeYear={activeAcademicYear} viewKey="child-fees" />
+      <FeeLedger rows={rows} summary={summary} activeYear={activeAcademicYear} viewKey="child-fees" />
 
       {/* Pay Now Banner */}
       {outstanding > 0 && (

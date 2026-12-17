@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { SHOW_DEFAULTS, type VoucherPrintData, type VoucherRow } from '../../services/feeVouchers';
 import { formatMoney } from '../../services/feeCollect';
+import DigitalStamp from './DigitalStamp';
 import QrCode from './QrCode';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 
@@ -25,11 +26,14 @@ export default function VoucherCard({ v, data }: { v: VoucherRow; data: VoucherP
       <Text style={styles.who}>{v.student_name}  ·  {v.class_label}</Text>
       {show.parent_name && v.parent_name ? <Text style={styles.small}>Father/Guardian: {v.parent_name}</Text> : null}
       <Text style={styles.small}>Voucher {v.voucher_number}  ·  Due {v.due_date}</Text>
-      {v.lines.map((l) => <Row key={l.label} label={l.label} value={formatMoney(Number(l.amount))} />)}
-      {Number(v.discount) > 0 ? <Row label="Less: discount" value={`-${formatMoney(Number(v.discount))}`} /> : null}
-      <Row label="Previous unpaid" value={formatMoney(Number(v.previous_unpaid))} />
-      {Number(v.paid) > 0 ? <Row label="Less: already paid" value={`-${formatMoney(Number(v.paid))}`} /> : null}
-      <Row label="Total payable" value={formatMoney(Number(v.total_payable))} bold />
+      <View>
+        {data.stamp ? <View style={styles.stamp}><DigitalStamp stamp={data.stamp} size={84} /></View> : null}
+        {v.lines.map((l) => <Row key={l.label} label={l.label} value={formatMoney(Number(l.amount))} />)}
+        {Number(v.discount) > 0 ? <Row label="Less: discount" value={`-${formatMoney(Number(v.discount))}`} /> : null}
+        <Row label="Previous unpaid" value={formatMoney(Number(v.previous_unpaid))} />
+        {Number(v.paid) > 0 ? <Row label="Less: already paid" value={`-${formatMoney(Number(v.paid))}`} /> : null}
+        <Row label="Total payable" value={formatMoney(Number(v.total_payable))} bold />
+      </View>
       {v.kuickpay_number || kuickpayOn ? (
         <View style={styles.box}>
           <View style={styles.flex}>
@@ -53,7 +57,8 @@ export default function VoucherCard({ v, data }: { v: VoucherRow; data: VoucherP
       {!hasBox ? <Text style={styles.small}>Pay at the school accounts office.</Text> : null}
       {data.note ? <Text style={[styles.small, styles.note]}>{data.note}</Text> : null}
       <Text style={styles.small}>Please pay by {v.due_date}.{data.office_line && hasBox ? ' You can also pay at the office.' : ''}</Text>
-      {show.signature ? <Text style={styles.signature}>Signature / Stamp</Text> : null}
+      {data.stamp ? <Text style={[styles.small, styles.right]}>No signature or stamp needed</Text>
+        : show.signature ? <Text style={styles.signature}>Signature / Stamp</Text> : null}
     </View>
   );
 }
@@ -76,6 +81,9 @@ const styles = StyleSheet.create({
   who: { fontSize: FontSize.sm, color: Colors.text, marginTop: 2 },
   small: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
   note: { fontStyle: 'italic' },
+  right: { textAlign: 'right' },
+  // Behind the rows, between the labels and the amounts, as on paper.
+  stamp: { position: 'absolute', top: 0, bottom: 0, left: '16%', right: 0, alignItems: 'center', justifyContent: 'center' },
   strong: { fontWeight: '600', color: Colors.text },
   box: { flexDirection: 'row', gap: Spacing.sm, borderWidth: 1, borderColor: Colors.border, borderRadius: BorderRadius.sm, padding: Spacing.sm, marginTop: Spacing.xs },
   boxTitle: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text },

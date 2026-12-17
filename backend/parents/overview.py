@@ -14,7 +14,7 @@ inline version broke:
 from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Count, Q
+from django.db.models import Q
 
 from students import timeline
 
@@ -49,28 +49,22 @@ def attendance_summary(student, academic_year_id, today, segments=None):
     branch's rows are not, since the child no longer studies there.
     """
     from attendance.models import AttendanceRecord
+    from attendance.rates import summarise
 
     records = AttendanceRecord.objects.filter(timeline.attendance_q(_segments(student, segments)))
     start, end = _year_bounds(academic_year_id, today)
     if start:
         records = records.filter(~Q(student_id=student.id) | Q(date__gte=start, date__lte=end))
 
-    counts = {row['status']: row['n'] for row in records.values('status').annotate(n=Count('id'))}
-    present = counts.get('PRESENT', 0) + counts.get('LATE', 0)  # late counts as present
-    absent = counts.get('ABSENT', 0)
-    leave = counts.get('LEAVE', 0)
-    total = sum(counts.values())
-
+    summary = summarise(records)
     recent = list(records.order_by('-date').values('date', 'status')[:RECENT_ATTENDANCE_DAYS])
     today_row = next((r for r in recent if r['date'] == today), None)
     return {
-        'total_days': total,
-        'present': present,
-        'absent': absent,
-        'leave': leave,
-        # Late and leave count as present: the student portal, the profile and the risk assessment use the
-        # same rule, so a parent and the child see one number.
-        'attendance_rate': round((present + leave) / total * 100, 1) if total else None,
+        'total_days': summary['total_days'],
+        'present': summary['present'] + summary['late'],  # this shape has no late count of its own
+        'absent': summary['absent'],
+        'leave': summary['leave'],
+        'attendance_rate': summary['rate'],
         'today': today_row['status'] if today_row else None,
         'recent': [{'date': str(r['date']), 'status': r['status']} for r in reversed(recent)],
     }
@@ -128,15 +122,14 @@ def fee_summary(student, segments=None):
 
 
 def _exam_percentages(student, academic_year_id, segments=None):
-    """[(exam, percentage, marks_obtained, total_marks, branch)] for published exams, newest first.
+    """[(exam, exam_total, branch)] for published exams with marks, newest first.
 
     Every branch's results count; the current branch's are limited to this year.
 
-    Percentage is the average of the child's subject percentages, skipping
-    absences and unmarked subjects, matching how the academic-risk service
-    scores an exam. Only PUBLISHED exams: parents must not see unreleased marks.
+    Only PUBLISHED exams: parents must not see unreleased marks.
     """
     from academic_sessions.roster import current_year_q
+    from examinations.exam_percentage import exam_total
     from examinations.models import Exam, StudentMark
 
     segments = _segments(student, segments)
@@ -151,38 +144,33 @@ def _exam_percentages(student, academic_year_id, segments=None):
     ).select_related('exam_subject', 'exam_subject__exam')
 
     per_exam = defaultdict(list)
-    sums = defaultdict(lambda: [0.0, 0.0])
     tags = {}
     exams = {}
     for mark in marks:
-        total = mark.exam_subject.total_marks
-        if not total:
-            continue
         exam = mark.exam_subject.exam
         exams[exam.id] = exam
-        per_exam[exam.id].append(float(mark.marks_obtained) / float(total) * 100)
-        sums[exam.id][0] += float(mark.marks_obtained)
-        sums[exam.id][1] += float(total)
+        per_exam[exam.id].append(mark)
         tags[exam.id] = timeline.branch_tag(segments, mark.student_id, mark.school_id)
 
+    totals = {exam_id: exam_total(exam_marks) for exam_id, exam_marks in per_exam.items()}
     ordered = sorted(
-        exams.values(),
+        (e for e in exams.values() if totals[e.id]['percentage'] is not None),
         key=lambda e: (e.start_date is not None, e.start_date or 0, e.id),
         reverse=True,
     )
-    return [(e, sum(per_exam[e.id]) / len(per_exam[e.id]), sums[e.id][0], sums[e.id][1], tags[e.id]) for e in ordered]
+    return [(e, totals[e.id], tags[e.id]) for e in ordered]
 
 
-def _exam_block(pair):
-    if not pair:
+def _exam_block(result):
+    if not result:
         return None
-    exam, percentage, obtained, total, branch = pair
+    exam, total, branch = result
     return {
         'exam_id': exam.id,
         'exam_name': exam.name,
-        'percentage': round(percentage, 1),
-        'marks_obtained': obtained,
-        'total_marks': total,
+        'percentage': round(total['percentage'], 1),
+        'marks_obtained': total['marks_obtained'],
+        'total_marks': total['total_marks'],
         'start_date': str(exam.start_date) if exam.start_date else None,
         'branch': branch,
         'read_only': branch is not None,

@@ -211,7 +211,8 @@ class ChildOverviewView(APIView):
 class ChildAttendanceView(APIView):
     """
     GET children/<int:student_id>/attendance/?month=&year=
-    Attendance records for a child, filterable by month/year.
+    Attendance records for a child, filterable by month/year. A plain list, or
+    {records, summary} with ?with_summary=1: installed older apps expect the list.
     """
     permission_classes = [IsAuthenticated, IsParentOrAdmin]
 
@@ -230,17 +231,17 @@ class ChildAttendanceView(APIView):
             return Response({'error': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         # Every branch the child has been at; earlier branches' records are tagged.
-        month = request.query_params.get('month')
-        year = request.query_params.get('year')
-        return Response(history.attendance_rows(
-            student, month=int(month) if month else None, year=int(year) if year else None,
+        read = history.attendance_month if request.query_params.get('with_summary') == '1' else history.attendance_rows
+        return Response(read(
+            student, month=request.query_params.get('month'), year=request.query_params.get('year'),
         ))
 
 
 class ChildFeesView(APIView):
     """
     GET children/<int:student_id>/fees/
-    Fee payment records for a child.
+    Fee payment records for a child. A plain list, or {records, summary} with
+    ?with_summary=1: installed older apps expect the list.
     """
     permission_classes = [IsAuthenticated, IsParentOrAdmin]
 
@@ -259,7 +260,8 @@ class ChildFeesView(APIView):
             return Response({'error': 'Student not found.'}, status=status.HTTP_404_NOT_FOUND)
 
         # Both branches' ledgers; what is still owed is only the current branch's.
-        return Response(history.fee_rows(student))
+        read = history.fee_page if request.query_params.get('with_summary') == '1' else history.fee_rows
+        return Response(read(student))
 
 
 class ParentPayFeeView(APIView):

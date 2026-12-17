@@ -11,6 +11,8 @@ import logging
 from collections import defaultdict
 from datetime import date, timedelta
 
+from attendance.rates import ATTENDED_STATUSES, attendance_rate
+
 from .calendar_rules import StudentOffDays
 
 logger = logging.getLogger(__name__)
@@ -169,6 +171,8 @@ class AttendanceRiskService:
             if rec_status == 'LEAVE' or is_approved_leave(sid, rec_date):
                 excused_leave_counts[sid] += 1
                 rec_status = 'PRESENT'
+            elif rec_status in ATTENDED_STATUSES:  # a late day is attended too
+                rec_status = 'PRESENT'
 
             stats = overall_stats[sid]
             stats['total_days'] += 1
@@ -184,9 +188,7 @@ class AttendanceRiskService:
                 student_recent[sid].append((rec_date, rec_status))
 
         for stats in overall_stats.values():
-            total = stats['total_days']
-            present = stats['present_days']
-            stats['rate'] = round((present / total) * 100, 1) if total > 0 else 0.0
+            stats['rate'] = attendance_rate(stats['present_days'], stats['total_days']) or 0.0
 
         # 4. Analyze each student
         at_risk_students = []
@@ -411,7 +413,7 @@ class AttendanceRiskService:
             if week_records:
                 present = sum(1 for _, s in week_records if s == 'PRESENT')
                 total = len(week_records)
-                weekly_rates.append(round((present / total) * 100, 1))
+                weekly_rates.append(attendance_rate(present, total))
 
         if len(weekly_rates) < 2:
             return 'stable', 'Insufficient weekly data for trend analysis', weekly_rates, 0.0

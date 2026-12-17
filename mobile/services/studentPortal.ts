@@ -241,7 +241,11 @@ export interface PortalResultExam {
   exam_date?: string | null;
   grade?: string | null;
   branch?: string | null;
-  average_percentage?: number | null;
+  // The exam's overall figures, worked out by the server (examinations/exam_percentage.py):
+  // absent and unmarked subjects are left out; percentage is null when nothing is marked.
+  percentage?: number | null;
+  marks_obtained?: number | null;
+  total_marks?: number | null;
   subjects: Array<{
     subject: string; marks_obtained: number | null; total_marks: number | null; passing_marks?: number | null;
     percentage?: number | null; grade?: string | null; is_absent: boolean; remarks?: string;
@@ -260,34 +264,10 @@ export function subjectResult(s: PortalResultExam['subjects'][number]): SubjectR
   return pct >= 40 ? 'pass' : 'fail';
 }
 
-// Marks and maximum over the subjects that were sat, for the exam's total row.
-export function examTotals(exam: PortalResultExam) {
-  let got = 0;
-  let max = 0;
-  for (const s of exam.subjects) {
-    if (s.is_absent || s.marks_obtained == null) continue;
-    got += s.marks_obtained;
-    max += s.total_marks || 0;
-  }
-  return { got, max, pct: max > 0 ? Math.round((got / max) * 100) : null };
-}
-
 // Colour band of a percentage (web: 80 green, 60 blue, 40 amber, else red).
 export function pctTone(pct: number | null | undefined): 'success' | 'info' | 'warning' | 'error' | 'neutral' {
   if (pct == null) return 'neutral';
   return pct >= 80 ? 'success' : pct >= 60 ? 'info' : pct >= 40 ? 'warning' : 'error';
-}
-
-// Overall percentage of the marked subjects (absent or unmarked ones don't count), as the grade does.
-export function examPercentage(exam: PortalResultExam): number | null {
-  let got = 0;
-  let total = 0;
-  for (const s of exam.subjects) {
-    if (s.is_absent || s.marks_obtained == null || !s.total_marks) continue;
-    got += s.marks_obtained;
-    total += s.total_marks;
-  }
-  return total > 0 ? Math.round((got / total) * 1000) / 10 : null;
 }
 
 export function subjectMarks(s: PortalResultExam['subjects'][number]): string {
@@ -300,19 +280,26 @@ export function subjectMarks(s: PortalResultExam['subjects'][number]): string {
 
 export type PortalFee = FeePayment & { handed_over?: boolean; carried?: boolean; branch?: string | null; read_only?: boolean };
 
-// Newest month first; a handed-over row's balance moved to the new branch, so it isn't owed twice.
-export function feeTotals(rows: PortalFee[]) {
-  let due = 0;
-  let paid = 0;
-  for (const r of rows) {
-    if (r.handed_over) continue;
-    due += Number(r.amount_due) || 0;
-    paid += Number(r.amount_paid) || 0;
-  }
-  return { due, paid, pending: Math.max(0, due - paid) };
+// Totals come from the server (finance/student_balance.py). They are never added up from the rows
+// here: each month's amount_due already contains the earlier unpaid months.
+export interface PortalFeeSummary {
+  outstanding: string; charged: string; paid: string;
+  years: Array<{ year: number; charged: string; paid: string }>;
 }
+export interface PortalFeePage { records: PortalFee[]; summary: PortalFeeSummary }
 
 export type FeeYear = number | 'ALL';
+
+// The tiles above the list: charged and paid for the chosen year, and what is owed today whichever
+// year that is.
+export function feeTiles(summary: PortalFeeSummary | undefined, year: FeeYear) {
+  const period = year === 'ALL' ? summary : summary?.years.find((y) => y.year === year);
+  return {
+    charged: Number(period?.charged) || 0,
+    paid: Number(period?.paid) || 0,
+    outstanding: Number(summary?.outstanding) || 0,
+  };
+}
 
 // Years that have fee rows, newest first (the server sends every year and ignores a year filter).
 export function feeYears(rows: PortalFee[]): number[] {
@@ -386,8 +373,7 @@ export function assignmentTypeTone(type: string | null | undefined): 'info' | 'w
 // Latest exam percentage for the Last Exam tile (results arrive newest first); null when none is marked.
 export function lastExamPct(exams: PortalResultExam[] | undefined): number | null {
   for (const e of exams ?? []) {
-    const p = examPercentage(e);
-    if (p != null) return p;
+    if (e.percentage != null) return e.percentage;
   }
   return null;
 }

@@ -5,7 +5,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { routeFor } from '../../navigation/routes';
 import { useStudentDashboard, useStudentDayStatus, useStudentResults } from '../../hooks/useStudentPortal';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
-import { assignmentTypeTone, attendanceTile, dueLabel, examPercentage, isCurrentPeriod, lastExamPct, offDayNote, pctTone, rateTone } from '../../services/studentPortal';
+import { useRecentNotifications } from '../../hooks/useManager';
+import { assignmentTypeTone, attendanceTile, dueLabel, isCurrentPeriod, lastExamPct, offDayNote, pctTone, rateTone } from '../../services/studentPortal';
 import { schoolToday } from '../../services/schoolTime';
 import { formatMoney } from '../../services/feeCollect';
 import { formatSlotTime } from '../../services/teacher';
@@ -34,7 +35,13 @@ export default function StudentDashboard() {
   const isOffDay = !!dayStatus.data?.[today]?.is_off_day;
   const nowHm = new Date().toTimeString().slice(0, 5);
   const lastExam = lastExamPct(results.data);
-  const refreshControl = useRefreshControl(query.refetch);
+  // Same query as the RecentNotifications block below, so a pull reloads that too.
+  const notificationsOn = isModuleEnabled('notifications');
+  const notifications = useRecentNotifications(notificationsOn);
+  const refreshControl = useRefreshControl(
+    query.refetch, results.refetch, dayStatus.refetch,
+    async () => (notificationsOn ? notifications.refetch() : undefined),
+  );
   const go = (route?: string, params?: Record<string, string | number>) =>
     route && router.push((params ? { pathname: route, params } : route) as Href);
 
@@ -115,7 +122,7 @@ export default function StudentDashboard() {
             </TouchableOpacity>
           </View>
           {recent.map((r) => {
-            const pct = examPercentage(r);
+            const pct = r.percentage;
             return (
               <Card key={r.exam_id} style={styles.period}>
                 <View style={{ flex: 1 }}>

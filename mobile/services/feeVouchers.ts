@@ -77,13 +77,38 @@ export interface VoucherShow { logo: boolean; contact: boolean; parent_name: boo
 // Same defaults as the server (schools.models.default_finance_config).
 export const SHOW_DEFAULTS: VoucherShow = { logo: true, contact: false, parent_name: true, discount: true, signature: true };
 
-export const SHOW_OPTIONS: Array<{ key: keyof VoucherShow; label: string; hint?: string }> = [
+export const SHOW_OPTIONS: Array<{ key: Exclude<keyof VoucherShow, 'signature'>; label: string; hint?: string }> = [
   { key: 'logo', label: 'School logo' },
   { key: 'contact', label: 'School phone and address' },
   { key: 'parent_name', label: 'Father/guardian name' },
   { key: 'discount', label: 'Discount on its own line', hint: 'Off: each fee prints after its discount. The total is the same.' },
-  { key: 'signature', label: 'Signature line' },
 ];
+
+// What prints for the school's approval. 'none' is voucher_show.signature off, as older versions of this app know it.
+export type StampChoice = 'line' | 'digital' | 'none';
+export const STAMP_OPTIONS: Array<{ value: StampChoice; label: string }> = [
+  { value: 'line', label: 'Signature / Stamp line' }, { value: 'digital', label: 'Digital stamp' }, { value: 'none', label: 'Nothing' },
+];
+export const STAMP_NAME_MAX = 24;
+export interface VoucherStamp { name: string; date: string }
+
+// Rough letter widths (share of the font size), enough to space capitals around the seal.
+const WIDTHS: Record<string, number> = { I: 0.28, ' ': 0.28, '.': 0.28, '-': 0.33, M: 0.83, W: 0.94 };
+
+/** Where each letter sits on the seal's ring, in degrees from the top (or bottom). Long names shrink. Same as the web. */
+export function stampLetters(text: string, size: number, radius: number, maxDegrees: number, top = true) {
+  const degrees = (ch: string, s: number) => ((((WIDTHS[ch] ?? 0.7) + 0.08) * s) / radius) * (180 / Math.PI);
+  const full = [...text].reduce((sum, ch) => sum + degrees(ch, size), 0);
+  const fitted = size * Math.min(1, maxDegrees / (full || 1));
+  let angle = -Math.min(full, maxDegrees) / 2;
+  return [...text].map((ch) => {
+    const half = degrees(ch, fitted) / 2;
+    angle += half;
+    const at = angle;
+    angle += half;
+    return { ch, size: fitted, angle: top ? at : -at, y: top ? -radius : radius };
+  });
+}
 
 export interface VoucherRow {
   student_id: number; student_name: string; parent_name?: string; class_label: string; voucher_number: string; due_date: string;
@@ -103,6 +128,7 @@ export interface VoucherPrintData {
   logo?: string | null;
   contact?: string;
   office_line?: boolean;
+  stamp?: VoucherStamp | null;
   show?: Partial<VoucherShow>;
   kuickpay?: { enabled: boolean; missing_numbers: number; not_payable: Array<{ student_id: number; reason: string }> };
 }
@@ -131,6 +157,8 @@ export interface VoucherSettingsForm {
   print_kuickpay: boolean;
   print_office_line: boolean;
   voucher_show: VoucherShow;
+  voucher_stamp: 'line' | 'digital';
+  stamp_name: string;
   default_copies: VoucherCopies;
   default_only_unpaid: boolean;
 }
@@ -143,6 +171,7 @@ export interface VoucherSettings extends Partial<Omit<VoucherSettingsForm, 'due_
   kuickpay_enabled?: boolean;
   strips_per_page?: number;
   contact_line?: string;
+  stamp_name_default?: string;
   last_change?: { at: string; by: string } | null;
 }
 
@@ -207,8 +236,16 @@ export const settingsForm = (s: VoucherSettings): VoucherSettingsForm => ({
   print_kuickpay: s.print_kuickpay ?? true,
   print_office_line: s.print_office_line ?? false,
   voucher_show: { ...SHOW_DEFAULTS, ...s.voucher_show },
+  voucher_stamp: s.voucher_stamp ?? 'line',
+  stamp_name: s.stamp_name ?? '',
   default_copies: s.default_copies ?? 'both',
   default_only_unpaid: s.default_only_unpaid ?? true,
+});
+
+export const stampChoice = (form: VoucherSettingsForm): StampChoice => (form.voucher_show.signature ? form.voucher_stamp : 'none');
+export const stampPatch = (form: VoucherSettingsForm, choice: StampChoice): Partial<VoucherSettingsForm> => ({
+  voucher_show: { ...form.voucher_show, signature: choice !== 'none' },
+  voucher_stamp: choice === 'none' ? form.voucher_stamp : choice,
 });
 
 /** Only what differs from the saved settings, in the shape the API takes; {} when nothing changed. */
@@ -217,10 +254,10 @@ export function changedSettings(form: VoucherSettingsForm, settings: VoucherSett
   const changes: Record<string, unknown> = {};
   for (const key of Object.keys(saved) as Array<keyof VoucherSettingsForm>) {
     if (key === 'voucher_show') {
-      const show = SHOW_OPTIONS.filter((o) => form.voucher_show[o.key] !== saved.voucher_show[o.key])
-        .map((o) => [o.key, form.voucher_show[o.key]]);
+      const show = (Object.keys(SHOW_DEFAULTS) as Array<keyof VoucherShow>)
+        .filter((k) => form.voucher_show[k] !== saved.voucher_show[k]).map((k) => [k, form.voucher_show[k]]);
       if (show.length) changes.voucher_show = Object.fromEntries(show);
-    } else if (key === 'voucher_note' || key === 'transfer_proof_number') {
+    } else if (key === 'voucher_note' || key === 'transfer_proof_number' || key === 'stamp_name') {
       if (form[key].trim() !== saved[key].trim()) changes[key] = form[key].trim();
     } else if (key === 'voucher_bank_account_ids') {
       if (form[key].join() !== saved[key].join()) changes[key] = form[key];
@@ -246,6 +283,8 @@ export function printedLines(s: VoucherSettings): string[] | null {
   return lines;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 /** The made-up voucher beside the settings; the same figures as the server's sample PDF. */
 export function sampleVoucher(
   form: VoucherSettingsForm, settings: VoucherSettings, school: { name?: string; logo?: string | null } | undefined, today: string,
@@ -266,6 +305,10 @@ export function sampleVoucher(
     },
     data: {
       school_name: school?.name ?? '', logo: school?.logo, contact: settings.contact_line, note: form.voucher_note.trim(),
+      stamp: stampChoice(form) === 'digital' ? {
+        name: (form.stamp_name.trim() || settings.stamp_name_default || school?.name || '').toUpperCase(),
+        date: `${today.slice(8, 10)} ${MONTHS[Number(today.slice(5, 7)) - 1]} ${today.slice(0, 4)}`,
+      } : null,
       show: form.voucher_show, office_line: form.print_office_line,
       accounts, transfer_line: accounts.length && proof ? `Send the fee transfer screenshot and this voucher via WhatsApp to ${proof}. Without the screenshot, the fee may not be marked as paid.` : '',
     },

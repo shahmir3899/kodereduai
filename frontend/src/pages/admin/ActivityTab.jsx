@@ -25,7 +25,8 @@ const SETTING_LABEL = {
   print_kuickpay: 'Kuickpay number printed', print_office_line: 'Pay at the office line',
   default_copies: 'Copies', default_only_unpaid: 'Only unpaid students',
   'voucher_show.logo': 'Logo', 'voucher_show.contact': 'Phone and address', 'voucher_show.parent_name': 'Father/guardian name',
-  'voucher_show.discount': 'Discount line', 'voucher_show.signature': 'Signature line',
+  'voucher_show.discount': 'Discount line', 'voucher_show.signature': 'Signature or stamp',
+  voucher_stamp: 'Signature or stamp type', stamp_name: 'Name on the stamp',
 }
 const shown = (v) => (v === true ? 'on' : v === false ? 'off' : v === null || v === undefined || v === '' ? 'none' : String(v))
 

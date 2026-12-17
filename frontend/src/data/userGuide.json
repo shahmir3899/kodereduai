@@ -2272,7 +2272,7 @@
             {
               "type": "step",
               "number": 8,
-              "text": "Tick the parts to print: school logo, school phone and address, father/guardian name, discount on its own line, and signature line. With the discount line off, each fee prints after its discount, and the total is the same."
+              "text": "Tick the parts to print: school logo, school phone and address, father/guardian name, and discount on its own line. With the discount line off, each fee prints after its discount, and the total is the same. Under 'Signature or stamp', choose a line to sign on, a round digital stamp, or nothing. The digital stamp says 'Digitally issued' with a short school name, which you can change."
             },
             {
               "type": "step",

@@ -25,6 +25,7 @@ from finance.models import (
 )
 from finance.student_balance import student_pending_fees
 from finance.voucher_qr import read_image, saved_text
+from finance.voucher_stamp import short_name
 from finance.vouchers import build_vouchers, compute_voucher, render_vouchers_pdf, voucher_accounts
 
 URL = '/api/finance/fee-payments/vouchers/'
@@ -495,6 +496,37 @@ class TestVoucherOptions:
         assert '03001234567 | Street 5, Lahore' in text
         for hidden in ('Imran Ahmed', 'Father/Guardian', 'Less: discount', 'Signature'):
             assert hidden not in text
+
+    def test_the_digital_stamp_replaces_the_signature_line(self, ctx, fee):
+        text = self.text(ctx, {'voucher_stamp': 'digital', 'stamp_name': 'FMS'})
+        for shown in ('DIGITALLY', 'ISSUED', 'No signature or stamp needed'):
+            assert shown in text
+        assert 'Signature / Stamp' not in text
+        # Turned off, nothing prints, whichever of the two was chosen.
+        text = self.text(ctx, {'voucher_stamp': 'digital', 'voucher_show': {'signature': False}})
+        assert 'DIGITALLY' not in text and 'ignature' not in text
+
+    @pytest.mark.parametrize('name, short', [
+        ('Focus Montessori School', 'Focus Montessori School'),
+        ('The City School (Satellite Town Branch)', 'The City School'),
+        ('Roots School - Boys Campus', 'Roots School'),
+        ('Government High School for Boys, Lahore', 'GHSB'),
+        ('', ''),
+    ])
+    def test_the_school_name_is_shortened_for_the_stamp(self, name, short):
+        assert short_name(name) == short
+
+    def test_stamp_settings_are_checked_and_previewed(self, ctx, api, fee):
+        body = self.put(ctx, api, {'voucher_stamp': 'digital', 'stamp_name': ' Focus  School '}).json()
+        assert (body['voucher_stamp'], body['stamp_name']) == ('digital', 'Focus School')
+        assert body['stamp_name_default'] == short_name(ctx['school'].name)
+        preview = api.get(f'{URL}?month=3&year=2026&format=json', ctx['tokens']['admin'], ctx['school'].id).json()
+        assert preview['stamp']['name'] == 'FOCUS SCHOOL' and preview['stamp']['date']
+        self.put(ctx, api, {'voucher_stamp': 'line'})
+        preview = api.get(f'{URL}?month=3&year=2026&format=json', ctx['tokens']['admin'], ctx['school'].id).json()
+        assert preview['stamp'] is None
+        for bad in ({'voucher_stamp': 'paid'}, {'stamp_name': 'x' * 25}, {'stamp_name': 'اسکول'}):
+            assert self.put(ctx, api, bad).status_code == 400, bad
 
     def test_hiding_the_discount_never_changes_the_total(self, ctx, fee):
         shown = compute_voucher(rows(ctx), 2026, 3)

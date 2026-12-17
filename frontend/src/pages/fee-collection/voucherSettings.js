@@ -38,6 +38,33 @@ export const studentsPerPage = (strips, studentOnly) => (strips || 3) * (student
 // Same defaults as the server (schools.models.default_finance_config).
 export const SHOW_DEFAULTS = { logo: true, contact: false, parent_name: true, discount: true, signature: true }
 
+// What prints for the school's approval. 'none' is voucher_show.signature off, as older phone apps know it.
+export const STAMP_OPTIONS = [['line', 'Signature / Stamp line'], ['digital', 'Digital stamp'], ['none', 'Nothing']]
+export const STAMP_NAME_MAX = 24
+export const stampChoice = (form) => (form.voucher_show.signature ? form.voucher_stamp : 'none')
+export const stampPatch = (form, choice) => ({
+  voucher_show: { ...form.voucher_show, signature: choice !== 'none' },
+  voucher_stamp: choice === 'none' ? form.voucher_stamp : choice,
+})
+
+// Rough letter widths (share of the font size), enough to space capitals around the seal.
+const letterWidth = (ch) => ({ I: 0.28, ' ': 0.28, '.': 0.28, '-': 0.33, M: 0.83, W: 0.94 }[ch] || 0.7) + 0.08
+
+/** Where each letter sits on the seal's ring, in degrees from the top (or bottom). Long names shrink. */
+export function stampLetters(text, size, radius, maxDegrees, top = true) {
+  const degrees = (ch, s) => ((letterWidth(ch) * s) / radius) * (180 / Math.PI)
+  const full = [...text].reduce((sum, ch) => sum + degrees(ch, size), 0)
+  const fitted = size * Math.min(1, maxDegrees / (full || 1))
+  let angle = -Math.min(full, maxDegrees) / 2
+  return [...text].map((ch) => {
+    const half = degrees(ch, fitted) / 2
+    angle += half
+    const at = angle
+    angle += half
+    return { ch, size: fitted, angle: top ? at : -at, y: top ? -radius : radius }
+  })
+}
+
 export function settingsForm(s) {
   return {
     due_day: Number(s.due_day) || 10,
@@ -47,6 +74,8 @@ export function settingsForm(s) {
     print_kuickpay: s.print_kuickpay ?? true,
     print_office_line: s.print_office_line ?? false,
     voucher_show: { ...SHOW_DEFAULTS, ...s.voucher_show },
+    voucher_stamp: s.voucher_stamp || 'line',
+    stamp_name: s.stamp_name || '',
     default_copies: s.default_copies || 'both',
     default_only_unpaid: s.default_only_unpaid ?? true,
   }
@@ -88,6 +117,10 @@ export function sampleVoucher(form, settings, school, today) {
     },
     data: {
       school_name: school?.name || '', logo: school?.logo || null, contact: settings.contact_line || '',
+      stamp: stampChoice(form) === 'digital' ? {
+        name: (form.stamp_name.trim() || settings.stamp_name_default || school?.name || '').toUpperCase(),
+        date: `${today.slice(8, 10)} ${monthName.slice(0, 3)} ${year}`,
+      } : null,
       note: form.voucher_note.trim(), show: form.voucher_show, office_line: form.print_office_line,
       accounts,
       transfer_line: accounts.length && proof ? `Send the fee transfer screenshot and this voucher via WhatsApp to ${proof}. Without the screenshot, the fee may not be marked as paid.` : '',

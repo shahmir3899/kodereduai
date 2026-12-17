@@ -22,7 +22,7 @@ from decimal import Decimal
 from django.db import transaction
 
 from .kuickpay.bills import enabled_mapping
-from . import voucher_qr
+from . import voucher_qr, voucher_stamp
 from .models import Account, FeePayment, KuickpayBill
 
 ZERO = Decimal('0')
@@ -360,10 +360,13 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False, config=None
     detail_pitch, row_pitch = (3.7, 3.45) if roomy else (3.2, 2.8) if transfer else (3.6, ROW_PITCH)
     note = (config.get('voucher_note') or '').strip()
     contact = school_contact_line(school) if show['contact'] else ''
+    stamp = voucher_stamp.stamp_data(school, config)
 
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
     c.setTitle(f"Fee vouchers - {school.name}")
+    if stamp:
+        voucher_stamp.define(c, stamp, 11 * mm)
 
     def draw_copy(x0, y_top, v, copy_label):
         inner_w = copy_w - 2 * pad
@@ -427,15 +430,19 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False, config=None
         c.drawString(x + 1 * mm, y, 'Particulars')
         c.drawRightString(x + inner_w - 1 * mm, y, 'Amount (Rs)')
         y -= 4.2 * mm
+        # MAX_LINES fixes where this line falls, so every voucher has the same shape.
+        rule_y = y - row_pitch * mm * MAX_LINES + 2.2 * mm
+        c.line(x, rule_y, x + inner_w, rule_y)
+        if stamp:
+            # Between the labels and the amounts, and drawn first: a long fee name prints over it.
+            voucher_stamp.place(c, x + inner_w * 0.62, rule_y + 1 * mm)
         c.setFont('Helvetica', 7)
         for line in v['lines']:
             c.drawString(x + 1 * mm, y, _fit(c, line['label'], 'Helvetica', 7, inner_w - 22 * mm))
             c.drawRightString(x + inner_w - 1 * mm, y, _money(line['amount']))
             y -= row_pitch * mm
-        # Fixed space for MAX_LINES keeps every voucher the same shape.
         y -= row_pitch * mm * (MAX_LINES - len(v['lines']))
 
-        c.line(x, y + 2.2 * mm, x + inner_w, y + 2.2 * mm)
         totals = [('Current charges', v['current_total'], False)]
         if v.get('discount', ZERO) > ZERO:
             totals.append(('Less: discount', -v['discount'], False))
@@ -521,7 +528,10 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False, config=None
             c.drawString(x, fy + (3 + 2.4 * left_below) * mm, _fit(c, text, 'Helvetica-Oblique', 6, inner_w))
         c.setFont('Helvetica', 6.5)
         c.drawString(x, fy, f"Please pay by {v['due_date'].strftime('%d %b %Y')}.{office_line}")
-        if show['signature']:
+        if stamp:
+            c.setFont('Helvetica', 6)
+            c.drawRightString(x + inner_w, fy - 2.5 * mm, 'No signature or stamp needed')
+        elif show['signature']:
             c.line(x + inner_w - 28 * mm, fy + 0.5 * mm, x + inner_w, fy + 0.5 * mm)
             c.drawRightString(x + inner_w, fy - 2.5 * mm, 'Signature / Stamp')
 

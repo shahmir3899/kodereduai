@@ -18,20 +18,20 @@ const at = (ui, path) => renderWithProviders(
 )
 
 describe('ChildAttendance', () => {
-  it('reads the plain list the endpoint returns and counts late and leave as present', async () => {
+  it('shows the counts and rate the server sends', async () => {
     const d = new Date()
     const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
     server.use(
-      http.get('*/api/parents/children/5/attendance/', () => HttpResponse.json([
+      http.get('*/api/parents/children/5/attendance/', () => HttpResponse.json({ records: [
         { id: 1, date: `${ym}-02`, status: 'PRESENT', branch: null },
         { id: 2, date: `${ym}-03`, status: 'LATE', branch: null },
         { id: 3, date: `${ym}-04`, status: 'LEAVE', branch: null },
         { id: 4, date: `${ym}-05`, status: 'ABSENT', branch: null },
-      ])),
+      ], summary: { total_days: 4, present: 1, absent: 1, late: 1, leave: 1, rate: 75 } })),
       http.get('*/api/sessions/calendar-entries/day-status/', () => HttpResponse.json({ days: {} })),
     )
     at(<ChildAttendance />, '/parent/children/5/attendance')
-    expect(await screen.findByText('75%')).toBeInTheDocument() // (1 present + 1 late + 1 leave) / 4
+    expect(await screen.findByText('75%')).toBeInTheDocument()
   })
 })
 
@@ -51,11 +51,11 @@ describe('ChildFees', () => {
   it('shows month names, the active year only, and a tab for an earlier branch', async () => {
     const base = { fee_type: 'MONTHLY', fee_type_display: 'Monthly', previous_balance: '0.00', amount_due: '1000.00', amount_paid: '1000.00', status: 'PAID', kuickpay: null }
     server.use(
-      http.get('*/api/parents/children/5/fees/', () => HttpResponse.json([
+      http.get('*/api/parents/children/5/fees/', () => HttpResponse.json({ records: [
         { ...base, id: 1, academic_year: 7, month: 9, year: 2026, branch: null },
         { ...base, id: 2, academic_year: 6, month: 3, year: 2026, branch: null },
         { ...base, id: 3, academic_year: 2, month: 5, year: 2025, branch: 'Old Branch', read_only: true },
-      ])),
+      ], summary: { outstanding: '0', outstanding_monthly: '0', outstanding_other: '0' } })),
       http.get('*/api/parents/children/5/kuickpay-bill/', () => HttpResponse.json({ enabled: false })),
     )
     at(<ChildFees />, '/parent/children/5/fees')

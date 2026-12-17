@@ -67,9 +67,9 @@ describe('student dashboard helpers', () => {
   });
 
   it('takes the newest marked exam for the Last Exam tile', () => {
-    const exam = (subjects: PortalResultExam['subjects']) => ({ exam_id: 1, exam_name: 'E', subjects }) as unknown as PortalResultExam;
-    const unmarked = exam([{ marks_obtained: null, total_marks: 50, is_absent: false }] as never);
-    const marked = exam([{ marks_obtained: 40, total_marks: 50, is_absent: false }] as never);
+    const exam = (percentage: number | null): PortalResultExam => ({ exam_id: 1, exam_name: 'E', percentage, subjects: [] });
+    const unmarked = exam(null);
+    const marked = exam(80);
     expect(lastExamPct([unmarked, marked])).toBe(80);
     expect(lastExamPct([unmarked])).toBeNull();
     expect(lastExamPct(undefined)).toBeNull();

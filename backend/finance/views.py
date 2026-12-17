@@ -1878,6 +1878,7 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         )
         if is_json:
             # In-app preview: the first few vouchers as data, drawn by the web page.
+            from . import voucher_stamp
             from .models import Account
             accounts = voucher_mod.voucher_accounts(school, config)
             bank = accounts[0] if accounts else None  # phone apps installed before there could be two
@@ -1887,6 +1888,7 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
                 'logo': school.logo or '',
                 'note': config['voucher_note'] or '',
                 'show': config['voucher_show'],
+                'stamp': voucher_stamp.stamp_data(school, config),
                 'office_line': config['print_office_line'],
                 'contact': voucher_mod.school_contact_line(school) if config['voucher_show']['contact'] else '',
                 'bank': {f: getattr(bank, f) for f in Account.BANK_DETAIL_FIELDS} if bank else None,
@@ -1962,6 +1964,7 @@ class _VoucherSettingsBase(ModuleAccessMixin, APIView):
     def _clean(self, school, data):
         """(updates, error message): only known settings, checked. voucher_show may be partial."""
         from .vouchers import COPIES
+        from .voucher_stamp import NAME_MAX, STAMPS
         from schools.models import default_finance_config
         updates = {}
 
@@ -1994,6 +1997,21 @@ class _VoucherSettingsBase(ModuleAccessMixin, APIView):
             if data['default_copies'] not in COPIES:
                 return None, f"default_copies must be one of: {', '.join(COPIES)}."
             updates['default_copies'] = data['default_copies']
+
+        if 'voucher_stamp' in data:
+            if data['voucher_stamp'] not in STAMPS:
+                return None, f"voucher_stamp must be one of: {', '.join(STAMPS)}."
+            updates['voucher_stamp'] = data['voucher_stamp']
+
+        if 'stamp_name' in data:
+            stamp_name = ' '.join(str(data['stamp_name'] or '').split())
+            if len(stamp_name) > NAME_MAX:
+                return None, f'The name on the stamp must be {NAME_MAX} characters or fewer.'
+            try:
+                stamp_name.encode('cp1252')  # the PDF's own fonts have nothing else
+            except UnicodeEncodeError:
+                return None, 'Use English letters for the name on the stamp.'
+            updates['stamp_name'] = stamp_name
 
         if 'voucher_show' in data:
             show = data['voucher_show']
@@ -2080,7 +2098,7 @@ class FeeVoucherSettingsView(_VoucherSettingsBase):
 
     def _payload(self, school):
         from .kuickpay.bills import enabled_mapping
-        from . import voucher_qr
+        from . import voucher_qr, voucher_stamp
         from .vouchers import due_day_for, school_contact_line, strips_per_page, voucher_accounts, voucher_config
         config = voucher_config(school.finance_config)
         config['due_day'] = due_day_for(school)
@@ -2104,6 +2122,7 @@ class FeeVoucherSettingsView(_VoucherSettingsBase):
             **config,
             'bank_details_locked': False,  # read by phone apps installed while a lock existed
             'contact_line': school_contact_line(school),
+            'stamp_name_default': voucher_stamp.short_name(school.name),
             'strips_per_page': strips_per_page(printed),
             'bank_accounts': [
                 {'id': a.id, 'name': a.name, 'bank_name': a.bank_name, 'account_title': a.account_title,

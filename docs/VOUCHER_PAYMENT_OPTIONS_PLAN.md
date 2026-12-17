@@ -168,3 +168,12 @@ Release together with `FINANCE_CONTROLS_PLAN.md`: backend, then web straight aft
 - Parent uploads the screenshot in the app, and staff approve it with one tap. This would remove most of the typing.
 - Showing the bank accounts and QR in the parent app.
 - WhatsApp and Kuickpay QR codes.
+
+## Added later: digital stamp (2026-12-17)
+
+Settings > Finance > What prints has "Signature or stamp": a line to sign on (as before), a round digital stamp, or nothing.
+
+- The stamp shows a short school name (`stamp_name`, max 24; empty = the school name without its branch, or its initials when still too long), the print date and "Digitally issued". It does not say "verified" or "paid": nobody can look a voucher up yet, and it must not pass for a receipt.
+- Saved as `voucher_stamp` (`line`/`digital`) beside `voucher_show.signature`, which stays the on/off switch, so older phone apps keep working. No migration.
+- Drawn by `finance/voucher_stamp.py` in the empty middle of the fee table; the web and phone samples use `DigitalStamp.jsx` / `DigitalStamp.tsx`.
+- Possible next step: a "scan to verify" QR code that opens a public page saying whether the voucher is genuine and paid.

@@ -95,3 +95,39 @@ def student_fee_summary(student, segments=None):
         rows = FeePayment.objects.filter(student=student)
     paid = rows.aggregate(total=Sum('amount_paid'))['total'] or ZERO
     return {'total_paid': paid, 'pending': pending, 'total_due': paid + pending}
+
+
+def family_fee_totals(student, segments):
+    """Figures for the top of the parent and student Fees page, as strings.
+
+    ``outstanding`` is what is owed today, whichever year the page shows; it is split into monthly
+    and other fees because the web has a tab for each. ``years`` holds what was charged and paid in
+    each calendar year. Charged leaves out money carried in: a month's amount_due already contains
+    the earlier unpaid months, and a row taken over from another branch repeats that branch's bill.
+    """
+    from students.timeline import fees_q
+
+    items = student_pending_fees(student)['items']
+    monthly = sum((i['balance'] for i in items if i['fee_type'] == 'MONTHLY'), ZERO)
+    outstanding = student_fee_summary(student, segments)['pending']
+
+    years = {}
+    for row in FeePayment.objects.filter(fees_q(segments)).values(
+        'year', 'amount_due', 'amount_paid', 'previous_balance', 'carried_from_exit_id',
+    ):
+        totals = years.setdefault(row['year'], {'charged': ZERO, 'paid': ZERO})
+        if not row['carried_from_exit_id']:
+            totals['charged'] += (row['amount_due'] or ZERO) - (row['previous_balance'] or ZERO)
+        totals['paid'] += row['amount_paid'] or ZERO
+
+    return {
+        'outstanding': str(outstanding),
+        'outstanding_monthly': str(monthly),
+        'outstanding_other': str(outstanding - monthly),
+        'charged': str(sum((t['charged'] for t in years.values()), ZERO)),
+        'paid': str(sum((t['paid'] for t in years.values()), ZERO)),
+        'years': [
+            {'year': year, 'charged': str(t['charged']), 'paid': str(t['paid'])}
+            for year, t in sorted(years.items(), reverse=True)
+        ],
+    }

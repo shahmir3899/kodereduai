@@ -65,6 +65,28 @@ describe('FinanceSettingsTab', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument())
   })
 
+  it('prints a signature line, a digital stamp with the short school name, or nothing', async () => {
+    const sample = await open({ stamp_name_default: 'Focus School' })
+    const choose = (value) => fireEvent.change(screen.getByLabelText('Signature or stamp'), { target: { value } })
+    expect(sample.getByText('Signature / Stamp')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^School name on the stamp/)).not.toBeInTheDocument()
+
+    choose('digital')
+    expect(sample.getByRole('img', { name: 'Digital stamp: FOCUS SCHOOL, digitally issued' })).toBeInTheDocument()
+    expect(sample.getByText('No signature or stamp needed')).toBeInTheDocument()
+    expect(sample.queryByText('Signature / Stamp')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/^School name on the stamp/), { target: { value: 'FMS' } })
+    expect(sample.getByRole('img', { name: /FMS/ })).toBeInTheDocument()
+
+    financeApi.updateVoucherSettings.mockResolvedValue({ data: { ...settings, voucher_stamp: 'digital', stamp_name: 'FMS' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(financeApi.updateVoucherSettings).toHaveBeenCalledWith({ voucher_stamp: 'digital', stamp_name: 'FMS' }))
+
+    choose('none')
+    expect(sample.queryByRole('img', { name: /Digital stamp/ })).not.toBeInTheDocument()
+    expect(sample.queryByText(/signature/i)).not.toBeInTheDocument()
+  })
+
   it('draws the sample PDF from the unsaved settings, and discard goes back', async () => {
     await open()
     financeApi.downloadSampleVoucher.mockResolvedValue({ data: new Blob(['%PDF']) })

@@ -20,14 +20,17 @@ const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 // Month calendar with the summary for that month.
 export interface MonthData { records: PortalAttendance['records']; summary: PortalAttendance['summary'] }
 
-export function AttendanceView({ useMonth, classId }: { useMonth: (year: number, month: number) => Q<MonthData>; classId?: number | null }) {
+// The student's own screen passes classId; a parent's passes studentId.
+export function AttendanceView({ useMonth, classId, studentId }: {
+  useMonth: (year: number, month: number) => Q<MonthData>; classId?: number | null; studentId?: number;
+}) {
   const now = new Date();
   const [ym, setYm] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
   const query = useMonth(ym.year, ym.month);
   const refreshControl = useRefreshControl(query.refetch);
   const last = new Date(ym.year, ym.month, 0).getDate();
   const mm = String(ym.month).padStart(2, '0');
-  const dayStatus = useStudentDayStatus(`${ym.year}-${mm}-01`, `${ym.year}-${mm}-${String(last).padStart(2, '0')}`, classId);
+  const dayStatus = useStudentDayStatus(`${ym.year}-${mm}-01`, `${ym.year}-${mm}-${String(last).padStart(2, '0')}`, classId, studentId);
   const cells = useMemo(() => attendanceCells(ym.year, ym.month, query.data?.records ?? [], dayStatus.data), [ym, query.data, dayStatus.data]);
   const atCurrent = ym.year === now.getFullYear() && ym.month === now.getMonth() + 1;
 

@@ -91,10 +91,10 @@ export default function StudentResults() {
         <div className="space-y-4">
           {exams.map((exam, examIdx) => {
             const marks = exam.marks || exam.subjects || []
-            const sat = marks.filter((m) => !isAbsentMark(m))
-            const totalObtained = sat.reduce((sum, m) => sum + (parseFloat(m.marks_obtained) || 0), 0)
-            const totalMax = sat.reduce((sum, m) => sum + (parseFloat(m.total_marks) || 0), 0)
-            const overallPct = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0
+            // The server's totals: absent and unmarked subjects are left out of both sides.
+            const totalObtained = exam.marks_obtained ?? 0
+            const totalMax = exam.total_marks ?? 0
+            const overallPct = exam.percentage ?? 0
             const isExpanded = expandedExam === null || expandedExam === examIdx
 
             return (

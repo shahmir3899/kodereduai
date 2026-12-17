@@ -5,6 +5,12 @@
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const num = (v) => parseFloat(v || 0)
 
+// Reads the fee endpoints' ?with_summary=1 answer. `summary` is the server's own totals
+// (finance/student_balance.py), so what is owed is never worked out here.
+export function feePage(data) {
+  return { rows: Array.isArray(data) ? data : data?.records || [], summary: data?.summary || null }
+}
+
 // The endpoint sends month as a number and no month name, so build the label here.
 export function feeLabel(p) {
   if (p.fee_type === 'MONTHLY') return MONTH_NAMES[p.month - 1] || '-'
@@ -15,7 +21,8 @@ const byPeriod = (a, b) => (a.year - b.year) || (a.month - b.month)
 
 // Monthly rows are cumulative (amount_due = previous_balance + that month's fee), so summing
 // amount_due would count a carried balance again in every later month. Charged is therefore
-// due minus carried-in; the balance is the latest month's own running balance.
+// due minus carried-in; the balance is each fee category's latest month, its running balance. The
+// current branch's balance comes from the server instead; this one serves an earlier branch's tab.
 // Annual rows each carry their own balance, so they simply add up.
 // A row whose balance was handed over to the child's new branch is owed there, not here, so it
 // adds nothing to the balance (the money is only shown once, at the branch that now owes it).
@@ -23,11 +30,11 @@ export function feeTotals(rows, tab) {
   const paid = rows.reduce((s, p) => s + num(p.amount_paid), 0)
   const remaining = (p) => (p.handed_over ? 0 : num(p.amount_due) - num(p.amount_paid))
   if (tab === 'MONTHLY') {
-    const latest = rows.slice().sort(byPeriod).at(-1)
+    const latest = new Map(rows.slice().sort(byPeriod).map((p) => [p.monthly_category ?? null, p]))
     return {
       charged: rows.reduce((s, p) => s + num(p.amount_due) - num(p.previous_balance), 0),
       paid,
-      balance: latest ? remaining(latest) : 0,
+      balance: [...latest.values()].reduce((s, p) => s + remaining(p), 0),
     }
   }
   return {

@@ -1,3 +1,4 @@
+import DigitalStamp from './DigitalStamp'
 import QrCode from './QrCode'
 import { SHOW_DEFAULTS } from './voucherSettings'
 
@@ -32,18 +33,21 @@ export default function VoucherCard({ v, data, copyLabel = 'SCHOOL COPY' }) {
         <p>Student: <b>{v.student_name}</b></p><p>Class: <b>{v.class_label}</b></p>
         {show.parent_name && v.parent_name && <p className="col-span-2">Father/Guardian: <b>{v.parent_name}</b></p>}
       </div>
-      <table className="mt-2 w-full">
-        <tbody>
-          {v.lines.map((l) => (
-            <tr key={l.label}><td>{l.label}</td><td className="text-right">{money(l.amount)}</td></tr>
-          ))}
-          <tr className="border-t"><td>Current charges</td><td className="text-right">{money(v.current_total)}</td></tr>
-          {discount > 0 && <tr><td>Less: discount</td><td className="text-right">-{money(discount)}</td></tr>}
-          <tr><td>Previous unpaid</td><td className="text-right">{money(v.previous_unpaid)}</td></tr>
-          {paid > 0 && <tr><td>Less: already paid</td><td className="text-right">-{money(paid)}</td></tr>}
-          <tr className="text-sm font-bold"><td>Total payable</td><td className="text-right">{money(v.total_payable)}</td></tr>
-        </tbody>
-      </table>
+      <div className="relative mt-2">
+        {data.stamp && <DigitalStamp stamp={data.stamp} className="absolute left-[62%] top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2" />}
+        <table className="relative w-full">
+          <tbody>
+            {v.lines.map((l) => (
+              <tr key={l.label}><td>{l.label}</td><td className="text-right">{money(l.amount)}</td></tr>
+            ))}
+            <tr className="border-t"><td>Current charges</td><td className="text-right">{money(v.current_total)}</td></tr>
+            {discount > 0 && <tr><td>Less: discount</td><td className="text-right">-{money(discount)}</td></tr>}
+            <tr><td>Previous unpaid</td><td className="text-right">{money(v.previous_unpaid)}</td></tr>
+            {paid > 0 && <tr><td>Less: already paid</td><td className="text-right">-{money(paid)}</td></tr>}
+            <tr className="text-sm font-bold"><td>Total payable</td><td className="text-right">{money(v.total_payable)}</td></tr>
+          </tbody>
+        </table>
+      </div>
       <div className={`mt-2 flex gap-2 ${accounts.length > 1 ? 'flex-col' : 'flex-wrap'}`}>
         {(v.kuickpay_number || kuickpayOn) && (
           <div className="min-w-[8.25rem] flex-1 rounded border p-1.5">
@@ -73,7 +77,8 @@ export default function VoucherCard({ v, data, copyLabel = 'SCHOOL COPY' }) {
       {data.note && <p className="mt-1 break-words italic text-gray-500">{data.note}</p>}
       <div className="mt-1 flex items-end justify-between gap-2 text-[10px]">
         <p>Please pay by {v.due_date}.{data.office_line && hasBox ? ' You can also pay at the office.' : ''}</p>
-        {show.signature && <p className="shrink-0 border-t border-gray-700 pl-4">Signature / Stamp</p>}
+        {data.stamp && <p className="shrink-0">No signature or stamp needed</p>}
+        {show.signature && !data.stamp && <p className="shrink-0 border-t border-gray-700 pl-4">Signature / Stamp</p>}
       </div>
     </div>
   )

@@ -8,20 +8,9 @@ import NotificationsFeed from '../../components/dashboard/NotificationsFeed'
 import Spinner from '../../components/ui/Spinner'
 import PhotoAvatar from '../../components/ui/PhotoAvatar'
 
-// The portal results endpoint returns exams with subject marks but no overall percentage, so
-// derive it here (absent/unmarked subjects are skipped), newest exam first, as mobile does.
+// Newest exam that has any marks; the percentage is the server's own.
 export function lastExamPct(exams) {
-  for (const exam of exams || []) {
-    let got = 0
-    let total = 0
-    for (const s of exam.subjects || []) {
-      if (s.is_absent || s.marks_obtained == null || !s.total_marks) continue
-      got += s.marks_obtained
-      total += s.total_marks
-    }
-    if (total > 0) return (got / total) * 100
-  }
-  return null
+  return (exams || []).find((exam) => exam.percentage != null)?.percentage ?? null
 }
 
 export default function StudentDashboard() {

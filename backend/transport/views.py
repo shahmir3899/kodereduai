@@ -7,6 +7,7 @@ import logging
 from django.db import transaction
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
@@ -699,6 +700,32 @@ class TransportAttendanceViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewset
 # GPS Journey Views
 # =============================================================================
 
+def _is_school_admin_of(user, school_id):
+    """Admin or principal of that very school, by membership, whatever school the header names."""
+    return user.get_role_for_school(school_id) in ADMIN_ROLES
+
+
+def _require_tracking_access(request, student_id):
+    """
+    403 unless the caller is the student, a parent linked to the student, or an
+    admin/principal of the student's school. These views checked only for a login,
+    so any account could read any child's live position by changing the id (2026-12).
+    """
+    from students.models import Student
+
+    user = request.user
+    if student_id in get_parent_children_ids(request):
+        return
+    # Reverse one-to-one: raises (an AttributeError subclass) when there is no profile.
+    own_profile = getattr(user, 'student_profile', None)
+    if own_profile and own_profile.student_id == student_id:
+        return
+    school_id = Student.objects.filter(id=student_id).values_list('school_id', flat=True).first()
+    if school_id and _is_school_admin_of(user, school_id):
+        return
+    raise PermissionDenied("You do not have access to this student's journeys.")
+
+
 class JourneyStartView(APIView):
     """POST /api/transport/journey/start/ — Student starts a journey."""
     permission_classes = [IsAuthenticated]
@@ -790,6 +817,7 @@ class JourneyUpdateView(APIView):
             journey = StudentJourney.objects.get(id=d['journey_id'], status='ACTIVE')
         except StudentJourney.DoesNotExist:
             return Response({'error': 'Active journey not found.'}, status=status.HTTP_404_NOT_FOUND)
+        _require_tracking_access(request, journey.student_id)
 
         LocationUpdate.objects.create(
             journey=journey,
@@ -807,6 +835,7 @@ class JourneyTrackView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, student_id):
+        _require_tracking_access(request, student_id)
         from .serializers import StudentJourneyReadSerializer, LocationUpdateSerializer
         from .models import StudentJourney
 
@@ -830,6 +859,7 @@ class JourneyHistoryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, student_id):
+        _require_tracking_access(request, student_id)
         from .serializers import StudentJourneyReadSerializer
         from .models import StudentJourney
 
@@ -984,6 +1014,21 @@ class RouteJourneyEndView(APIView):
         return Response(RouteJourneyReadSerializer(journey).data)
 
 
+def _can_report_route_position(user, journey):
+    """
+    Any login could post a false bus position, which parents see and which sends them "bus is
+    arriving" alerts (2026-12). The route's own driver counts even when an admin started the
+    journey: the driver app then joins it instead of starting a second one.
+    """
+    if journey.driver_id == user.id:
+        return True
+    if TransportVehicle.objects.filter(
+        assigned_route_id=journey.route_id, driver_user=user, is_active=True,
+    ).exists():
+        return True
+    return _is_school_admin_of(user, journey.school_id)
+
+
 class RouteJourneyUpdateView(APIView):
     """POST /api/transport/route-journey/update/ — GPS ping every 30s from driver app."""
     permission_classes = [IsAuthenticated]
@@ -997,6 +1042,8 @@ class RouteJourneyUpdateView(APIView):
             journey = RouteJourney.objects.get(id=d['journey_id'], status='ACTIVE')
         except RouteJourney.DoesNotExist:
             return Response({'error': 'Active journey not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if not _can_report_route_position(request.user, journey):
+            raise PermissionDenied('Only the driver of this route or a school admin can send its position.')
 
         RouteLocationUpdate.objects.create(
             journey=journey,
@@ -1024,6 +1071,7 @@ class RouteJourneyTrackView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, student_id):
+        _require_tracking_access(request, student_id)
         # Find student's active transport assignment -> route
         assignment = TransportAssignment.objects.filter(
             student_id=student_id, is_active=True,
@@ -1070,10 +1118,15 @@ class ActiveRouteJourneysView(APIView):
 
 class RouteJourneyHistoryView(APIView):
     """GET /api/transport/route-journey/history/ — Past route journeys, filterable by route_id."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsDriverOrAdmin]
 
     def get(self, request):
         school_id = _resolve_school_id(request)
+        # With no X-School-ID header the school can come from ?school_id=, which nothing else checks.
+        role = request.user.get_role_for_school(school_id) if school_id else None
+        if role not in ADMIN_ROLES and role != 'DRIVER':
+            raise PermissionDenied("Only drivers or admins of this school can see its journeys.")
+
         queryset = RouteJourney.objects.filter(school_id=school_id).order_by('-started_at')
 
         route_id = request.query_params.get('route_id')

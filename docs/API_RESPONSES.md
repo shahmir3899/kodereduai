@@ -1033,6 +1033,9 @@ Made-up values. A teacher gets only `due_day`, `strips_per_page`, `default_copie
     "discount": true,
     "signature": true
   },
+  "voucher_stamp": "line",
+  "stamp_name": "",
+  "stamp_name_default": "Demo School",
   "default_copies": "both",
   "default_only_unpaid": true,
   "bank_details_locked": false,

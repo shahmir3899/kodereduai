@@ -3,7 +3,7 @@ import type { Q } from './types';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useStudentResults } from '../../hooks/useStudentPortal';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
-import { examPercentage, examTotals, pctTone, subjectMarks, subjectResult, type PortalResultExam, type SubjectResult } from '../../services/studentPortal';
+import { pctTone, subjectMarks, subjectResult, type PortalResultExam, type SubjectResult } from '../../services/studentPortal';
 import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
 import EmptyState from '../ui/EmptyState';
@@ -34,7 +34,7 @@ export function ResultsView({ query }: { query: Q<PortalResultExam[]> }) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} refreshControl={refreshControl}>
       {exams.map((e) => {
-        const pct = examPercentage(e);
+        const pct = e.percentage;
         const isOpen = open === e.exam_id;
         return (
           <Card key={e.exam_id} style={styles.card}>
@@ -64,7 +64,7 @@ export function ResultsView({ query }: { query: Q<PortalResultExam[]> }) {
                 })}
                 <View style={[styles.row, styles.total]}>
                   <Text style={[styles.subject, styles.bold]}>Total</Text>
-                  <Text style={[styles.marks, styles.bold]}>{(() => { const t = examTotals(e); return t.max > 0 ? `${t.got} / ${t.max}` : '–'; })()}</Text>
+                  <Text style={[styles.marks, styles.bold]}>{e.total_marks ? `${e.marks_obtained} / ${e.total_marks}` : '–'}</Text>
                   <View style={styles.pill}>{e.grade ? <StatusPill label={`Grade ${e.grade}`} tone="success" /> : null}</View>
                 </View>
               </View>

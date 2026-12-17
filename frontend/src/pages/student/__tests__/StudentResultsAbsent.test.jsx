@@ -6,7 +6,7 @@ import StudentResults from '../StudentResults'
 vi.mock('../../../services/api', () => ({
   studentPortalApi: {
     getExamResults: () => Promise.resolve({ data: [{
-      exam_name: 'Weekly Quiz', grade: 'A',
+      exam_name: 'Weekly Quiz', grade: 'A', percentage: 80, marks_obtained: 16, total_marks: 20,
       subjects: [
         { subject: 'English', marks_obtained: null, total_marks: 20, is_absent: true },
         { subject: 'Mathematics', marks_obtained: 16, total_marks: 20 },

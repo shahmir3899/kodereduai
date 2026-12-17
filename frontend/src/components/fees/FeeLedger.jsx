@@ -72,9 +72,10 @@ function SummaryCard({ label, value, valueClass = 'text-gray-900', iconClass, d 
 /**
  * Fee history for the student and parent portals. `rows` is the whole fee_rows list; the current
  * branch is limited to the active academic year, and each earlier branch gets its own tab
- * (read-only). Inside a branch: Monthly and Yearly tabs.
+ * (read-only). Inside a branch: Monthly and Yearly tabs. `summary` is the server's totals: what is
+ * outstanding is always today's figure, whichever academic year is chosen.
  */
-export default function FeeLedger({ rows, activeYear, viewKey }) {
+export default function FeeLedger({ rows, summary, activeYear, viewKey }) {
   const [view, setView] = useViewPreference(viewKey)
   const [branchKey, setBranchKey] = useState(null)
   const [tab, setTab] = useState('MONTHLY')
@@ -86,7 +87,10 @@ export default function FeeLedger({ rows, activeYear, viewKey }) {
   group.rows.forEach((p) => { if (p.fee_type in counts) counts[p.fee_type] += 1 })
 
   const payments = sortFeeRows(group.rows.filter((p) => p.fee_type === tab), tab)
-  const { charged, paid, balance } = feeTotals(payments, tab)
+  const { charged, paid, balance: branchBalance } = feeTotals(payments, tab)
+  const balance = summary && !isEarlier
+    ? num(tab === 'MONTHLY' ? summary.outstanding_monthly : summary.outstanding_other)
+    : branchBalance
   const scope = isEarlier ? `at ${group.name}` : `for ${activeYear?.name || 'this academic year'}`
 
   // Last 6 months' paid amounts, shown on every card: one month's figures say little alone.

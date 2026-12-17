@@ -6,7 +6,9 @@ import LoadingState from '../../components/ui/LoadingState'
 import { useToast } from '../../components/Toast'
 import { schoolToday } from '../../utils/schoolTime'
 import VoucherCard from '../fee-collection/VoucherCard'
-import { changedSettings, NOTE_MAX, sampleVoucher, settingsForm, studentsPerPage } from '../fee-collection/voucherSettings'
+import {
+  changedSettings, NOTE_MAX, sampleVoucher, settingsForm, STAMP_NAME_MAX, STAMP_OPTIONS, stampChoice, stampPatch, studentsPerPage,
+} from '../fee-collection/voucherSettings'
 import VoucherAccounts from './VoucherAccounts'
 
 function Check({ label, help, checked, disabled, onChange }) {
@@ -27,7 +29,6 @@ const SHOW_OPTIONS = [
   ['contact', 'School phone and address'],
   ['parent_name', 'Father/guardian name'],
   ['discount', 'Discount on its own line', 'Off: each fee prints after its discount. The total is the same.'],
-  ['signature', 'Signature line'],
 ]
 
 /**
@@ -128,6 +129,22 @@ export default function FinanceSettingsTab() {
                 ? 'No phone or address is saved for this school yet. Ask Education AI support to add them.' : help}
                 checked={form.voucher_show[key]} onChange={(on) => setShow(key, on)} />
             ))}
+            <label className="mt-3 block max-w-xs">
+              <span className="label">Signature or stamp</span>
+              <select className="input" value={stampChoice(form)} onChange={(e) => set(stampPatch(form, e.target.value))}>
+                {STAMP_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {stampChoice(form) === 'digital' && (
+              <label className="mt-3 block max-w-xs">
+                <span className="label">School name on the stamp</span>
+                <input className="input" maxLength={STAMP_NAME_MAX} value={form.stamp_name} placeholder={settings.stamp_name_default}
+                  onChange={(e) => set({ stamp_name: e.target.value })} />
+                <span className="text-xs text-gray-500">
+                  Use a short name. Left empty, it prints {settings.stamp_name_default}. The stamp says &quot;Digitally issued&quot;, not paid.
+                </span>
+              </label>
+            )}
             <label className="mt-3 block">
               <span className="label">Note <span className="font-normal text-gray-400">(optional)</span></span>
               <textarea className="input" rows={2} maxLength={NOTE_MAX} value={form.voucher_note}

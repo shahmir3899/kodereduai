@@ -5,15 +5,16 @@ import FeeLedger from '../../components/fees/FeeLedger'
 import KuickpayBillCard from '../../components/KuickpayBillCard'
 import { studentPortalApi } from '../../services/api'
 import { useAcademicYear } from '../../contexts/AcademicYearContext'
+import { feePage } from '../../utils/portalFees'
 
 export default function StudentFees() {
   const { activeAcademicYear, loading: yearLoading } = useAcademicYear()
 
-  // The endpoint returns every year's rows (and every branch's) as a plain list that parents and
-  // mobile share, so the academic year is applied in FeeLedger. Keyed by year so a switch refetches.
+  // The endpoint returns every year's rows (and every branch's), the same answer parents and
+  // mobile get, so the academic year is applied in FeeLedger. Keyed by year so a switch refetches.
   const { data: feesData, isLoading, error } = useQuery({
     queryKey: ['studentFees', activeAcademicYear?.id],
-    queryFn: () => studentPortalApi.getFees(),
+    queryFn: () => studentPortalApi.getFees({ with_summary: 1 }),
     enabled: !!activeAcademicYear,
   })
 
@@ -40,13 +41,13 @@ export default function StudentFees() {
     )
   }
 
-  const rows = Array.isArray(feesData?.data) ? feesData.data : []
+  const { rows, summary } = feePage(feesData?.data)
 
   return (
     <div className="space-y-6">
       <PageHeader title="My Fees" subtitle={`Payment history and balance · ${activeAcademicYear?.name || ''}`} />
       <KuickpayBillCard summary={kuickpayData?.data} />
-      <FeeLedger rows={rows} activeYear={activeAcademicYear} viewKey="student-fees" />
+      <FeeLedger rows={rows} summary={summary} activeYear={activeAcademicYear} viewKey="student-fees" />
     </div>
   )
 }

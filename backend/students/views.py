@@ -1653,7 +1653,7 @@ class StudentAttendanceView(APIView):
         if not student:
             return Response({'error': 'No student profile linked.'}, status=404)
 
-        from django.db.models import Count, Q
+        from attendance.rates import summarise
         from . import history, timeline
 
         # Every branch the student has been at; earlier branches' records are tagged.
@@ -1665,32 +1665,13 @@ class StudentAttendanceView(APIView):
             {k: v for k, v in row.items() if k not in ('id', 'created_at')}
             for row in history.attendance_rows(student, segments, limit=200, **month_year)
         ]
-        qs = history.attendance_records(student, segments)
-        if month_year:
-            qs = qs.filter(date__month=int(month), date__year=int(year))
-        counts = qs.aggregate(
-            total=Count('id'), present=Count('id', filter=Q(status='PRESENT')),
-            absent=Count('id', filter=Q(status='ABSENT')), late=Count('id', filter=Q(status='LATE')),
-            leave=Count('id', filter=Q(status='LEAVE')),
-        )
-        total = counts['total']
-
-        return Response({
-            'records': records,
-            'summary': {
-                'total_days': total,
-                'present': counts['present'],
-                'absent': counts['absent'],
-                'late': counts['late'],
-                'leave': counts['leave'],
-                # Late and leave count as present, the same rule as the profile and the risk assessment.
-                'rate': round((counts['present'] + counts['late'] + counts['leave']) / total * 100, 1) if total > 0 else 0,
-            },
-        })
+        summary = summarise(history.attendance_records(student, segments, **month_year))
+        return Response({'records': records, 'summary': {**summary, 'rate': summary['rate'] or 0}})
 
 
 class StudentFeesView(APIView):
-    """Student's own fee records."""
+    """Student's own fee records: a plain list, or {records, summary} with ?with_summary=1
+    (installed older apps expect the list)."""
     permission_classes = [IsAuthenticated, IsStudent]
 
     def get(self, request):
@@ -1699,7 +1680,8 @@ class StudentFeesView(APIView):
             return Response({'error': 'No student profile linked.'}, status=404)
 
         from . import history
-        return Response(history.fee_rows(student))
+        read = history.fee_page if request.query_params.get('with_summary') == '1' else history.fee_rows
+        return Response(read(student))
 
 
 class StudentKuickpayBillView(APIView):

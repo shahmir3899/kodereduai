@@ -67,7 +67,7 @@ export default function ChildAttendance() {
 
   const { data: attendanceData, isLoading } = useQuery({
     queryKey: ['childAttendance', studentId, selectedMonth, selectedYear],
-    queryFn: () => parentsApi.getChildAttendance(studentId, { month: selectedMonth, year: selectedYear }),
+    queryFn: () => parentsApi.getChildAttendance(studentId, { month: selectedMonth, year: selectedYear, with_summary: 1 }),
     enabled: !!studentId,
   })
 
@@ -78,10 +78,9 @@ export default function ChildAttendance() {
     enabled: !!studentId,
   })
 
-  // The endpoint returns a plain list of {date, status, branch, ...}; there is no summary object,
-  // so every count below is derived from these records.
-  const records = Array.isArray(attendanceData?.data) ? attendanceData.data : []
-  const summary = {}
+  // The counts and the rate are the server's (attendance/rates.py), as on the student's own page.
+  const records = attendanceData?.data?.records || []
+  const summary = attendanceData?.data?.summary || {}
 
   // Build a map of day -> status. date is YYYY-MM-DD, so read the day from the string (new Date()
   // would parse it as UTC).
@@ -99,13 +98,12 @@ export default function ChildAttendance() {
     dayCalendarStatusMap[d] = dayStatusByDate[dateKey] || null
   }
 
-  const presentCount = summary.present_count ?? summary.present ?? Object.values(dayStatusMap).filter(s => s === 'PRESENT').length
-  const absentCount = summary.absent_count ?? summary.absent ?? Object.values(dayStatusMap).filter(s => s === 'ABSENT').length
-  const lateCount = summary.late_count ?? summary.late ?? Object.values(dayStatusMap).filter(s => s === 'LATE').length
-  const leaveCount = summary.leave_count ?? summary.leave ?? Object.values(dayStatusMap).filter(s => s === 'LEAVE').length
-  const totalDays = summary.total_days ?? ((presentCount + absentCount + lateCount + leaveCount) || 0)
-  // Late and leave count as present: the same rule as the dashboard and the backend.
-  const attendanceRate = totalDays > 0 ? Math.round(((presentCount + lateCount + leaveCount) / totalDays) * 100) : 0
+  const presentCount = summary.present ?? 0
+  const absentCount = summary.absent ?? 0
+  const lateCount = summary.late ?? 0
+  const leaveCount = summary.leave ?? 0
+  const totalDays = summary.total_days ?? 0
+  const attendanceRate = Math.round(summary.rate ?? 0)
 
   const goToPrevMonth = () => {
     if (selectedMonth === 1) {

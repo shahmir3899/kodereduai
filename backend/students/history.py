@@ -33,34 +33,48 @@ def segments_for(student):
 
 # ── Attendance ───────────────────────────────────────────────────────────────
 
-def attendance_records(student, segments=None):
+def attendance_records(student, segments=None, *, month=None, year=None):
     from attendance.models import AttendanceRecord
 
     segments = segments or segments_for(student)
-    return AttendanceRecord.objects.filter(timeline.attendance_q(segments))
+    records = AttendanceRecord.objects.filter(timeline.attendance_q(segments))
+    if month:
+        records = records.filter(date__month=int(month))
+    if year:
+        records = records.filter(date__year=int(year))
+    return records
 
 
 def attendance_totals(student, segments=None):
-    """Counts over the whole timeline. Late and leave days count as present, the same rule as
-    the risk assessment, so the Attendance card and the risk card never disagree."""
-    totals = attendance_records(student, segments).aggregate(
-        total=Count('id'),
-        present=Count('id', filter=Q(status__in=('PRESENT', 'LATE'))),
-        absent=Count('id', filter=Q(status='ABSENT')),
-        leave=Count('id', filter=Q(status='LEAVE')),
-    )
-    present_with_leave = totals['present'] + totals['leave']
+    """Counts over the whole timeline. ``present_days`` is every attended day (attendance.rates)."""
+    from attendance.rates import summarise
+
+    summary = summarise(attendance_records(student, segments))
     return {
-        'total_days': totals['total'],
-        'present_days': present_with_leave,
-        'absent': totals['absent'],
-        'leave': totals['leave'],
-        'rate': round(present_with_leave / totals['total'] * 100, 1) if totals['total'] else 0.0,
+        'total_days': summary['total_days'],
+        'present_days': summary['present'] + summary['late'] + summary['leave'],
+        'absent': summary['absent'],
+        'leave': summary['leave'],
+        'rate': summary['rate'] or 0.0,
+    }
+
+
+def attendance_month(student, segments=None, *, month=None, year=None):
+    """The parent attendance page: the period's rows plus its counts and rate."""
+    from attendance.rates import summarise
+
+    segments = segments or segments_for(student)
+    summary = summarise(attendance_records(student, segments, month=month, year=year))
+    return {
+        'records': attendance_rows(student, segments, month=month, year=year),
+        'summary': {**summary, 'rate': summary['rate'] or 0.0},
     }
 
 
 def attendance_months(student, segments=None):
     """Month rows, newest first. A month spanning a transfer has one row per branch."""
+    from attendance.rates import attendance_rate
+
     segments = segments or segments_for(student)
     rows = (
         attendance_records(student, segments)
@@ -77,7 +91,7 @@ def attendance_months(student, segments=None):
     order = {(s.student_id, s.school_id): i for i, s in enumerate(segments)}
     months = []
     for r in sorted(rows, key=lambda r: (r['month'], order.get((r['student_id'], r['school_id']), 0)), reverse=True):
-        rate = round((r['present'] + r['late'] + r['leave']) / r['total'] * 100, 1) if r['total'] else 0.0
+        rate = attendance_rate(r['present'] + r['late'] + r['leave'], r['total']) or 0.0
         months.append(_tagged({
             'month': r['month'].strftime('%B %Y') if r['month'] else None,
             'present': r['present'], 'absent': r['absent'], 'late': r['late'],
@@ -121,6 +135,14 @@ def fee_rows(student, segments=None):
     return rows
 
 
+def fee_page(student, segments=None):
+    """The parent and student Fees page: every row plus the totals to show above them."""
+    from finance.student_balance import family_fee_totals
+
+    segments = segments or segments_for(student)
+    return {'records': fee_rows(student, segments), 'summary': family_fee_totals(student, segments)}
+
+
 # ── Exams ────────────────────────────────────────────────────────────────────
 
 def exam_marks(student, segments=None, published_only=False):
@@ -142,13 +164,7 @@ def exam_marks(student, segments=None, published_only=False):
 def attendance_rows(student, segments=None, *, month=None, year=None, limit=None):
     """Individual attendance records across every branch, newest first, each tagged."""
     segments = segments or segments_for(student)
-    qs = attendance_records(student, segments).order_by('-date', '-id')
-    if month and year:
-        qs = qs.filter(date__month=int(month), date__year=int(year))
-    elif month:
-        qs = qs.filter(date__month=int(month))
-    elif year:
-        qs = qs.filter(date__year=int(year))
+    qs = attendance_records(student, segments, month=month, year=year).order_by('-date', '-id')
     if limit:
         qs = qs[:limit]
     return [
@@ -175,7 +191,9 @@ def latest_exam(student, segments=None, published_only=True):
 
 def portal_exam_results(student, segments=None):
     """Published results for the parent and student portals: grouped by exam (not by name,
-    so two exams that share a name stay separate), newest first, earlier branches tagged."""
+    so two exams that share a name stay separate), newest first, earlier branches tagged.
+    ``percentage`` is the exam's overall figure (None when nothing is marked yet)."""
+    from examinations.exam_percentage import exam_total
     from examinations.models import GradeScale
 
     segments = segments or segments_for(student)
@@ -185,7 +203,7 @@ def portal_exam_results(student, segments=None):
 
     result = {}
     school_of = {}
-    percentages = defaultdict(list)
+    marks_of = defaultdict(list)
     for mark in exam_marks(student, segments, published_only=True):
         exam = mark.exam_subject.exam
         entry = result.get(exam.id)
@@ -199,9 +217,7 @@ def portal_exam_results(student, segments=None):
             }, segments, mark.student_id, mark.school_id)
             result[exam.id] = entry
             school_of[exam.id] = mark.school_id
-        pct = mark.percentage
-        if pct is not None and not mark.is_absent:
-            percentages[exam.id].append(pct)
+        marks_of[exam.id].append(mark)
         entry['subjects'].append({
             'subject': mark.exam_subject.subject.name,
             'marks_obtained': float(mark.marks_obtained) if mark.marks_obtained is not None else None,
@@ -210,12 +226,12 @@ def portal_exam_results(student, segments=None):
             'is_absent': mark.is_absent,
             'remarks': mark.remarks,
         })
-    # Overall grade = the school's scale applied to the average of the marked subjects.
+    # Overall grade = the school's scale applied to the exam's overall percentage.
     for exam_id, entry in result.items():
-        pcts = percentages[exam_id]
-        entry['grade'] = (
-            GradeScale.grade_for(sum(pcts) / len(pcts), scales[school_of[exam_id]]) if pcts else None
-        )
+        total = exam_total(marks_of[exam_id])
+        pct = total['percentage']
+        entry.update(total, percentage=round(pct, 1) if pct is not None else None)
+        entry['grade'] = GradeScale.grade_for(pct, scales[school_of[exam_id]]) if pct is not None else None
     return list(result.values())
 
 

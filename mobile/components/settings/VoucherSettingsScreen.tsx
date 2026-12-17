@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { financeApi } from '../../services/api';
 import { todayString } from '../../services/attendanceEntry';
 import {
-  changedSettings, NOTE_MAX, sampleVoucher, settingsForm, SHOW_OPTIONS, studentsPerPage, type VoucherSettings, type VoucherSettingsForm,
+  changedSettings, NOTE_MAX, sampleVoucher, settingsForm, SHOW_OPTIONS, STAMP_NAME_MAX, STAMP_OPTIONS, stampChoice, stampPatch,
+  studentsPerPage, type VoucherSettings, type VoucherSettingsForm,
 } from '../../services/feeVouchers';
 import { inventoryErrorMessage } from '../../services/inventory';
 import { scopedKey } from '../../services/queryRules';
@@ -118,6 +119,14 @@ function Body({ settings, refetch }: { settings: VoucherSettings; refetch: () =>
             hint={key === 'contact' && !settings.contact_line ? 'No phone or address is saved for this school yet. Ask Education AI support to add them.' : hint}
             onChange={(on) => set({ voucher_show: { ...form.voucher_show, [key]: on } })} />
         ))}
+        <Select label="Signature or stamp" value={stampChoice(form)} options={STAMP_OPTIONS} onChange={(v) => set(stampPatch(form, v))} />
+        {stampChoice(form) === 'digital' ? (
+          <View>
+            <Input label="School name on the stamp" value={form.stamp_name} maxLength={STAMP_NAME_MAX}
+              placeholder={settings.stamp_name_default} onChangeText={(v) => set({ stamp_name: v })} />
+            <Text style={styles.hint}>{`Use a short name. Left empty, it prints ${settings.stamp_name_default}. The stamp says "Digitally issued", not paid.`}</Text>
+          </View>
+        ) : null}
         <View>
           <Input label="Note (optional)" value={form.voucher_note} maxLength={NOTE_MAX} multiline
             placeholder="e.g. A late fee of Rs 200 applies after the due date."

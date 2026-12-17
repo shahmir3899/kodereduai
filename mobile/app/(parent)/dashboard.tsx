@@ -29,7 +29,10 @@ export default function ParentDashboard() {
   const kids = children.data ?? [];
   const overviews = useChildOverviews(kids.map((k) => k.student));
   const notifications = useRecentNotifications(isModuleEnabled('notifications'), 3);
-  const refreshControl = useRefreshControl(children.refetch, leave.refetch, threads.refetch, notifications.refetch);
+  const refreshControl = useRefreshControl(
+    children.refetch, leave.refetch, threads.refetch, notifications.refetch,
+    () => Promise.all(overviews.map((o) => o.refetch())),  // the child cards, attention strip and banner figures
+  );
   const go = (route: string) => router.push(route as Href);
 
   const shellName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || '';

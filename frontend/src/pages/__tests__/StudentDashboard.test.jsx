@@ -20,7 +20,7 @@ const dashboard = (over = {}) => ({
   ...over,
 })
 
-const exam = (subjects) => ({ exam_id: 1, exam_name: 'Mid', subjects })
+const exam = (percentage) => ({ exam_id: 1, exam_name: 'Mid', percentage, subjects: [] })
 
 function serve({ dash = dashboard(), results = [], offDay = false } = {}) {
   server.use(
@@ -33,25 +33,21 @@ function serve({ dash = dashboard(), results = [], offDay = false } = {}) {
 }
 
 describe('lastExamPct', () => {
-  it('skips absent/unmarked subjects and unmarked exams', () => {
-    const unmarked = exam([{ marks_obtained: null, total_marks: 100, is_absent: false }])
-    const marked = exam([
-      { marks_obtained: 40, total_marks: 50, is_absent: false },
-      { marks_obtained: 0, total_marks: 50, is_absent: true },
-    ])
-    expect(lastExamPct([unmarked, marked])).toBe(80)
-    expect(lastExamPct([unmarked])).toBeNull()
+  it('takes the newest exam that has marks', () => {
+    expect(lastExamPct([exam(null), exam(80), exam(60)])).toBe(80)
+    expect(lastExamPct([exam(null)])).toBeNull()
     expect(lastExamPct(undefined)).toBeNull()
   })
 })
 
 describe('StudentDashboard tiles', () => {
   it('shows real attendance, fee due and last exam from the real payload', async () => {
-    serve({ results: [exam([{ marks_obtained: 40, total_marks: 50, is_absent: false }])] })
+    serve({ results: [exam(80)] })
     renderWithProviders(<StudentDashboard />)
     expect(await screen.findByText('90%')).toBeInTheDocument()
     expect(screen.getByText('PKR 1,500')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText('80%')).toBeInTheDocument())
+    // Once on the Last exam tile, once beside the exam in Recent Results.
+    await waitFor(() => expect(screen.getAllByText('80%')).toHaveLength(2))
     expect(screen.queryByText('N/A')).not.toBeInTheDocument()
   })
 

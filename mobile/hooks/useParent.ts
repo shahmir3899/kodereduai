@@ -5,10 +5,10 @@ import { parentsApi, transportApi } from '../services/api';
 import { listOf } from '../services/academicYear';
 import type { KuickpayBillSummary } from '../services/kuickpayBill';
 import type {
-  ChildAttendanceRow, ChildLeave, ChildLink, ChildOverview, ChildTimetableRow, TrackResponse,
+  ChildAttendanceMonth, ChildLeave, ChildLink, ChildOverview, ChildTimetableRow, TrackResponse,
 } from '../services/parentPortal';
 import type {
-  ExamScheduleExam, LibraryIssue, PortalFee, PortalResultExam, PortalTransport,
+  ExamScheduleExam, LibraryIssue, PortalFeePage, PortalResultExam, PortalTransport,
 } from '../services/studentPortal';
 import { useScopedQuery } from './useScopedQuery';
 
@@ -41,12 +41,12 @@ export function useChildOverviews(studentIds: number[]) {
 
 export function useChildAttendance(studentId: number, year: number, month: number) {
   return useScopedQuery('childAttendance', [studentId, year, month], async () =>
-    listOf<ChildAttendanceRow>((await parentsApi.getChildAttendance(studentId, { month, year })).data), { staleTime: 60_000 });
+    (await parentsApi.getChildAttendance(studentId, { month, year, with_summary: 1 })).data as ChildAttendanceMonth, { staleTime: 60_000 });
 }
 
 export function useChildFees(studentId: number) {
   return useScopedQuery('feeSummary', ['child', studentId], async () =>
-    listOf<PortalFee>((await parentsApi.getChildFees(studentId)).data));
+    (await parentsApi.getChildFees(studentId, { with_summary: 1 })).data as PortalFeePage);
 }
 
 // Root 'childFees' so it is a money query: never served from a cache and cleared with the fees.

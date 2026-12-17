@@ -74,7 +74,9 @@ const OWING = [
 describe('Parent fee screen: outstanding balance banner', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    parentsApi.getChildFees.mockResolvedValue({ data: OWING })
+    parentsApi.getChildFees.mockResolvedValue({
+      data: { records: OWING, summary: { outstanding: '3000.00', outstanding_monthly: '3000.00', outstanding_other: '0.00' } },
+    })
   })
 
   it('points to the school office when Kuickpay is off', async () => {

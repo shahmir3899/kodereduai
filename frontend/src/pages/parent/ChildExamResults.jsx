@@ -80,11 +80,10 @@ export default function ChildExamResults() {
         <div className="space-y-6">
           {exams.map((exam, examIdx) => {
             const marks = exam.marks || exam.subjects || []
-            // Absent subjects carry no marks; counting their total would drag the percentage down.
-            const sat = marks.filter((m) => !m.is_absent && m.marks_obtained != null)
-            const totalObtained = sat.reduce((sum, m) => sum + (parseFloat(m.marks_obtained) || 0), 0)
-            const totalMax = sat.reduce((sum, m) => sum + (parseFloat(m.total_marks) || 0), 0)
-            const overallPct = totalMax > 0 ? Math.round((totalObtained / totalMax) * 100) : 0
+            // The server's totals: absent and unmarked subjects are left out of both sides.
+            const totalObtained = exam.marks_obtained ?? 0
+            const totalMax = exam.total_marks ?? 0
+            const overallPct = exam.percentage ?? 0
 
             return (
               <div key={examIdx} className="bg-white rounded-xl border border-gray-200 overflow-hidden">

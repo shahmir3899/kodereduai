@@ -82,7 +82,7 @@ describe('voucher settings', () => {
     const f = v.settingsForm({ due_day: 7 });
     expect(f).toEqual({
       due_day: 7, voucher_bank_account_ids: [], transfer_proof_number: '', voucher_note: '', print_kuickpay: true, print_office_line: false,
-      voucher_show: v.SHOW_DEFAULTS, default_copies: 'both', default_only_unpaid: true,
+      voucher_show: v.SHOW_DEFAULTS, voucher_stamp: 'line', stamp_name: '', default_copies: 'both', default_only_unpaid: true,
     });
     expect(v.changedSettings(f, { due_day: 7 })).toEqual({});
   });
@@ -138,6 +138,27 @@ describe('voucher settings', () => {
     expect(a.data.transfer_line).toBe('Send the fee transfer screenshot and this voucher via WhatsApp to 0300 1234567. Without the screenshot, the fee may not be marked as paid.');
     const b = v.sampleVoucher({ ...f, print_kuickpay: false, voucher_show: { ...f.voucher_show, discount: false } }, saved, undefined, '2026-12-17');
     expect(b.v).toMatchObject({ kuickpay_number: '', kuickpay_on: false, discount: '0', current_total: '6000', total_payable: '7000' });
+  });
+
+  it('prints a signature line, a digital stamp with the short school name, or nothing', () => {
+    const f = v.settingsForm(saved);
+    const old = { ...saved, stamp_name_default: 'Focus School' };
+    expect(v.stampChoice(f)).toBe('line');
+    const digital = { ...f, ...v.stampPatch(f, 'digital') };
+    expect(v.sampleVoucher(digital, old, { name: 'Focus School Rawalpindi' }, '2026-12-17').data.stamp)
+      .toEqual({ name: 'FOCUS SCHOOL', date: '17 Dec 2026' });
+    expect(v.changedSettings({ ...digital, stamp_name: ' FMS ' }, old)).toEqual({ voucher_stamp: 'digital', stamp_name: 'FMS' });
+    const none = { ...digital, ...v.stampPatch(digital, 'none') };
+    expect(v.stampChoice(none)).toBe('none');
+    expect(v.sampleVoucher(none, old, undefined, '2026-12-17').data.stamp).toBeNull();
+    expect(v.changedSettings({ ...f, ...v.stampPatch(f, 'none') }, old)).toEqual({ voucher_show: { signature: false } });
+  });
+
+  it('keeps a long name on the ring by shrinking the letters', () => {
+    const letters = v.stampLetters('GOVERNMENT HIGH SCHOOL W', 10, 37, 205);
+    expect(letters[0].size).toBeLessThan(10);
+    expect(letters.at(-1).angle).toBeLessThan(103);
+    expect(letters[0].angle).toBeGreaterThan(-103);
   });
 
   it('only-unpaid switch sets 1 or 0', () => {

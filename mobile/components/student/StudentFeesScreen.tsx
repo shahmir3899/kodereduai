@@ -4,7 +4,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useStudentFees, useStudentKuickpayBill } from '../../hooks/useStudentPortal';
 import { KuickpayBillSummaryCard } from '../parent/KuickpayBillCard';
 import { useRefreshControl } from '../../hooks/useRefreshControl';
-import { defaultFeeYear, feeTotals, feeYears, filterFeesByYear, sortFees, type FeeYear, type PortalFee } from '../../services/studentPortal';
+import { defaultFeeYear, feeTiles, feeYears, filterFeesByYear, sortFees, type FeeYear, type PortalFeePage } from '../../services/studentPortal';
 import { MONTH_NAMES, balanceOf, feeLabel, formatMoney, statusTone } from '../../services/feeCollect';
 import Skeleton from '../ui/Skeleton';
 import ErrorState from '../ui/ErrorState';
@@ -17,14 +17,14 @@ import { Colors, FontSize, Spacing } from '../../constants/colors';
 import AppList from '../ui/AppList';
 
 // The student's own fee ledger. Where the school has Kuickpay, the bill to pay sits on top.
-export function FeesView({ query, header }: { query: Q<PortalFee[]>; header?: React.ReactNode }) {
+export function FeesView({ query, header }: { query: Q<PortalFeePage>; header?: React.ReactNode }) {
   const refreshControl = useRefreshControl(query.refetch);
-  const all = useMemo(() => sortFees(query.data ?? []), [query.data]);
+  const all = useMemo(() => sortFees(query.data?.records ?? []), [query.data]);
   const years = useMemo(() => feeYears(all), [all]);
   const [picked, setPicked] = useState<FeeYear | null>(null);
   const year: FeeYear = picked !== null && (picked === 'ALL' || years.includes(picked)) ? picked : defaultFeeYear(years);
   const rows = useMemo(() => filterFeesByYear(all, year), [all, year]);
-  const totals = useMemo(() => feeTotals(rows), [rows]);
+  const totals = feeTiles(query.data?.summary, year);
 
   if (query.isLoading) return <Skeleton />;
   if (query.isError && !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
@@ -46,14 +46,14 @@ export function FeesView({ query, header }: { query: Q<PortalFee[]>; header?: Re
                   tabs={[{ value: 'ALL', label: 'All' }, ...years.map((y) => ({ value: String(y), label: String(y) }))]} />
               ) : null}
               <View style={styles.tiles}>
-                <Card style={styles.tile}><Text style={styles.label}>Total due</Text><Text style={styles.tileValue}>{formatMoney(totals.due)}</Text></Card>
-                <Card style={styles.tile}><Text style={styles.label}>Total paid</Text><Text style={[styles.tileValue, { color: Colors.success }]}>{formatMoney(totals.paid)}</Text></Card>
+                <Card style={styles.tile}><Text style={styles.label}>Charged</Text><Text style={styles.tileValue}>{formatMoney(totals.charged)}</Text></Card>
+                <Card style={styles.tile}><Text style={styles.label}>Paid</Text><Text style={[styles.tileValue, { color: Colors.success }]}>{formatMoney(totals.paid)}</Text></Card>
                 <Card style={styles.tile}>
                   <Text style={styles.label}>Outstanding</Text>
-                  <Text style={[styles.tileValue, { color: totals.pending > 0 ? Colors.error : Colors.success }]}>{formatMoney(totals.pending)}</Text>
+                  <Text style={[styles.tileValue, { color: totals.outstanding > 0 ? Colors.error : Colors.success }]}>{formatMoney(totals.outstanding)}</Text>
                 </Card>
               </View>
-              {totals.pending > 0 && !header ? <Text style={styles.note}>Fees are paid at the school office.</Text> : null}
+              {totals.outstanding > 0 && !header ? <Text style={styles.note}>Fees are paid at the school office.</Text> : null}
             </>
           ) : null}
         </View>

@@ -1,5 +1,5 @@
 import {
-  attendanceCells, canSubmit, dueLabel, examPercentage, feeTotals, filterTasks, portalPeriods, rateTone,
+  attendanceCells, canSubmit, dueLabel, feeTiles, filterTasks, portalPeriods, rateTone,
   sortFees, sortSheet, sortTasks, splitIssues, subjectMarks, submissionBody, taskState, totalFines,
   validateSubmission, type LibraryIssue, type PortalAssignment, type PortalFee, type PortalResultExam,
 } from '../services/studentPortal';
@@ -116,10 +116,6 @@ describe('results', () => {
       { subject: 'Art', marks_obtained: 30, total_marks: 50, is_absent: false },
     ],
   };
-  it('averages only marked subjects, so absent is not a zero', () => {
-    expect(examPercentage(exam)).toBe(70);
-    expect(examPercentage({ ...exam, subjects: [] })).toBeNull();
-  });
   it('shows absent and a real zero differently', () => {
     expect(subjectMarks(exam.subjects[1])).toBe('Absent');
     expect(subjectMarks({ subject: 'x', marks_obtained: 0, total_marks: 20, is_absent: false })).toBe('0 / 20');
@@ -135,11 +131,10 @@ describe('exam schedule and fees', () => {
   const fee = (over: Partial<PortalFee>): PortalFee => ({
     id: 1, student: 1, student_name: 's', fee_type: 'MONTHLY', month: 1, year: 2026, amount_due: 1000, amount_paid: 400, status: 'PARTIAL', ...over,
   });
-  it('does not count a handed-over row twice', () => {
-    expect(feeTotals([fee({}), fee({ id: 2, handed_over: true, amount_due: 5000, amount_paid: 0 })])).toEqual({ due: 1000, paid: 400, pending: 600 });
-  });
-  it('never reports a negative balance', () => {
-    expect(feeTotals([fee({ amount_paid: 1500, status: 'ADVANCE' })]).pending).toBe(0);
+  it('shows the chosen year, and always what is owed today', () => {
+    const summary = { outstanding: '15000.00', charged: '25000.00', paid: '10000.00', years: [{ year: 2026, charged: '15000.00', paid: '0' }, { year: 2025, charged: '10000.00', paid: '10000.00' }] };
+    expect(feeTiles(summary, 2025)).toEqual({ charged: 10000, paid: 10000, outstanding: 15000 });
+    expect(feeTiles(summary, 'ALL')).toEqual({ charged: 25000, paid: 10000, outstanding: 15000 });
   });
   it('sorts newest month first', () => {
     expect(sortFees([fee({ id: 1, month: 3 }), fee({ id: 2, month: 5 }), fee({ id: 3, month: 12, year: 2025 })]).map((f) => f.id)).toEqual([2, 1, 3]);

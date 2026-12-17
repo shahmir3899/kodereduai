@@ -1,5 +1,5 @@
 import type { DayCode } from './teacher';
-import type { PortalPeriod, AttendanceCode } from './studentPortal';
+import type { PortalPeriod, AttendanceCode, PortalAttendance } from './studentPortal';
 import { formatMoney } from './feeCollect';
 import { dayShort } from './dates';
 
@@ -106,21 +106,8 @@ export function attentionItems(
 
 // ── Attendance ────────────────────────────────────────────────────────────────
 
-export interface ChildAttendanceRow { id: number; date: string; status: AttendanceCode; branch?: string | null }
-
-// The parent endpoint returns bare rows with no summary, so a month's figures are counted here.
-// "Rate" counts leave as attended, as the student portal's summary does.
-export function monthSummary(rows: ChildAttendanceRow[]) {
-  const n = { present: 0, absent: 0, late: 0, leave: 0 };
-  for (const r of rows) {
-    if (r.status === 'PRESENT') n.present++;
-    else if (r.status === 'ABSENT') n.absent++;
-    else if (r.status === 'LATE') n.late++;
-    else if (r.status === 'LEAVE') n.leave++;
-  }
-  const total = n.present + n.absent + n.late + n.leave;
-  return { ...n, total_days: total, rate: total ? Math.round(((n.present + n.leave) / total) * 1000) / 10 : 0 };
-}
+// A month's rows with the server's counts and rate, the same shape as the student portal's.
+export type ChildAttendanceMonth = PortalAttendance;
 
 // ── Timetable ─────────────────────────────────────────────────────────────────
 

@@ -171,6 +171,9 @@ def default_finance_config():
         "voucher_show": {
             "logo": True, "contact": False, "parent_name": True, "discount": True, "signature": True,
         },
+        # What voucher_show.signature prints: a line to sign on, or the digital stamp.
+        "voucher_stamp": "line",
+        "stamp_name": "",  # empty = the school's name, shortened
         # What the print window starts with; whoever prints can still choose otherwise.
         "default_copies": "both",
         "default_only_unpaid": True,

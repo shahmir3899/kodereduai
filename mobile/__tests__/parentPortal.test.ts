@@ -1,20 +1,9 @@
 import {
   apiErrorMessage, canCancelLeave, childName, childPeriods, latestPoint, leaveBody, leaveDays, mapUrl,
-  monthSummary, registerBody, registerProblem, validateLeave, type LeaveForm, type RegisterForm,
+  registerBody, registerProblem, validateLeave, type LeaveForm, type RegisterForm,
 } from '../services/parentPortal';
 import { entriesForDay } from '../services/teacher';
 import { recipientKey, recipientLabel } from '../services/messaging';
-
-describe('monthSummary', () => {
-  it('counts the rows and treats leave as attended', () => {
-    const s = monthSummary([
-      { id: 1, date: '2026-10-01', status: 'PRESENT' }, { id: 2, date: '2026-10-02', status: 'PRESENT' },
-      { id: 3, date: '2026-10-03', status: 'ABSENT' }, { id: 4, date: '2026-10-04', status: 'LEAVE' },
-    ]);
-    expect(s).toMatchObject({ present: 2, absent: 1, leave: 1, late: 0, total_days: 4, rate: 75 });
-  });
-  it('is zero for a month with no records', () => expect(monthSummary([])).toMatchObject({ total_days: 0, rate: 0 }));
-});
 
 describe('childPeriods', () => {
   const rows = [
