@@ -280,7 +280,8 @@ class TestVoucherAccounts:
         vouchers = build_vouchers(school, [student.id], 2026, 3)
         text = pdf_text(render_vouchers_pdf(school, vouchers))
         assert '1234500000017' in text and 'A/C: 999' in text
-        assert f'After a transfer, send the screenshot and this voucher to {self.PROOF}.' in text
+        assert f'Send the fee transfer screenshot and this voucher via WhatsApp to {self.PROOF}.' in text
+        assert 'Without the screenshot, the fee may not be marked as paid.' in text
 
         # The account that receives Kuickpay money may print too; the screen only points it out.
         body = self.put(ctx, api, {'voucher_bank_account_ids': [kp['settlement'].id]}).json()

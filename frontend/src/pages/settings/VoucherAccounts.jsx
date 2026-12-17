@@ -186,8 +186,8 @@ export default function VoucherAccounts({ accounts, ids, proofNumber, onChange }
             onChange={(e) => onChange({ transfer_proof_number: e.target.value })} />
           <span className={`mt-1 block text-xs ${ids.length && !proofNumber.trim() ? 'text-amber-800' : 'text-gray-500'}`}>
             {ids.length && !proofNumber.trim()
-              ? 'Add this number, so parents know where to send the screenshot.'
-              : 'The voucher asks parents to send the screenshot and the voucher here.'}
+              ? 'Add a WhatsApp number, so parents know where to send the screenshot.'
+              : 'Use a WhatsApp number. The voucher asks parents to send the screenshot and the voucher here.'}
           </span>
         </label>
       )}

@@ -73,7 +73,7 @@ In Settings > Finance the school picks an existing account or clicks "Add accoun
 
 - **Kuickpay box:** as now.
 - **One box per account:** bank or wallet name, title, number, IBAN, and the QR if there is one.
-- **One line under the boxes:** "Paid by bank transfer? Send the screenshot and this voucher to 03xx-xxxxxxx."
+- **One line under the boxes:** "Send the fee transfer screenshot and this voucher via WhatsApp to 03xx-xxxxxxx. Without the screenshot, the fee may not be marked as paid."
 
 | Printed | Students per page |
 |---|---|

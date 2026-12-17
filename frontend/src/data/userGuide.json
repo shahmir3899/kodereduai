@@ -2249,7 +2249,7 @@
             {
               "type": "step",
               "number": 5,
-              "text": "Enter the 'Number for transfer screenshots'. The voucher asks parents to send the transfer screenshot and the voucher to this number."
+              "text": "Enter the 'Number for transfer screenshots'. Use a WhatsApp number: the voucher asks parents to send the transfer screenshot and the voucher there, and says the fee may not be marked as paid without it."
             },
             {
               "type": "step",

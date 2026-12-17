@@ -267,7 +267,7 @@ export function sampleVoucher(
     data: {
       school_name: school?.name ?? '', logo: school?.logo, contact: settings.contact_line, note: form.voucher_note.trim(),
       show: form.voucher_show, office_line: form.print_office_line,
-      accounts, transfer_line: accounts.length && proof ? `After a transfer, send the screenshot and this voucher to ${proof}.` : '',
+      accounts, transfer_line: accounts.length && proof ? `Send the fee transfer screenshot and this voucher via WhatsApp to ${proof}. Without the screenshot, the fee may not be marked as paid.` : '',
     },
   };
 }

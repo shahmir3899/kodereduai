@@ -50,7 +50,7 @@ describe('FinanceSettingsTab', () => {
     fireEvent.click(screen.getByLabelText(/Discount on its own line/))
     expect(sample.queryByText('0000000000000')).not.toBeInTheDocument()
     expect(sample.getByText('Bank transfer')).toBeInTheDocument()
-    expect(sample.getByText('After a transfer, send the screenshot and this voucher to 0300 1234567.')).toBeInTheDocument()
+    expect(sample.getByText('Send the fee transfer screenshot and this voucher via WhatsApp to 0300 1234567. Without the screenshot, the fee may not be marked as paid.')).toBeInTheDocument()
     expect(sample.queryByText('Less: discount')).not.toBeInTheDocument()
     expect(sample.getByText('7,000')).toBeInTheDocument() // the total does not move
     expect(screen.getByText(/Vouchers will not show the Kuickpay number/)).toBeInTheDocument()
@@ -78,7 +78,7 @@ describe('FinanceSettingsTab', () => {
   it('prints two accounts beside Kuickpay, 2 students per page', async () => {
     const sample = await open()
     fireEvent.change(screen.getByLabelText('Choose an account to print'), { target: { value: '3' } })
-    expect(screen.getByText(/Add this number, so parents know/)).toBeInTheDocument()
+    expect(screen.getByText(/Add a WhatsApp number, so parents know/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Choose an account to print'), { target: { value: '4' } })
     expect(sample.getByText('0000000000000')).toBeInTheDocument()
     expect(sample.getByText('Easypaisa')).toBeInTheDocument()

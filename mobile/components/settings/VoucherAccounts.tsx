@@ -59,8 +59,8 @@ export default function VoucherAccounts({ accounts, form, onChange, onSaved, onA
           <Input label="Number for transfer screenshots" value={form.transfer_proof_number} keyboardType="phone-pad" maxLength={20}
             placeholder="e.g. 0300 1234567" onChangeText={(v) => onChange({ transfer_proof_number: v })} />
           <Text style={noNumber ? styles.warn : styles.hint}>
-            {noNumber ? 'Add this number, so parents know where to send the screenshot.'
-              : 'The voucher asks parents to send the screenshot and the voucher here.'}
+            {noNumber ? 'Add a WhatsApp number, so parents know where to send the screenshot.'
+              : 'Use a WhatsApp number. The voucher asks parents to send the screenshot and the voucher here.'}
           </Text>
         </View>
       ) : null}

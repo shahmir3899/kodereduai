@@ -33,6 +33,7 @@ MAX_LINES = 6  # with both 'discount' and 'paid' rows the strip still fits (chec
 ROW_PITCH = 3.2  # mm per fee/total row: at 3.4 a two-line note ran into the payment boxes
 COPIES = ('both', 'student')
 MAX_ACCOUNTS = 2
+NO_SCREENSHOT = 'Without the screenshot, the fee may not be marked as paid.'  # printed on its own line under the number
 # Saved as Bank accounts with this bank name, so a transfer to them can be recorded like any other.
 WALLETS = ('Easypaisa', 'JazzCash')
 
@@ -94,7 +95,7 @@ def strips_per_page(accounts):
 def transfer_line(accounts, config):
     """Kuickpay marks a fee paid by itself; a transfer does not, so staff need the parent's proof."""
     number = (config.get('transfer_proof_number') or '').strip()
-    return f'After a transfer, send the screenshot and this voucher to {number}.' if accounts and number else ''
+    return f'Send the fee transfer screenshot and this voucher via WhatsApp to {number}. {NO_SCREENSHOT}' if accounts and number else ''
 
 
 def account_box(account):
@@ -355,8 +356,8 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False, config=None
     strips = strips_per_page(accounts)
     strip_h = page_h / strips
     roomy = strips == 2
-    # At 3 per page the transfer line only fits with the rows a little closer together.
-    detail_pitch, row_pitch = (3.9, 3.7) if roomy else (3.4, 3.0) if transfer else (3.6, ROW_PITCH)
+    # The two transfer lines only fit with the rows a little closer together.
+    detail_pitch, row_pitch = (3.7, 3.45) if roomy else (3.2, 2.8) if transfer else (3.6, ROW_PITCH)
     note = (config.get('voucher_note') or '').strip()
     contact = school_contact_line(school) if show['contact'] else ''
 
@@ -504,9 +505,13 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False, config=None
                 c.setFont(font, size)
                 c.drawString(bx + 1.5 * mm, ty, _fit(c, text, font, size, text_w))
         if transfer:
-            c.setFont('Helvetica-Bold', 6.5)
             # y_top_box is already one gap below the boxes.
-            c.drawString(x, y_top_box - 0.7 * mm, _fit(c, transfer, 'Helvetica-Bold', 6.5, inner_w))
+            first = transfer.removesuffix(NO_SCREENSHOT).rstrip()
+            for row, text in enumerate((first, NO_SCREENSHOT)):
+                # Shrunk, never cut short: the school's number is at the end.
+                size = 6.5 * min(1, inner_w / c.stringWidth(text, 'Helvetica-Bold', 6.5))
+                c.setFont('Helvetica-Bold', size)
+                c.drawString(x, y_top_box - (0.7 + 2.6 * row) * mm, text)
 
         # Footer: note + signature
         fy = y_top - strip_h + pad + 1 * mm

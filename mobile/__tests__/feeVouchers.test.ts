@@ -135,7 +135,7 @@ describe('voucher settings', () => {
     const a = v.sampleVoucher(f, saved, { name: 'Focus' }, '2026-12-17');
     expect(a.v).toMatchObject({ due_date: '2026-12-10', kuickpay_number: '0000000000000', discount: '500', total_payable: '7000' });
     expect(a.data.accounts.map((b: { title: string }) => b.title)).toEqual(['Bank transfer']);
-    expect(a.data.transfer_line).toBe('After a transfer, send the screenshot and this voucher to 0300 1234567.');
+    expect(a.data.transfer_line).toBe('Send the fee transfer screenshot and this voucher via WhatsApp to 0300 1234567. Without the screenshot, the fee may not be marked as paid.');
     const b = v.sampleVoucher({ ...f, print_kuickpay: false, voucher_show: { ...f.voucher_show, discount: false } }, saved, undefined, '2026-12-17');
     expect(b.v).toMatchObject({ kuickpay_number: '', kuickpay_on: false, discount: '0', current_total: '6000', total_payable: '7000' });
   });
