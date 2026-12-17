@@ -1664,8 +1664,8 @@ class KuickpaySchoolMapping(models.Model):
     # Day of the billing month printed as the bill's due date (Kuickpay requires one; fee rows have none).
     # Capped at 28 so it exists in every month.
     due_day = models.PositiveSmallIntegerField(default=10)
-    # Off by default: a printed IBAN next to the Kuickpay number led a parent to transfer straight to the
-    # bank (2026-12-09), which Kuickpay never reports, so the fee stayed unpaid. Only a super admin opens it.
+    # Not used since 2026-12-17: the school alone decides which accounts print on its vouchers, whatever
+    # Kuickpay is doing (docs/VOUCHER_PAYMENT_OPTIONS_PLAN.md). Dropping the column needs sign-off.
     allow_voucher_bank_details = models.BooleanField(default=False)
     is_enabled = models.BooleanField(default=False)
     enabled_at = models.DateTimeField(null=True, blank=True)

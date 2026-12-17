@@ -39,8 +39,32 @@ app → app → mobile → desktop. A variant counts as published when `guideVid
 2. **New variant for a video** (for example the first `.a.` recording): upload the files, add its seconds to the entry in
    `frontend/src/data/guideVideos.json`, rebuild and deploy both apps.
 3. **New guide topic:** run `guide_meta.py` (creates a `planned` placeholder), add the files, set the entry to `ready`, rebuild both apps.
-4. Upload by cPanel File Manager (zip + Extract in the document root, keep the `guide/` folder) or FTP. Do not put a
-   `.htaccess` inside `guide/`; it would override the parent's CORS rules (this happened once and limited access to `www` only).
+4. Upload with the script below. By hand (cPanel File Manager, zip + Extract in the document root, keep the `guide/` folder)
+   still works. Do not put a `.htaccess` inside `guide/`; it would override the parent's CORS rules (this happened once and
+   limited access to `www` only).
+
+### Upload script
+
+Double-click `scripts/videos/upload_videos.bat`, or from the repo root:
+
+```bash
+python scripts/videos/upload_videos.py --list        # only show what differs
+python scripts/videos/upload_videos.py               # show it, ask for "yes", upload, check on the live site
+python scripts/videos/upload_videos.py --only ch9-   # only files whose name starts with this
+```
+
+- It goes from this PC straight to the host over encrypted FTP, not through GitHub: the mp4 files are too big for git and
+  partly not in it.
+- New or changed is decided by size, then by content on the live site (videos: first and last 64 KB). Files proven equal
+  are remembered in `media/guide-upload-record.json`; deleting that file only makes the next comparison slower.
+- Each file is sent as `<name>.part` and renamed, so a dropped connection never breaks a live video. After a failure, run
+  it again: it sends only what is missing. It never deletes anything on the server.
+- Videos that must wait go in `scripts/videos/hold.txt` (start of the file name, one per line). Files changed in the last
+  2 minutes and names that don't follow the naming above are left out.
+- Login: `scripts/videos/.env` (git-ignored) with `VIDEO_FTP_HOST` (`orange39.core.hostnext.net`, the name on the
+  server's certificate), `VIDEO_FTP_PORT`, `VIDEO_FTP_USER`, `VIDEO_FTP_PASSWORD`. The cPanel FTP account's directory must be
+  `m3d1a.educationai.pk/guide`, so that account can only reach the videos.
+- Tests: `python -m pytest scripts/videos` (a pretend server on this PC).
 
 Authoring scripts (`guide_meta.py`, `scripts/redub/*`, `docs/media/_authoring/publish_*.py`) all write to `media/guide`.
 

@@ -51,7 +51,7 @@ def test_an_account_created_without_bank_details_has_them_blank(api, seed_data):
     response = api.post(URL, {'name': 'Petty Cash', 'account_type': 'CASH', 'opening_balance': 0},
                         _token(api, seed_data, 'admin'), seed_data['school_a'].id)
     assert response.status_code == 201
-    account = Account.objects.get(pk=response.json()['id']) if 'id' in response.json() else Account.objects.get(name='Petty Cash')
+    account = Account.objects.get(pk=response.json()['id'])  # the voucher settings choose the new account by this id
     assert (account.bank_name, account.account_number, account.iban) == ('', '', '')
 
 
@@ -115,3 +115,15 @@ def test_clearing_also_holds_for_a_save_that_names_its_fields(seed_data):
     account.save(update_fields=['account_type'])
     account.refresh_from_db()
     assert (account.bank_name, account.account_title, account.account_number, account.iban) == ('', '', '', '')
+
+
+def test_a_bank_detail_change_is_logged_with_the_numbers_masked(api, seed_data, bank):
+    from core.models import AdminActionLog
+    token, school = _token(api, seed_data, 'admin'), seed_data['school_a'].id
+    assert api.patch(f'{URL}{bank.id}/', {'name': 'Renamed'}, token, school).status_code == 200
+    assert not AdminActionLog.objects.filter(action='account_bank_details_update').exists()
+
+    assert api.patch(f'{URL}{bank.id}/', {'bank_name': 'MCB', 'account_number': '99887766'}, token, school).status_code == 200
+    log = AdminActionLog.objects.get(action='account_bank_details_update')
+    assert log.school_id == school
+    assert log.metadata['changes'] == {'bank_name': ['HBL', 'MCB'], 'account_number': ['...8901', '...7766']}

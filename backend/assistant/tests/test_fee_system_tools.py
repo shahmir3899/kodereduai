@@ -169,8 +169,10 @@ class TestBreakdownAndVouchers:
         assert 'Print Vouchers' in data['how_to_print']
 
     def test_voucher_settings_card(self, seed_data, fees):
+        fees['school'].finance_config = {'transfer_proof_number': '03001234567'}
+        fees['school'].save()
         out = _run(seed_data, 'set_voucher_settings', due_day=15, bank_account_name='hbl')
         assert _approve(seed_data, out).status == 'executed'
         fees['school'].refresh_from_db()
         assert fees['school'].finance_config['due_day'] == 15
-        assert fees['school'].finance_config['voucher_bank_account_id'] == fees['bank'].id
+        assert fees['school'].finance_config['voucher_bank_account_ids'] == [fees['bank'].id]

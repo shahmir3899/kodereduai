@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from core.permissions import IsSuperAdmin
 from finance.kuickpay.consumer_numbers import CHECK_DIGIT_SCHEMES
+from finance.kuickpay.go_live import mapping_problems
 from finance.models import (
     KuickpayBill, KuickpayBiller, KuickpayCallbackLog, KuickpaySchoolMapping, KuickpayTransaction,
 )
@@ -17,6 +18,18 @@ from finance.models import (
 RECENT = 20
 # Money received but not yet in the ledger, so someone has to look at it.
 ATTENTION_STATUSES = ('PENDING_PERIOD_LOCK', 'PENDING_RETRY', 'HELD', 'EXCEPTIONAL_EXPIRED')
+
+
+def school_status(mapping):
+    """One word for whether this school's parents can pay by Kuickpay, else the first thing in the way."""
+    if mapping.is_enabled:
+        if not settings.KUICKPAY_ENABLED:
+            return 'SERVER_OFF'
+        if not mapping.biller.is_enabled:
+            return 'BILLER_OFF'
+    if mapping_problems(mapping):
+        return 'DETAILS_MISSING'
+    return 'LIVE' if mapping.is_enabled else 'SCHOOL_OFF'
 
 
 class KuickpayPlatformStatusView(APIView):
@@ -68,8 +81,9 @@ class KuickpayPlatformStatusView(APIView):
             'id': m.id, 'school_id': m.school_id, 'school': m.school.name,
             'biller': str(m.biller), 'biller_id': m.biller_id,
             'settlement_account': m.settlement_account.name, 'settlement_account_id': m.settlement_account_id,
-            'due_day': m.due_day, 'allow_voucher_bank_details': m.allow_voucher_bank_details,
+            'due_day': m.due_day,
             'is_enabled': m.is_enabled, 'has_bills': m.school_id in billed_schools,
+            'status': school_status(m),
         } for m in KuickpaySchoolMapping.objects.select_related('school', 'biller', 'settlement_account')]
 
     @staticmethod

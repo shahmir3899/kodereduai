@@ -21,6 +21,7 @@ from finance.kuickpay.consumer_numbers import (
     CHECK_DIGIT_SCHEMES, MAX_TOTAL_LENGTH, ConsumerNumberConfigError, ConsumerNumberError, format_for_biller,
 )
 from finance.models import Account, KuickpayBiller, KuickpaySchoolMapping
+from finance.vouchers import due_day_for, set_due_day
 
 # Issued consumer numbers embed these, so changing one after bills exist would leave live
 # numbers that no longer match their biller.
@@ -93,7 +94,7 @@ class KuickpayMappingWriteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = KuickpaySchoolMapping
-        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day', 'allow_voucher_bank_details',
+        fields = ['id', 'school', 'biller', 'settlement_account', 'due_day',
                   'is_enabled', 'current_bills']
         read_only_fields = ['id', 'is_enabled']
         extra_kwargs = {'due_day': {'min_value': 1, 'max_value': 28}}
@@ -149,12 +150,12 @@ class _AuditedWriteViewSet(mixins.CreateModelMixin, mixins.UpdateModelMixin, vie
         changes = _changes(serializer.instance, serializer.validated_data)
         with transaction.atomic():
             obj = serializer.save()
-            extra = self.after_update(serializer, obj)
+            extra = self.after_update(serializer, obj, changes)
         if changes:
             log_admin_action(self.request, f'{self.audit_name}_update', obj,
                              metadata={'changes': changes, **extra}, school_id=getattr(obj, 'school_id', None))
 
-    def after_update(self, serializer, obj):
+    def after_update(self, serializer, obj, changes):
         return {}
 
 
@@ -217,7 +218,21 @@ class KuickpayMappingAdminViewSet(_EnableActionMixin, _AuditedWriteViewSet):
         """How many of the school's current bills a biller switch would reissue or keep."""
         return Response(switch.preview(self.get_object().school_id))
 
-    def after_update(self, serializer, obj):
+    def perform_create(self, serializer):
+        # One due day per school: a new mapping takes the one its paper vouchers already use, and a
+        # day typed here is saved on the school too.
+        attrs = serializer.validated_data
+        typed = 'due_day' in attrs
+        if not typed:
+            attrs['due_day'] = due_day_for(attrs['school'])
+        with transaction.atomic():
+            super().perform_create(serializer)
+            if typed:
+                set_due_day(serializer.instance.school_id, serializer.instance.due_day)
+
+    def after_update(self, serializer, obj, changes):
+        if 'due_day' in changes:
+            set_due_day(obj.school_id, obj.due_day)
         choice = serializer.switch_choice
         if choice is None:
             return {}

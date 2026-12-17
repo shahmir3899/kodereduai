@@ -290,20 +290,17 @@ def set_voucher_settings(ctx, due_day=None, bank_account_name=None, note=None):
         rows.append({'field': 'Due day', 'from': str(cfg.get('due_day', 10)), 'to': str(day)})
         data['due_day'] = day
     if bank_account_name is not None:
-        from finance.vouchers import voucher_bank_rules
-        locked, settlement_id = voucher_bank_rules(school)
-        if locked:
-            raise ProposalError('Bank details are hidden on vouchers while Kuickpay is on; '
-                                'only Education AI support can allow them.')
-        banks = list(Account.objects.filter(school_id=ctx.school_id, is_active=True, account_type='BANK')
-                     .exclude(id=settlement_id))
+        from finance.vouchers import voucher_accounts, voucher_config
+        banks = list(Account.objects.filter(school_id=ctx.school_id, is_active=True, account_type='BANK'))
         want = lc.tokens(bank_account_name)
         hits = [a for a in banks if all(w in lc.tokens(a.name) for w in want)]
         if len(hits) != 1:
             raise ProposalError('Which bank account? Available: ' + (', '.join(a.name for a in banks) or 'none (add one under Accounts)'))
-        old = next((a.name for a in banks if a.id == cfg.get('voucher_bank_account_id')), 'none')
+        if not voucher_config(cfg)['transfer_proof_number']:
+            raise ProposalError('First add the number parents send their transfer screenshot to, under Settings > Finance.')
+        old = ', '.join(a.name for a in voucher_accounts(school)) or 'none'
         rows.append({'field': 'Bank account on vouchers', 'from': old, 'to': hits[0].name})
-        data['voucher_bank_account_id'] = hits[0].id
+        data['voucher_bank_account_ids'] = [hits[0].id]
     if note is not None:
         if len(note) > 150:
             raise ProposalError('The note must be 150 characters or fewer.')

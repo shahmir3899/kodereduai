@@ -65,7 +65,12 @@ export function useBatchedMonthlyGeneration({ onDone, retryDelays = RETRY_DELAYS
   const resumeRef = useRef(null) // { step: 'fees'|'bills', offset }
   const aliveRef = useRef(true)
 
-  useEffect(() => () => { aliveRef.current = false }, [])
+  useEffect(() => {
+    // Set on mount too: React StrictMode (dev server) unmounts and remounts once, which left this
+    // false, so Generate did nothing there.
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   const update = useCallback((patch) => {
     stateRef.current = { ...stateRef.current, ...(typeof patch === 'function' ? patch(stateRef.current) : patch) }

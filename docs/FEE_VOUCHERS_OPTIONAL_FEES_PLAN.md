@@ -90,6 +90,13 @@ Phase 3 must not stack a discount on top of an already-reduced override without 
   `KuickpaySchoolMapping.allow_voucher_bank_details` (migration finance 0036). The settlement account is never
   printed and cannot be picked. `GET voucher-settings/` returns `bank_details_locked`; the web and phone
   settings grey out the bank picker with a note. Rule lives in `finance.vouchers.voucher_bank_rules`.
+- **Changed 2026-12-17 (`FINANCE_CONTROLS_PLAN.md`).** The bank lock applies only while the school **and** its biller are
+  on; with the biller off, the school's own bank choice prints again (never the settlement account). The school's choice
+  is kept while locked. The settings moved out of the print window to Settings > Finance (phone: Settings > Fee
+  vouchers), with more print options and a sample PDF.
+- **The bank lock is gone (2026-12-17, `VOUCHER_PAYMENT_OPTIONS_PLAN.md`).** Bank transfer and Kuickpay are separate: a school
+  prints up to 2 bank, Easypaisa or JazzCash accounts, with QR codes and a line asking parents to send the transfer screenshot.
+  `allow_voucher_bank_details` stays in the database, unused.
 
 - Layout: A4 portrait, each student = one strip with School copy | Student copy, dashed cut lines.
   **3 students per page** (strip ~99 mm tall). If a student has many fee lines the strip grows.

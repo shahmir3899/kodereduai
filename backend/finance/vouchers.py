@@ -1,5 +1,6 @@
 """Printable fee vouchers: one strip per student (School copy | Student copy), 3 strips per A4.
-With student copies only, two students share a strip (6 per A4).
+With student copies only, two students share a strip (6 per A4). Two bank or wallet accounts need
+more room, so those vouchers print 2 strips per A4 (strips_per_page).
 
 A voucher is a printed view of existing FeePayment rows, nothing is stored. Its total must
 match what the family owes today (finance.student_balance), so it follows the same rules:
@@ -18,17 +19,44 @@ import io
 from datetime import date
 from decimal import Decimal
 
-from .models import Account, FeePayment, KuickpayBill, KuickpaySchoolMapping
+from django.db import transaction
+
+from .kuickpay.bills import enabled_mapping
+from . import voucher_qr
+from .models import Account, FeePayment, KuickpayBill
 
 ZERO = Decimal('0')
 DEFAULT_DUE_DAY = 10
 # Lines a voucher copy has room for; anything beyond is folded into one "Other charges" line
 # so a student with many fees never spills over the next student's strip.
 MAX_LINES = 6  # with both 'discount' and 'paid' rows the strip still fits (checked by eye)
+ROW_PITCH = 3.2  # mm per fee/total row: at 3.4 a two-line note ran into the payment boxes
+COPIES = ('both', 'student')
+MAX_ACCOUNTS = 2
+# Saved as Bank accounts with this bank name, so a transfer to them can be recorded like any other.
+WALLETS = ('Easypaisa', 'JazzCash')
 
 
-def due_day_for(school):
-    config = getattr(school, 'finance_config', None) or {}
+def voucher_config(raw):
+    """A school's finance_config with every missing setting at its default (rows saved before a setting
+    existed do not have its key)."""
+    from schools.models import default_finance_config
+
+    base, raw = default_finance_config(), raw or {}
+    ids = raw.get('voucher_bank_account_ids')
+    if ids is None:
+        # Saved when a voucher could carry only one account.
+        ids = [raw['voucher_bank_account_id']] if raw.get('voucher_bank_account_id') else []
+    return {
+        **base, **raw, 'voucher_show': {**base['voucher_show'], **(raw.get('voucher_show') or {})},
+        'voucher_bank_account_ids': ids,
+        # The first one, for phone apps installed before there could be two.
+        'voucher_bank_account_id': ids[0] if ids else None,
+    }
+
+
+def due_day_for(school, config=None):
+    config = config or getattr(school, 'finance_config', None) or {}
     try:
         day = int(config.get('due_day') or DEFAULT_DUE_DAY)
     except (TypeError, ValueError):
@@ -36,35 +64,55 @@ def due_day_for(school):
     return min(max(day, 1), 28)
 
 
-def voucher_bank_rules(school):
-    """(locked, settlement_account_id) for the school's voucher bank box.
+def set_due_day(school_id, day):
+    """Save the voucher due day on the school (the caller has already saved it on the Kuickpay mapping)."""
+    from schools.models import School
 
-    Locked = Kuickpay is on and a super admin has not allowed bank details: a parent who sees an IBAN
-    beside the Kuickpay number may transfer to it, and that payment never reaches Kuickpay.
-    The settlement account is never printed, whatever the switch says.
-    """
-    mapping = (
-        KuickpaySchoolMapping.objects.filter(school_id=school.id)
-        .values('is_enabled', 'allow_voucher_bank_details', 'settlement_account_id').first()
-    )
-    if not mapping:
-        return False, None
-    locked = mapping['is_enabled'] and not mapping['allow_voucher_bank_details']
-    return locked, mapping['settlement_account_id']
+    with transaction.atomic():
+        school = School.objects.select_for_update().get(id=school_id)
+        school.finance_config = {**(school.finance_config or {}), 'due_day': day}
+        school.save(update_fields=['finance_config', 'updated_at'])
 
 
-def voucher_bank_account(school):
-    """The Bank account to print, or None (none chosen, inactive, not a bank, locked, or the settlement account)."""
-    config = getattr(school, 'finance_config', None) or {}
-    account_id = config.get('voucher_bank_account_id')
-    if not account_id:
-        return None
-    locked, settlement_id = voucher_bank_rules(school)
-    if locked or str(account_id) == str(settlement_id):
-        return None
-    return Account.objects.filter(
-        id=account_id, school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
-    ).first()
+def voucher_accounts(school, config=None):
+    """The bank and wallet accounts to print, in the school's order.
+
+    This is the school's own choice and has nothing to do with Kuickpay: either, both or neither may
+    print. config: unsaved settings to try out (the sample voucher) instead of the school's saved ones."""
+    config = voucher_config(config if config is not None else school.finance_config)
+    found = {a.id: a for a in Account.objects.filter(
+        id__in=config['voucher_bank_account_ids'], school_id=school.id, is_active=True,
+        account_type=Account.AccountType.BANK,
+    )}
+    return [found[i] for i in config['voucher_bank_account_ids'] if i in found]
+
+
+def strips_per_page(accounts):
+    return 2 if len(accounts) > 1 else 3
+
+
+def transfer_line(accounts, config):
+    """Kuickpay marks a fee paid by itself; a transfer does not, so staff need the parent's proof."""
+    number = (config.get('transfer_proof_number') or '').strip()
+    return f'After a transfer, send the screenshot and this voucher to {number}.' if accounts and number else ''
+
+
+def account_box(account):
+    """(box title, lines) for one account."""
+    wallet = next((w for w in WALLETS if w.lower() == (account.bank_name or '').strip().lower()), None)
+    return wallet or 'Bank transfer', [line for line in (
+        '' if wallet else account.bank_name,
+        f'Title: {account.account_title}' if account.account_title else '',
+        f"{'Number' if wallet else 'A/C'}: {account.account_number}" if account.account_number else '',
+        f'IBAN: {account.iban}' if account.iban else '',
+    ) if line]
+
+
+def account_json(account, config):
+    """One printed account for the in-app previews, drawn like the PDF."""
+    title, lines = account_box(account)
+    text = voucher_qr.saved_text(config, account)
+    return {'id': account.id, 'title': title, 'lines': lines, 'qr': voucher_qr.matrix(text) if text else None}
 
 
 def _balance(row):
@@ -76,7 +124,7 @@ def _category_name(row):
     return getattr(category, 'name', None) or row.get_fee_type_display()
 
 
-def compute_voucher(rows, year, month):
+def compute_voucher(rows, year, month, show_discount=True):
     """Lines and totals for one student from all their FeePayment rows.
 
     Returns {'lines': [{'label', 'amount'}], 'current_total', 'discount', 'previous_unpaid', 'paid',
@@ -84,7 +132,8 @@ def compute_voucher(rows, year, month):
     total_payable == current_total - discount + previous_unpaid - paid.
 
     Lines show each fee before its discount (FeePayment.discount_amount), and the discounts are one
-    "Less: discount" figure, so a parent sees the full fee and what was taken off.
+    "Less: discount" figure, so a parent sees the full fee and what was taken off. A school that turns
+    show_discount off gets each fee after its discount instead; the total is the same.
     """
     target = (year, month)
     latest_monthly = {}
@@ -103,7 +152,7 @@ def compute_voucher(rows, year, month):
     for row in latest_monthly.values():
         if (row.year, row.month) == target:
             academic_year_id = academic_year_id or row.academic_year_id
-            row_discount = row.discount_amount or ZERO
+            row_discount = (row.discount_amount or ZERO) if show_discount else ZERO
             discount += row_discount
             lines.append({'label': _category_name(row), 'amount': (row.base_monthly_fee or ZERO) + row_discount})
             previous += row.previous_balance or ZERO
@@ -117,7 +166,7 @@ def compute_voucher(rows, year, month):
         balance = _balance(row)
         if balance > ZERO:
             label = f"{_category_name(row)} ({row.get_fee_type_display()} {row.year})"
-            row_discount = row.discount_amount or ZERO
+            row_discount = (row.discount_amount or ZERO) if show_discount else ZERO
             discount += row_discount
             lines.append({'label': label, 'amount': balance + row_discount})
 
@@ -145,6 +194,7 @@ def build_vouchers(school, student_ids, year, month, only_unpaid=True, due_date=
     student_ids = list(dict.fromkeys(student_ids))
     if not student_ids:
         return []
+    config = voucher_config(school.finance_config)
 
     rows_by_student = {}
     rows = (
@@ -158,7 +208,8 @@ def build_vouchers(school, student_ids, year, month, only_unpaid=True, due_date=
     students = {s.id: s for s in Student.objects.filter(school_id=school.id, id__in=student_ids)}
 
     kuickpay_numbers = {}
-    kuickpay_on = KuickpaySchoolMapping.objects.filter(school_id=school.id, is_enabled=True).exists()
+    # The same test a bank's enquiry goes through: a number printed while the biller is off is refused.
+    kuickpay_on = config['print_kuickpay'] and enabled_mapping(school.id) is not None
     if kuickpay_on:
         # The one ACTIVE bill per student is the payable reference: Kuickpay recomputes its
         # amount from the ledger, so it covers arrears too, whatever month it was opened in.
@@ -172,7 +223,8 @@ def build_vouchers(school, student_ids, year, month, only_unpaid=True, due_date=
     for sid in student_ids:
         if sid not in students:
             continue
-        result = compute_voucher(rows_by_student.get(sid, []), year, month)
+        result = compute_voucher(
+            rows_by_student.get(sid, []), year, month, show_discount=config['voucher_show']['discount'])
         if only_unpaid and result['total_payable'] <= ZERO:
             continue
         computed[sid] = result
@@ -225,6 +277,46 @@ def voucher_json(v):
     }
 
 
+def school_contact_line(school):
+    return ' | '.join(
+        part for part in ((school.contact_phone or '').strip(), ' '.join((school.address or '').split())) if part
+    )
+
+
+def sample_voucher(school, config):
+    """A made-up voucher for the settings screen. Its numbers are plainly not payable."""
+    from core.school_time import school_today
+
+    today = school_today(school.id)
+    show_discount = config['voucher_show']['discount']
+    discount = Decimal('500')
+    lines = [
+        {'label': 'Tuition', 'amount': Decimal('5000') - (ZERO if show_discount else discount)},
+        {'label': 'Transport', 'amount': Decimal('1500')},
+    ]
+    current = sum((line['amount'] for line in lines), ZERO)
+    shown_discount = discount if show_discount else ZERO
+    previous, paid = Decimal('2000'), Decimal('1000')
+    kuickpay_on = config['print_kuickpay'] and enabled_mapping(school.id) is not None
+    return {
+        'student_id': 0, 'student_name': 'Sample Student', 'parent_name': 'Sample Parent',
+        'class_label': 'Class 1', 'roll_number': '1', 'admission_number': '', 'voucher_number': 'SAMPLE',
+        'kuickpay_number': '0000000000000' if kuickpay_on else '', 'kuickpay_on': kuickpay_on,
+        'month_label': f"{calendar.month_name[today.month]} {today.year}",
+        'due_date': today.replace(day=due_day_for(school, config)),
+        'lines': lines, 'current_total': current, 'discount': shown_discount, 'previous_unpaid': previous,
+        'paid': paid, 'total_payable': current - shown_discount + previous - paid,
+    }
+
+
+def _note_lines(note, font, size, max_width):
+    """The note on at most two lines."""
+    from reportlab.lib.utils import simpleSplit
+
+    lines = simpleSplit(note, font, size, max_width)
+    return lines if len(lines) <= 2 else [lines[0], ' '.join(lines[1:])]
+
+
 def _money(value):
     return f"{Decimal(value or 0):,.0f}"
 
@@ -239,9 +331,10 @@ def _fit(c, text, font, size, max_width):
     return text + '…'
 
 
-def render_vouchers_pdf(school, vouchers, student_copies_only=False):
+def render_vouchers_pdf(school, vouchers, student_copies_only=False, config=None):
     """student_copies_only: two students per strip (Student copy | Student copy), 6 per page, so a
-    school that keeps its own record elsewhere prints half the paper."""
+    school that keeps its own record elsewhere prints half the paper. config: unsaved settings to try
+    out (the sample voucher) instead of the school's saved ones."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.units import mm
     from reportlab.lib.utils import ImageReader
@@ -250,15 +343,22 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False):
     from core.pdf_branding import school_logo_png
 
     page_w, page_h = A4
-    strips_per_page = 3
-    strip_h = page_h / strips_per_page
     copy_w = page_w / 2
     pad = 5 * mm
 
-    logo = school_logo_png(school)
+    config = voucher_config(config if config is not None else school.finance_config)
+    show = config['voucher_show']
+    logo = school_logo_png(school) if show['logo'] else None
     logo_reader = ImageReader(io.BytesIO(logo[0])) if logo else None
-    bank = voucher_bank_account(school)
-    note = ((getattr(school, 'finance_config', None) or {}).get('voucher_note') or '').strip()
+    accounts = voucher_accounts(school, config)
+    transfer = transfer_line(accounts, config)
+    strips = strips_per_page(accounts)
+    strip_h = page_h / strips
+    roomy = strips == 2
+    # At 3 per page the transfer line only fits with the rows a little closer together.
+    detail_pitch, row_pitch = (3.9, 3.7) if roomy else (3.4, 3.0) if transfer else (3.6, ROW_PITCH)
+    note = (config.get('voucher_note') or '').strip()
+    contact = school_contact_line(school) if show['contact'] else ''
 
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
@@ -286,6 +386,9 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False):
         c.drawString(text_x, y - 3.5 * mm, _fit(c, school.name, 'Helvetica-Bold', name_size, title_w))
         c.setFont('Helvetica', 7)
         c.drawString(text_x, y - 7 * mm, _fit(c, f"Fee Voucher - {v['month_label']}", 'Helvetica', 7, title_w))
+        if contact:
+            c.setFont('Helvetica', 6)
+            c.drawString(text_x, y - 9.9 * mm, _fit(c, contact, 'Helvetica', 6, x + inner_w - text_x))
         c.setFont('Helvetica-Bold', 7)
         c.roundRect(x + inner_w - label_w, y - 5.5 * mm, label_w, 4.5 * mm, 1 * mm)
         c.drawCentredString(x + inner_w - label_w / 2, y - 4.3 * mm, copy_label)
@@ -294,23 +397,25 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False):
         # Student details: two columns
         c.setLineWidth(0.4)
         c.line(x, y, x + inner_w, y)
-        y -= 3.6 * mm
+        y -= detail_pitch * mm
         half = inner_w / 2
         details = [
             ('Voucher #', v['voucher_number'], 'Due date', v['due_date'].strftime('%d %b %Y')),
             ('Student', v['student_name'], 'Class', v['class_label']),
-            ('Father/Guardian', v['parent_name'], 'Roll #', v['roll_number']),
+            ('Father/Guardian' if show['parent_name'] else '', v['parent_name'], 'Roll #', v['roll_number']),
         ]
         for l1, v1, l2, v2 in details:
             c.setFont('Helvetica', 6.5)
-            c.drawString(x, y, f"{l1}:")
+            if l1:
+                c.drawString(x, y, f"{l1}:")
             c.drawString(x + half, y, f"{l2}:")
             c.setFont('Helvetica-Bold', 7)
             off1 = c.stringWidth(f"{l1}: ", 'Helvetica', 6.5)
             off2 = c.stringWidth(f"{l2}: ", 'Helvetica', 6.5)
-            c.drawString(x + off1, y, _fit(c, v1, 'Helvetica-Bold', 7, half - off1 - 2 * mm))
+            if l1:
+                c.drawString(x + off1, y, _fit(c, v1, 'Helvetica-Bold', 7, half - off1 - 2 * mm))
             c.drawString(x + half + off2, y, _fit(c, v2, 'Helvetica-Bold', 7, half - off2))
-            y -= 3.6 * mm
+            y -= detail_pitch * mm
 
         # Fee lines
         y -= 0.6 * mm
@@ -325,9 +430,9 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False):
         for line in v['lines']:
             c.drawString(x + 1 * mm, y, _fit(c, line['label'], 'Helvetica', 7, inner_w - 22 * mm))
             c.drawRightString(x + inner_w - 1 * mm, y, _money(line['amount']))
-            y -= 3.4 * mm
+            y -= row_pitch * mm
         # Fixed space for MAX_LINES keeps every voucher the same shape.
-        y -= 3.4 * mm * (MAX_LINES - len(v['lines']))
+        y -= row_pitch * mm * (MAX_LINES - len(v['lines']))
 
         c.line(x, y + 2.2 * mm, x + inner_w, y + 2.2 * mm)
         totals = [('Current charges', v['current_total'], False)]
@@ -343,65 +448,84 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False):
             c.setFont(font, size)
             c.drawString(x + 1 * mm, y, label)
             c.drawRightString(x + inner_w - 1 * mm, y, _money(amount))
-            y -= 3.4 * mm
+            y -= row_pitch * mm
 
-        # Payment boxes: bank and Kuickpay kept apart so a parent never mixes the two references.
-        box_h = 15 * mm
-        y_box = y - box_h + 0.5 * mm
-        boxes = []
-        if bank:
-            boxes.append(('Pay at bank', [
-                bank.bank_name,
-                f"Title: {bank.account_title}" if bank.account_title else '',
-                f"A/C: {bank.account_number}" if bank.account_number else '',
-                f"IBAN: {bank.iban}" if bank.iban else '',
-            ]))
+        # Payment boxes: each way to pay in its own box, so a parent never mixes the references.
+        kuickpay = None
         if v['kuickpay_number']:
-            boxes.append(('Pay via Kuickpay', [
-                'Kuickpay voucher #',
-                v['kuickpay_number'],
-                'Any bank app, ATM or agent',
-            ]))
+            kuickpay = ['Kuickpay voucher #', v['kuickpay_number'], 'Any bank app, ATM or agent']
         elif v.get('kuickpay_on'):
             # Never a silent blank: the parent would think Kuickpay is not offered at all.
-            boxes.append(('Pay via Kuickpay', [
-                'Kuickpay number not available yet.',
-                'Ask the school office.',
-            ]))
+            kuickpay = ['Kuickpay number not available yet.', 'Ask the school office.']
+        boxes = []
+        if kuickpay:
+            boxes.append(('Pay via Kuickpay', kuickpay, None))
+        for account in accounts:
+            boxes.append((*account_box(account), voucher_qr.saved_text(config, account)))
+        # A line of text, not one more box: there is no room for it.
+        office_line = ' You can also pay at the office.' if boxes and config['print_office_line'] else ''
         if not boxes:
-            boxes.append(('Payment', ['Pay at the school accounts office.']))
+            boxes.append(('Payment', ['Pay at the school accounts office.'], None))
+
         gap = 2 * mm
-        box_w = (inner_w - gap * (len(boxes) - 1)) / len(boxes)
-        for i, (title, rows_) in enumerate(boxes):
-            bx = x + i * (box_w + gap)
+        y_top_box = y + 0.5 * mm
+        if roomy:
+            # One under the other: side by side an IBAN and its QR no longer fit.
+            placed = []
+            for title, rows_, qr in boxes:
+                height = (14 if title == 'Pay via Kuickpay' else 18) * mm
+                placed.append((title, rows_, qr, x, y_top_box - height, inner_w, height))
+                y_top_box -= height + gap
+        else:
+            height = 15 * mm
+            # Kuickpay needs less width, which leaves the account room for its QR beside the IBAN.
+            widths = [inner_w] if len(boxes) == 1 else [32.5 * mm, inner_w - gap - 32.5 * mm]
+            placed, left = [], x
+            for (title, rows_, qr), width in zip(boxes, widths):
+                placed.append((title, rows_, qr, left, y_top_box - height, width, height))
+                left += width + gap
+            y_top_box -= height + gap
+        text_size, text_pitch = (7.5, 3.3 * mm) if roomy else (6.3, 2.6 * mm)
+        for title, rows_, qr, bx, by, box_w, box_h in placed:
             c.setLineWidth(0.5)
-            c.roundRect(bx, y_box, box_w, box_h, 1.2 * mm)
-            ty = y_box + box_h - 3 * mm
-            c.setFont('Helvetica-Bold', 6.8)
-            c.drawString(bx + 1.5 * mm, ty, title)
-            for j, text in enumerate(r for r in rows_ if r):
-                ty -= 2.6 * mm
-                is_number = title == 'Pay via Kuickpay' and j == 1
-                font, size = ('Helvetica-Bold', 8) if is_number else ('Helvetica', 6.3)
+            c.roundRect(bx, by, box_w, box_h, 1.2 * mm)
+            text_w = box_w - 3 * mm
+            if qr:
+                side = box_h - 2 * mm
+                voucher_qr.draw(c, qr, bx + box_w - side - 1 * mm, by + 1 * mm, side)
+                text_w -= side + 1 * mm
+            ty = by + box_h - 3 * mm
+            c.setFont('Helvetica-Bold', text_size + 0.5)
+            c.drawString(bx + 1.5 * mm, ty, _fit(c, title, 'Helvetica-Bold', text_size + 0.5, text_w))
+            for text in rows_:
+                ty -= text_pitch
+                is_number = text == v['kuickpay_number']
+                font, size = ('Helvetica-Bold', text_size + 1.7) if is_number else ('Helvetica', text_size)
                 c.setFont(font, size)
-                c.drawString(bx + 1.5 * mm, ty, _fit(c, text, font, size, box_w - 3 * mm))
+                c.drawString(bx + 1.5 * mm, ty, _fit(c, text, font, size, text_w))
+        if transfer:
+            c.setFont('Helvetica-Bold', 6.5)
+            # y_top_box is already one gap below the boxes.
+            c.drawString(x, y_top_box - 0.7 * mm, _fit(c, transfer, 'Helvetica-Bold', 6.5, inner_w))
 
         # Footer: note + signature
         fy = y_top - strip_h + pad + 1 * mm
         c.setFont('Helvetica-Oblique', 6)
-        if note:
-            c.drawString(x, fy + 3 * mm, _fit(c, note, 'Helvetica-Oblique', 6, inner_w))
+        note_lines = _note_lines(note, 'Helvetica-Oblique', 6, inner_w)
+        for left_below, text in zip(range(len(note_lines) - 1, -1, -1), note_lines):
+            c.drawString(x, fy + (3 + 2.4 * left_below) * mm, _fit(c, text, 'Helvetica-Oblique', 6, inner_w))
         c.setFont('Helvetica', 6.5)
-        c.drawString(x, fy, f"Please pay by {v['due_date'].strftime('%d %b %Y')}.")
-        c.line(x + inner_w - 28 * mm, fy + 0.5 * mm, x + inner_w, fy + 0.5 * mm)
-        c.drawRightString(x + inner_w, fy - 2.5 * mm, 'Signature / Stamp')
+        c.drawString(x, fy, f"Please pay by {v['due_date'].strftime('%d %b %Y')}.{office_line}")
+        if show['signature']:
+            c.line(x + inner_w - 28 * mm, fy + 0.5 * mm, x + inner_w, fy + 0.5 * mm)
+            c.drawRightString(x + inner_w, fy - 2.5 * mm, 'Signature / Stamp')
 
     if student_copies_only:
-        strips = [(a, b) for a, b in zip(vouchers[0::2], vouchers[1::2] + [None])]
+        pairs = [(a, b) for a, b in zip(vouchers[0::2], vouchers[1::2] + [None])]
     else:
-        strips = [(v, v) for v in vouchers]
-    for index, (left, right) in enumerate(strips):
-        slot = index % strips_per_page
+        pairs = [(v, v) for v in vouchers]
+    for index, (left, right) in enumerate(pairs):
+        slot = index % strips
         if index and slot == 0:
             c.showPage()
         y_top = page_h - slot * strip_h
@@ -415,7 +539,7 @@ def render_vouchers_pdf(school, vouchers, student_copies_only=False):
         c.setLineWidth(0.4)
         c.setStrokeGray(0.5)
         c.line(copy_w, y_top - 3 * mm, copy_w, y_top - strip_h + 3 * mm)
-        if slot < strips_per_page - 1:
+        if slot < strips - 1:
             c.line(3 * mm, y_top - strip_h, page_w - 3 * mm, y_top - strip_h)
         c.restoreState()
 

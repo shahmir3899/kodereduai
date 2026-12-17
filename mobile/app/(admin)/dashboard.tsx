@@ -65,7 +65,7 @@ export default function AdminDashboard() {
   { enabled: !year.isLoading });
   // The dashboard bundle has no exam count, so it is one small call of its own.
   const exams = useScopedQuery<number>('upcomingExams', [year.current?.id ?? null], async () =>
-    Number((await examinationsApi.getExams({ kind: 'exam', status: 'SCHEDULED', page_size: 1, academic_year: year.current?.id })).data?.count ?? 0),
+    Number((await examinationsApi.getExams({ kind: 'exam', status: 'SCHEDULED', upcoming: true, page_size: 1, academic_year: year.current?.id })).data?.count ?? 0),
   { enabled: !year.isLoading && isModuleEnabled('examinations'), staleTime: 60_000, retry: false });
   const terms = useScopedQuery('academicTerms', [year.current?.id ?? null], async () =>
     listOf<{ name?: string; start_date?: string; end_date?: string }>((await sessionsApi.getTerms({ academic_year: year.current?.id, page_size: 100 })).data),

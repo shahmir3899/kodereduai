@@ -35,3 +35,11 @@ export function filterPayments(allPayments, classFilter, statusFilter, classList
   }
   return list
 }
+
+/**
+ * The API stores the TOTAL received on a fee, not each instalment, so a payment is sent as what was
+ * already paid plus what is received now. Sending only the new amount wiped the earlier instalment.
+ */
+export function totalAfterPayment(payment, amountNow) {
+  return Math.round((Number(payment?.amount_paid || 0) + Number(amountNow || 0)) * 100) / 100
+}

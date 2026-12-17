@@ -583,12 +583,14 @@ class HasSchoolAccess(permissions.BasePermission):
         # Ensure tenant_schools is populated (handles JWT auth timing)
         tenant_schools = ensure_tenant_schools(request)
 
-        # Check if school_id is in the request
+        # Check if school_id is in the request. A JSON body of `null` (axios post(url, null)) parses to
+        # None: the web and phone call voucher_numbers that way, and every school admin got a 500.
+        data = request.data if request.data is not None else {}
         school_id = (
             view.kwargs.get('school_id') or
             request.query_params.get('school_id') or
-            request.data.get('school_id') or
-            request.data.get('school')
+            data.get('school_id') or
+            data.get('school')
         )
 
         if school_id:

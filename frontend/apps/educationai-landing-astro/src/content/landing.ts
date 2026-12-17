@@ -155,6 +155,7 @@ export const landingContent = {
           'Automated due-date alerts via SMS / app',
           'Class-wise collection summary dashboard',
           'Kuickpay number on every voucher, payments posted automatically',
+          'Choose how parents pay: Kuickpay, bank transfer or wallet, with QR code',
         ],
         image: '/screens/fees-desktop.webp',
         imageMobile: '/screens/fees-mobile.webp',

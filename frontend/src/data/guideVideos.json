@@ -568,12 +568,62 @@
       ],
       "module": "examinations",
       "seconds": {
-        "en": 288,
-        "ur": 288
+        "en": 309,
+        "ur": 309
       },
       "mobile": {
-        "en": 349,
-        "ur": 349
+        "en": 328,
+        "ur": 328
+      }
+    },
+    {
+      "id": "ch6-upload-word-paper",
+      "status": "ready",
+      "title": {
+        "en": "Upload a Ready Paper (Word or PDF)",
+        "ur": "تیار پرچہ اپ لوڈ کرنا"
+      },
+      "section": "6.10b",
+      "chapter": 6,
+      "roles": [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "MANAGER",
+        "TEACHER"
+      ],
+      "module": "examinations",
+      "seconds": {
+        "en": 235,
+        "ur": 235
+      },
+      "mobile": {
+        "en": 253,
+        "ur": 255
+      }
+    },
+    {
+      "id": "ch6-worksheets",
+      "status": "ready",
+      "title": {
+        "en": "Worksheets",
+        "ur": "ورک شیٹ بنانا"
+      },
+      "section": "6.11",
+      "chapter": 6,
+      "roles": [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "MANAGER",
+        "TEACHER"
+      ],
+      "module": "examinations",
+      "seconds": {
+        "en": 564,
+        "ur": 564
+      },
+      "mobile": {
+        "en": 595,
+        "ur": 595
       }
     },
     {

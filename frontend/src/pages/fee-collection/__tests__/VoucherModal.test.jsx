@@ -7,7 +7,6 @@ import { financeApi } from '../../../services/api'
 vi.mock('../../../services/api', () => ({
   financeApi: {
     getVoucherSettings: vi.fn(),
-    updateVoucherSettings: vi.fn(),
     downloadFeeVouchers: vi.fn(),
     previewFeeVouchers: vi.fn(),
     issueVoucherNumbers: vi.fn(),
@@ -17,8 +16,14 @@ vi.mock('../../../services/api', () => ({
 const previewData = (missing = 0) => ({ data: { count: 2, vouchers: [], school_name: 'S', kuickpay: { enabled: true, missing_numbers: missing, not_payable: [] } } })
 
 const settings = {
-  due_day: 10, voucher_bank_account_id: null, voucher_note: '', kuickpay_enabled: false,
+  due_day: 10, voucher_bank_account_ids: [], voucher_note: '', kuickpay_enabled: false,
   bank_accounts: [{ id: 3, name: 'HBL', account_number: '1234' }],
+}
+
+// The buttons wait for the school's settings, so a print never starts with the wrong copies.
+const clickReady = async (name) => {
+  await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name }))
 }
 
 describe('VoucherModal', () => {
@@ -38,7 +43,7 @@ describe('VoucherModal', () => {
     )
     expect(screen.getByText('2 selected')).toBeInTheDocument()
     await waitFor(() => expect(financeApi.getVoucherSettings).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await clickReady('Download PDF')
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     // due_date is added too (school due day, or a week from today once it has passed).
     expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({
@@ -54,7 +59,7 @@ describe('VoucherModal', () => {
     )
     await waitFor(() => expect(financeApi.getVoucherSettings).toHaveBeenCalled())
     fireEvent.change(screen.getByLabelText('Voucher month'), { target: { value: '12' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await clickReady('Download PDF')
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(financeApi.previewFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026 }))
     expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026 }))
@@ -67,7 +72,8 @@ describe('VoucherModal', () => {
       <VoucherModal open onClose={onClose} month={12} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
     )
     await waitFor(() => expect(financeApi.getVoucherSettings).toHaveBeenCalled())
-    fireEvent.click(screen.getByRole('button', { name: 'Student copies only' }))
+    fireEvent.change(screen.getByLabelText('Copies'), { target: { value: 'student' } })
+    await clickReady('Download PDF')
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, copies: 'student' }))
   })
@@ -82,7 +88,7 @@ describe('VoucherModal', () => {
     renderWithProviders(
       <VoucherModal open onClose={onClose} month={12} year={2026} studentIds={null} scopeParams={{ class_id: 8 }} scopeLabel="Class 5" canEditSettings />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await clickReady('Download PDF')
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(financeApi.issueVoucherNumbers).toHaveBeenCalledTimes(2)
     expect(financeApi.issueVoucherNumbers).toHaveBeenCalledWith(expect.objectContaining({ month: 12, year: 2026, class_id: 8 }))
@@ -97,7 +103,7 @@ describe('VoucherModal', () => {
     renderWithProviders(
       <VoucherModal open onClose={vi.fn()} month={12} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    await clickReady('Preview')
     expect(await screen.findByText(/bill is paused/)).toBeInTheDocument()
     expect(screen.getByText(/part of the fee was paid in cash/)).toBeInTheDocument()
     expect(financeApi.issueVoucherNumbers).toHaveBeenCalledTimes(1)
@@ -108,39 +114,60 @@ describe('VoucherModal', () => {
     renderWithProviders(
       <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All Classes" canEditSettings />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await clickReady('Download PDF')
     expect(await screen.findByText(/nobody in this list owes anything/)).toBeInTheDocument()
   })
 
-  it('saves a new due day before printing', async () => {
-    financeApi.updateVoucherSettings.mockResolvedValue({ data: { ...settings, due_day: 15 } })
+  it('starts from the school defaults, which can be changed for one print', async () => {
+    financeApi.getVoucherSettings.mockResolvedValue({ data: { ...settings, default_copies: 'student', default_only_unpaid: false } })
+    financeApi.downloadFeeVouchers.mockResolvedValue({ data: new Blob(['%PDF']), headers: { 'x-voucher-count': '2' } })
+    const onClose = vi.fn()
+    renderWithProviders(
+      <VoucherModal open onClose={onClose} month={12} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
+    )
+    await waitFor(() => expect(screen.getByLabelText('Copies')).toHaveValue('student'))
+    fireEvent.click(screen.getByLabelText('Only students who still owe money'))
+    await clickReady('Download PDF')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(financeApi.downloadFeeVouchers).toHaveBeenCalledWith(expect.objectContaining({ copies: 'student', only_unpaid: 1 }))
+  })
+
+  it('sums up what prints and links an admin to Settings', async () => {
+    financeApi.getVoucherSettings.mockResolvedValue({ data: {
+      ...settings, kuickpay_enabled: true, voucher_bank_account_ids: [3, 4], voucher_note: 'Pay early', print_office_line: true,
+      transfer_proof_number: '0300 1234567', strips_per_page: 2,
+      bank_accounts: [...settings.bank_accounts, { id: 4, name: 'Office', bank_name: 'Easypaisa', account_number: '0345', qr: ['1'] }],
+    } })
     renderWithProviders(
       <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
     )
-    const dueDay = await screen.findByLabelText('Due day of the month')
-    await waitFor(() => expect(dueDay).toHaveValue('10'))
-    fireEvent.change(dueDay, { target: { value: '15' } })
-    expect(screen.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-    await waitFor(() => expect(financeApi.updateVoucherSettings).toHaveBeenCalledWith({
-      due_day: 15, voucher_bank_account_id: null, voucher_note: '',
-    }))
+    expect(await screen.findByText('Kuickpay number')).toBeInTheDocument()
+    expect(screen.getByText('Bank transfer: HBL (1234)')).toBeInTheDocument()
+    expect(screen.getByText('Easypaisa: Office (0345), with QR code')).toBeInTheDocument()
+    expect(screen.getByText('Transfer screenshots go to 0300 1234567')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Student copies only (4 students per A4 page)' })).toBeInTheDocument()
+    expect(screen.getByText('Note: Pay early')).toBeInTheDocument()
+    expect(screen.getByText(/You can also pay at the office/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Change in Settings' })).toHaveAttribute('href', '/settings?tab=finance')
   })
 
-  it('locks the bank account and says why while Kuickpay hides bank details', async () => {
-    financeApi.getVoucherSettings.mockResolvedValue({ data: { ...settings, kuickpay_enabled: true, bank_details_locked: true } })
-    renderWithProviders(
-      <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings />,
-    )
-    expect(await screen.findByText(/Bank details are hidden while Kuickpay is on/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Bank account printed')).toBeDisabled()
-    expect(screen.getByLabelText('Due day of the month')).not.toBeDisabled()
-  })
-
-  it('settings are read-only for non-admins', async () => {
+  it('says vouchers point to the office when no other way to pay prints', async () => {
+    financeApi.getVoucherSettings.mockResolvedValue({ data: { ...settings, kuickpay_enabled: true, print_kuickpay: false, print_office_line: true } })
     renderWithProviders(
       <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings={false} />,
     )
-    expect(await screen.findByLabelText('Due day of the month')).toBeDisabled()
+    expect(await screen.findByText('Pay at the school accounts office')).toBeInTheDocument()
+    expect(screen.queryByText('Kuickpay number')).not.toBeInTheDocument()
+    expect(screen.queryByText(/You can also pay/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Change in Settings' })).not.toBeInTheDocument()
+  })
+
+  it('works for a teacher, who only gets the due day and print defaults', async () => {
+    financeApi.getVoucherSettings.mockResolvedValue({ data: { due_day: 10, default_copies: 'both', default_only_unpaid: true } })
+    renderWithProviders(
+      <VoucherModal open onClose={vi.fn()} month={11} year={2026} studentIds={null} scopeParams={{}} scopeLabel="All" canEditSettings={false} />,
+    )
+    expect(await screen.findByText(/set by the school admin/)).toBeInTheDocument()
+    expect(screen.queryByText('Pay at the school accounts office')).not.toBeInTheDocument()
   })
 })

@@ -29,7 +29,7 @@ export default function BulkActionsBar({ selectedCount, onBulkUpdate, onPayFull,
         {showUpdateConfirm ? (
           <>
             <span className="text-xs text-blue-700">
-              Set {Number(bulkAmount).toLocaleString()} via {selectedMethodLabel} to {selectedAccountName}?
+              Set total received to {Number(bulkAmount).toLocaleString()} via {selectedMethodLabel} to {selectedAccountName}?
             </span>
             <button
               onClick={() => {
@@ -54,7 +54,8 @@ export default function BulkActionsBar({ selectedCount, onBulkUpdate, onPayFull,
             <input
               type="number"
               step="0.01"
-              placeholder="Paid amount"
+              placeholder="Total received"
+              title="The total received on each selected fee, including earlier payments"
               value={bulkAmount}
               onChange={(e) => setBulkAmount(e.target.value)}
               className="input-field text-sm w-28 py-1"

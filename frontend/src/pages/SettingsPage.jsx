@@ -15,6 +15,7 @@ import { useToast } from '../components/Toast'
 import Spinner from '../components/ui/Spinner'
 import Button from '../components/ui/Button'
 import ResetPasswordModal from './settings/ResetPasswordModal'
+import FinanceSettingsTab from './settings/FinanceSettingsTab'
 import { useEscapeKey } from '../hooks/useEscapeKey'
 import { usePasswordPolicy } from '../hooks/usePasswordPolicy'
 import { RecordCard, CardGrid, ViewToggle } from '../components/cards'
@@ -22,11 +23,12 @@ import { useViewPreference } from '../hooks/useViewPreference'
 
 export default function SettingsPage() {
   const queryClient = useQueryClient()
-  const { isSchoolAdmin, isSuperAdmin, getAllowableRoles, refreshUser, roleConfig } = useAuth()
+  const { isSchoolAdmin, isSuperAdmin, getAllowableRoles, refreshUser, roleConfig, isModuleEnabled } = useAuth()
   const { confirm, ConfirmModalRoot } = useConfirmModal()
   const { showError, showSuccess } = useToast()
   const { validate: validatePassword } = usePasswordPolicy()
   const canManageUsers = isSchoolAdmin && !isSuperAdmin
+  const canManageFinanceSettings = isSchoolAdmin && isModuleEnabled('finance')
   const [searchParams, setSearchParams] = useSearchParams()
   const [view, setView] = useViewPreference('settings-users')
 
@@ -34,6 +36,7 @@ export default function SettingsPage() {
     const tab = searchParams.get('tab')
     if (tab === 'profile') return 'profile'
     if (tab === 'users' && canManageUsers) return 'users'
+    if (tab === 'finance' && canManageFinanceSettings) return 'finance'
     return 'profile'
   }
   const initialTab = getInitialTab()
@@ -41,7 +44,7 @@ export default function SettingsPage() {
 
   const handleTabChange = (tab) => {
     setActiveTab(tab)
-    if (['profile', 'users'].includes(tab)) {
+    if (['profile', 'users', 'finance'].includes(tab)) {
       setSearchParams({ tab })
     } else {
       setSearchParams({})
@@ -306,8 +309,22 @@ export default function SettingsPage() {
               Users
             </button>
           )}
+          {canManageFinanceSettings && (
+            <button
+              onClick={() => handleTabChange('finance')}
+              className={`py-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap ${
+                activeTab === 'finance'
+                  ? 'border-primary-600 text-primary-600'
+                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+              }`}
+            >
+              Finance
+            </button>
+          )}
         </nav>
       </div>
+
+      {activeTab === 'finance' && canManageFinanceSettings && <FinanceSettingsTab />}
 
       {/* School Profile Tab */}
       {activeTab === 'profile' && (

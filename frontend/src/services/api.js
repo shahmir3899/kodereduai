@@ -403,6 +403,16 @@ export const financeApi = {
   issueVoucherNumbers: (params) => api.post('/api/finance/fee-payments/voucher_numbers/', null, { params }),
   getVoucherSettings: () => api.get('/api/finance/voucher-settings/'),
   updateVoucherSettings: (data) => api.put('/api/finance/voucher-settings/', data),
+  // A made-up voucher drawn by the real printer code with these (unsaved) settings.
+  downloadSampleVoucher: (data) => api.post('/api/finance/voucher-settings/sample/', data, { responseType: 'blob' }),
+  // The server reads the QR code in the picture; the picture itself is not kept.
+  uploadVoucherQr: (account, file) => {
+    const data = new FormData()
+    data.append('account', account)
+    data.append('image', file)
+    return api.post('/api/finance/voucher-settings/qr/', data, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
+  removeVoucherQr: (account) => api.delete('/api/finance/voucher-settings/qr/', { params: { account } }),
   getMonthlySummaryAll: (params) => api.get('/api/finance/fee-payments/monthly_summary_all/', { params }),
   getFeeSummary: (params) => api.get('/api/finance/fee-payments/fee_summary/', { params }),
   deleteFeePayment: (id) => api.delete(`/api/finance/fee-payments/${id}/`),

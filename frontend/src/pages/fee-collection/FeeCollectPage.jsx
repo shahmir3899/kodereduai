@@ -7,6 +7,7 @@ import { useAcademicYear } from '../../contexts/AcademicYearContext'
 import { useSessionClasses } from '../../hooks/useSessionClasses'
 import { useFeeCollection } from './useFeeCollection'
 import FeeFilters from './FeeFilters'
+import { totalAfterPayment } from './feeUtils'
 import FeeSummaryCards from './FeeSummaryCards'
 import FeeTable from './FeeTable'
 import BulkActionsBar from './BulkActionsBar'
@@ -142,10 +143,14 @@ export default function FeeCollectPage() {
       showWarning('Please select an account')
       return
     }
+    const { receipt_number, notes, ...rest } = paymentForm
     const formData = {
-      ...paymentForm,
-      amount_paid: parseFloat(paymentForm.amount_paid),
+      ...rest,
+      amount_paid: totalAfterPayment(showPaymentModal, paymentForm.amount_paid),
       account: parseInt(paymentForm.account),
+      // Left blank on a second instalment: keep the first one's receipt number and notes.
+      ...(receipt_number.trim() && { receipt_number: receipt_number.trim() }),
+      ...(notes.trim() && { notes: notes.trim() }),
     }
     data.paymentMutation.mutate({ id: showPaymentModal.id, data: formData }, {
       onSuccess: () => {

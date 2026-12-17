@@ -16,6 +16,20 @@ function Pill({ ok, yes = 'Yes', no = 'No' }) {
   )
 }
 
+// One word per school for whether its parents can pay by Kuickpay, else what is in the way (the server decides).
+const STATUS = {
+  LIVE: ['Live', 'bg-green-100 text-green-700'],
+  SCHOOL_OFF: ['School off', 'bg-gray-100 text-gray-600'],
+  BILLER_OFF: ['Biller off', 'bg-amber-100 text-amber-800'],
+  SERVER_OFF: ['Server off', 'bg-amber-100 text-amber-800'],
+  DETAILS_MISSING: ['Details missing', 'bg-red-100 text-red-700'],
+}
+
+function SchoolStatus({ status }) {
+  const [label, tone] = STATUS[status] || [status || 'Unknown', 'bg-gray-100 text-gray-600']
+  return <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${tone}`}>{label}</span>
+}
+
 function Table({ head, rows, empty }) {
   if (!rows.length) return <p className="text-sm text-gray-500">{empty}</p>
   return (
@@ -152,11 +166,10 @@ export default function KuickpayTab() {
                   key={m.id}
                   title={m.school}
                   meta={m.biller}
-                  status={<Pill ok={m.is_enabled} yes="Enabled" no="Not enabled" />}
+                  status={<SchoolStatus status={m.status} />}
                   fields={[
-                    { label: 'Settlement account', value: m.settlement_account },
+                    { label: 'Account for Kuickpay money', value: m.settlement_account },
                     { label: 'Due day', value: m.due_day },
-                    { label: 'Bank details on vouchers', value: m.allow_voucher_bank_details ? 'Allowed' : 'Hidden' },
                   ]}
                   actions={[{ label: 'Edit', tone: 'info', onClick: () => setMappingForm(m) }]}
                 >
@@ -168,12 +181,12 @@ export default function KuickpayTab() {
           table={(
             <Table
               empty={mappingsEmpty}
-              head={['School', 'Biller', 'Settlement account', 'Due day', 'Bank on vouchers', 'Enabled', '']}
-              rows={mappings.map((m) => [m.school, m.biller, m.settlement_account, m.due_day, m.allow_voucher_bank_details ? 'Allowed' : 'Hidden', <Pill key={m.id} ok={m.is_enabled} />, <RowActions key={`e${m.id}`}><EditButton onClick={() => setMappingForm(m)} /><EnableControl kind="mapping" item={m} confirm={confirm} billerOff={billerOff(m)} /></RowActions>])}
+              head={['School', 'Status', 'Biller', 'Account for Kuickpay money', 'Due day', '']}
+              rows={mappings.map((m) => [m.school, <SchoolStatus key={m.id} status={m.status} />, m.biller, m.settlement_account, m.due_day, <RowActions key={`e${m.id}`}><EditButton onClick={() => setMappingForm(m)} /><EnableControl kind="mapping" item={m} confirm={confirm} billerOff={billerOff(m)} /></RowActions>])}
             />
           )}
         />
-        <p className="text-xs text-gray-500 mt-3">A school can go live once it has a contact email (up to 30 characters) and a phone starting 92 or 03. Its biller must be enabled too.</p>
+        <p className="text-xs text-gray-500 mt-3">A school can go live once it has a contact email (up to 30 characters) and a phone starting 92 or 03. Its biller must be enabled too. "Details missing" means the contact or the account for Kuickpay money still needs fixing.</p>
       </div>
 
       <div className="card">

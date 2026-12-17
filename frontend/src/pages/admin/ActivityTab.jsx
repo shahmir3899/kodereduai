@@ -15,7 +15,33 @@ const ACTION_META = {
   delete: { label: 'Deleted', color: 'bg-red-500' },
   bulk_reassign_org: { label: 'Reassigned Organization', color: 'bg-purple-500' },
   reset_password_set: { label: 'Password Reset', color: 'bg-blue-500' },
+  voucher_settings_update: { label: 'Voucher settings changed', color: 'bg-blue-500' },
   reset_password_email: { label: 'Reset Email Sent', color: 'bg-blue-500' },
+}
+
+// What a logged change looks like to a person; settings not named here show their own name.
+const SETTING_LABEL = {
+  due_day: 'Due day', voucher_bank_account_ids: 'Accounts printed', transfer_proof_number: 'Number for transfer screenshots', voucher_note: 'Note',
+  print_kuickpay: 'Kuickpay number printed', print_office_line: 'Pay at the office line',
+  default_copies: 'Copies', default_only_unpaid: 'Only unpaid students',
+  'voucher_show.logo': 'Logo', 'voucher_show.contact': 'Phone and address', 'voucher_show.parent_name': 'Father/guardian name',
+  'voucher_show.discount': 'Discount line', 'voucher_show.signature': 'Signature line',
+}
+const shown = (v) => (v === true ? 'on' : v === false ? 'off' : v === null || v === undefined || v === '' ? 'none' : String(v))
+
+// Only { setting: [old, new] } logs are listed; a few older actions keep another shape under `changes`.
+function changeLines(entry) {
+  const changes = entry.metadata?.changes
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) return []
+  return Object.entries(changes)
+    .filter(([, v]) => Array.isArray(v) && v.length === 2 && v.every((x) => x === null || typeof x !== 'object'))
+    .map(([key, [from, to]]) => `${SETTING_LABEL[key] || key.replace(/_/g, ' ')}: ${shown(from)} → ${shown(to)}`)
+}
+
+function Changes({ entry }) {
+  const lines = changeLines(entry)
+  if (!lines.length) return null
+  return <ul className="mt-1 text-xs text-gray-500">{lines.map((line) => <li key={line} className="break-words">{line}</li>)}</ul>
 }
 
 const actionLabel = (action) => (ACTION_META[action]?.label || action.replace(/_/g, ' '))
@@ -23,6 +49,7 @@ const actionLabel = (action) => (ACTION_META[action]?.label || action.replace(/_
 const CSV_COLUMNS = [
   ['When', (e) => e.created_at], ['Action', (e) => actionLabel(e.action)], ['Target type', (e) => e.target_type],
   ['Target', (e) => e.target_repr], ['Admin', (e) => e.actor_username || 'system'],
+  ['Changes', (e) => changeLines(e).join('; ')],
 ]
 
 function ActionBadge({ action }) {
@@ -73,7 +100,9 @@ export default function ActivityTab() {
                     { label: 'Admin', value: entry.actor_username || 'system' },
                     { label: 'When', value: new Date(entry.created_at).toLocaleString() },
                   ]}
-                />
+                >
+                  <Changes entry={entry} />
+                </RecordCard>
               ))}
             </CardGrid>
           ) : (
@@ -88,6 +117,7 @@ export default function ActivityTab() {
                       <td className="px-4 py-3 text-sm font-medium text-gray-900"><ActionBadge action={entry.action} /></td>
                       <td className="px-4 py-3 text-sm text-gray-500">
                         <span className="text-gray-700">{entry.target_type}</span> — {entry.target_repr}
+                        <Changes entry={entry} />
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">{entry.actor_username || 'system'}</td>
                       <td className="px-4 py-3 text-sm text-gray-500">{new Date(entry.created_at).toLocaleString()}</td>

@@ -133,7 +133,7 @@ Refused deletes: a DELETE that would erase history answers **409** with `{detail
 ## Finance
 | Method | URL | Params |
 |--------|-----|--------|
-| GET/POST | /api/finance/accounts/ | |
+| GET/POST | /api/finance/accounts/ | POST returns the new account's `id` |
 | GET/PUT/DELETE | /api/finance/accounts/{id}/ | |
 | GET | /api/finance/accounts/balances/ | |
 | GET | /api/finance/accounts/balances_all/ | |
@@ -178,12 +178,15 @@ Refused deletes: a DELETE that would erase history answers **409** with `{detail
 | POST | /api/finance/fee-predictor/ | Fee prediction |
 | GET | /api/finance/fee-breakdown/{student_id}/ | |
 | GET | /api/finance/siblings/{student_id}/ | Sibling detection |
-| GET | /api/finance/kuickpay-status/ | Super admin only. Kuickpay settings (present/absent, never values), billers, school mappings, recent payments and callbacks, `check_digit_schemes` |
+| GET | /api/finance/kuickpay-status/ | Super admin only. Kuickpay settings (present/absent, never values), billers, school mappings (each with `status`: LIVE, SCHOOL_OFF, BILLER_OFF, SERVER_OFF or DETAILS_MISSING), recent payments and callbacks, `check_digit_schemes` |
 | POST, PATCH | /api/finance/kuickpay-admin/billers/[{id}/] | Super admin only. name, prefix (digits, max 5), mode, consumer_number_length (max 18), check_digit_scheme, institution_id, credentials_key. Prefix/mode/length/scheme locked once the biller has bills. `is_enabled` read-only here (use set-enabled). No delete. Logged to the activity log |
-| POST, PATCH | /api/finance/kuickpay-admin/mappings/[{id}/] | Super admin only. school (create only), biller (when the school has open bills, `current_bills: keep|reissue` is required: keep their numbers, or reissue untouched ones from the new biller now), settlement_account (school's own Bank account, via `KuickpaySchoolMapping.clean()`), due_day 1-28, allow_voucher_bank_details (default false: while the mapping is on, vouchers print no bank box). `is_enabled` read-only here (use set-enabled). No delete. Logged |
+| POST, PATCH | /api/finance/kuickpay-admin/mappings/[{id}/] | Super admin only. school (create only), biller (when the school has open bills, `current_bills: keep|reissue` is required: keep their numbers, or reissue untouched ones from the new biller now), settlement_account (school's own Bank account, via `KuickpaySchoolMapping.clean()`), due_day 1-28. What vouchers print is the school's own choice (`voucher-settings/`). `is_enabled` read-only here (use set-enabled). No delete. Logged. `due_day` is also saved on the school; left out of a create, the school's own day is used |
 | POST | /api/finance/kuickpay-admin/{billers,mappings}/{id}/set-enabled/ | Super admin only. Body `{enabled: bool}`. Switching on runs go-live checks (biller: length/format; PROD also integration on, credentials + amount unit set, HTTPS required; mapping: `KuickpaySchoolMapping.clean()`), else 400 `{problems: [...]}`. Switching off is never blocked. Logged |
 | GET | /api/finance/kuickpay-admin/mappings/{id}/switch-preview/ | Super admin only. `{open_bills, untouched, with_payment}` for the school, shown before a biller switch |
 | GET | /api/finance/kuickpay-admin/bank-accounts/?school={id} | Super admin only. That school's active Bank accounts, for the mapping form |
+| GET, PUT | /api/finance/voucher-settings/ | Fee voucher settings: `due_day` (1-28, also saved on the Kuickpay mapping), `voucher_bank_account_ids` (up to 2 active Bank accounts; a wallet is one whose `bank_name` is Easypaisa or JazzCash), `transfer_proof_number` (needed before an account can be added), `voucher_note` (max 150), `print_kuickpay`, `print_office_line`, `voucher_show: {logo, contact, parent_name, discount, signature}` (may be partial), `default_copies` (`both`/`student`), `default_only_unpaid`. Finance roles read, admin/principal write; real changes are logged. Read also returns `bank_accounts` (each with `qr`: rows of `1`/`0` or null, `qr_outdated`, `receives_kuickpay`), `strips_per_page` (3, or 2 with two accounts), `kuickpay_enabled`, `contact_line` and `last_change: {at, by}`. For older phone apps: `voucher_bank_account_id` (the first one, also accepted) and `bank_details_locked` (always false). A teacher reads only `due_day`, `strips_per_page` and the two defaults |
+| POST | /api/finance/voucher-settings/sample/ | Admin/principal. PDF of one made-up voucher drawn with the settings sent (same fields as the PUT), over the saved ones. Saves nothing |
+| POST, DELETE | /api/finance/voucher-settings/qr/ | Admin/principal. POST multipart `{account, image}`: reads the QR code in the picture and keeps only its content; 400 when none is readable or it holds another account's IBAN. DELETE `?account=`: removes it. Both return the voucher settings. A code stops printing when the account's number or IBAN changes |
 
 **NOTE:** Gateway config is at `/api/finance/gateway-config/` NOT `/api/finance/payment-gateways/`.
 
@@ -299,7 +302,7 @@ Calendar entries accept `session_class_ids` (sections; preferred over `class_ids
 | GET | /api/examinations/paper-parts/ | | Question Parts: every part kind with its fields, the picker groups and the built-in designs: the 20 old types' plus 29 made only of parts (`"new": true`, Phases 5 and 6) (`paper_blocks/parts.py`, `designs.py`) |
 | GET/POST | /api/examinations/question-designs/ | | Designs saved for the whole school (parts, content removed). POST: any teacher; body {name, parts, based_on} |
 | PATCH/DELETE | /api/examinations/question-designs/{id}/ | | Rename / delete: the teacher who saved it, or an admin / principal |
-| GET/POST | /api/examinations/exams/ | academic_year, exam_type, kind (`exam`/`test`), ungrouped, schedule_published, include_marks_status | POST auto-creates ExamSubjects from class's assigned subjects. Create/update refuse `status` to or from `PUBLISHED` (400): use announce/unpublish results. `marks_entered_count` counts only marks of students in the expected roster (active enrollment, admitted by the exam's last day) |
+| GET/POST | /api/examinations/exams/ | academic_year, exam_type, kind (`exam`/`test`), upcoming (`true`: still `SCHEDULED` and starting after today on the school's date, or undated), ungrouped, schedule_published, include_marks_status | POST auto-creates ExamSubjects from class's assigned subjects. Create/update refuse `status` to or from `PUBLISHED` (400): use announce/unpublish results. `marks_entered_count` counts only marks of students in the expected roster (active enrollment, admitted by the exam's last day) |
 | POST | /api/examinations/exams/{id}/publish/ | | |
 | POST | /api/examinations/exams/{id}/clear_marks/ | | School admin / principal only. Body: `{confirm_name}`, which must equal the exam name exactly (400 otherwise). Removes every mark of the exam, logs `clear_marks` in the admin log, returns `{marks_removed}`. The way to free an exam with marks for DELETE (409 until then) |
 | POST | /api/examinations/exams/{id}/generate-comments/ | | Generate AI report card comments. Body: {force: bool}. force=true regenerates all |

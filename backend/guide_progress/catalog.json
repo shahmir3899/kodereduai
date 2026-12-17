@@ -291,6 +291,28 @@
       ]
     },
     {
+      "id": "ch6-upload-word-paper",
+      "section": "6.10b",
+      "module": "examinations",
+      "roles": [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "MANAGER",
+        "TEACHER"
+      ]
+    },
+    {
+      "id": "ch6-worksheets",
+      "section": "6.11",
+      "module": "examinations",
+      "roles": [
+        "SCHOOL_ADMIN",
+        "PRINCIPAL",
+        "MANAGER",
+        "TEACHER"
+      ]
+    },
+    {
       "id": "ch6-curriculum-coverage",
       "section": "6.12",
       "module": "examinations",

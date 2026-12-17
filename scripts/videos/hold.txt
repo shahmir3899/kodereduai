@@ -1,0 +1,2 @@
+# Videos that must NOT be uploaded yet. One per line: the start of the file name.
+# Example (without the #):  ch9-fee-collection

@@ -2,13 +2,14 @@
 
 Status: **approved 2026-12-14 with all four format proposals (short guide videos + long demo linked as "Full
 walkthrough"; Word upload as its own topic 6.10b; English first, Urdu after approval; desktop + phone). R1 (Paper Builder)
-done 2026-12-15, not committed and not uploaded; next = R2.** Paper and worksheet videos have **no time limit** (user, 2026-12-15):
+done again with the new voice timing 2026-12-17, R2 (Worksheets, Upload a ready paper) done 2026-12-16; both not
+committed and not uploaded. Next = R3 (Fees), then R8 (Exams).** Paper and worksheet videos have **no time limit** (user, 2026-12-15):
 never trim them for length.
 
 **Voice timing (user, 2026-12-15):** voice and action start together, the next step waits for the slower one, and many small
 steps make one video (the default in the web-demo-video skill since 2026-12-15, `style.sync: "together"`; example `docs/media/_authoring/sync_sample.py`). All
-new takes use it. R1 was recorded the old way (up to 44 s of silence after a line), so **R1 is to be re-recorded after R2; do
-not upload the current R1 files.** Of 79 saved takes, 29 have a silence over 15 s: fix those when their batch comes up.
+new takes use it. R1 was first recorded the old way (up to 44 s of silence after a line) and recorded again on 2026-12-17: **the
+R1 files in `media/guide` are the new ones and may be uploaded.** Of 79 saved takes, 29 have a silence over 15 s: fix those when their batch comes up.
 
 Why: the 79 published guide videos were recorded 2026-10-24 (desktop) and 2026-10-26 to 11-03 (phone). Since then
 117 commits and a large uncommitted tree changed several pages the videos show. Paper Builder, Worksheets and Word
@@ -51,7 +52,11 @@ English takes (desktop + phone), user approves, Urdu render, publish to `media/g
 Scenario: start from `docs/media/_authoring/paper-builder-pg-math-v3.json`, cut to the guide length.
 Seed: `seed_paper_demo.py`. Recording: `start_recording.sh` + `run_both.sh`.
 
-**Done 2026-12-15.** Desktop 4:48, phone 5:49, English and Urdu, in `media/guide` under the same names. New scenario
+**Done again 2026-12-17 (new voice timing).** Desktop 5:09, phone 5:28, English and Urdu, over the same 12 files in
+`media/guide`. 65 small steps, longest silence 5.2 s. Lines: `docs/media/_authoring/R1B-PLAN.md` (the scenario reads them
+from there); actions: `r1b_scenarios.py`. The guide text did not change.
+
+**First take 2026-12-15 (replaced).** Desktop 4:48, phone 5:49, English and Urdu, in `media/guide` under the same names. New scenario
 `guide-paper-builder` in `make_videos.py` (the v3 scenario above was not reused). Guide steps 1, 2 and 12 reworded.
 "Full walkthrough": the link is built (`walkthrough: {file, seconds}` in `guideVideos.json`) but not used, because the long
 demo shows a real school's name and question forms from before 2026-12-07.
@@ -65,7 +70,19 @@ the phone videos until 2026-12-15 (fixed in the web-demo-video skill). Older pho
 | `ch6-worksheets` (new) | 6.11 | Topic has no video. Base: `worksheets-maths-english.json` (12-08), shortened. |
 | `ch6-upload-word-paper` (new) | 6.10b (new topic, decision 2) | The 12-07 demo shows one file only; bulk upload of several papers was added 12-08 (`WordPaperPage.jsx`). Re-take with several files. |
 
-New ids need `guide_meta.py` (creates `planned` entries), then `ready` after publish, then a rebuild of both apps.
+**Done 2026-12-16.** English and Urdu, desktop and phone, in `media/guide` (24 files): Worksheets 9:24 desktop, 9:55 phone;
+Upload a ready paper 3:55 desktop, 4:13 phone (Urdu 4:15), three files uploaded together. First batch with the voice and action
+together. New topic 6.10b written; entries in `guideVideos.json`, `backend/guide_progress/catalog.json` and `userGuide.json`. Scenarios:
+`docs/media/_authoring/r2_scenarios.py`; publish: `publish_r2.py`. Guide tests pass.
+
+To go live: upload the 24 files, then deploy the web app AND the backend (the catalog counts progress), and rebuild the landing.
+
+Desktop English uses the PC voice (Zira), as in every desktop guide video; phone English uses Aria (user kept this, 2026-12-16).
+
+Found in the app, not fixed: in "Plan the structure first" > Add questions, searching between choices adds only the types that match
+the last search ("Add 3 rows" adds fewer); the same picker says "No question type matches" under a design it found.
+
+Traps: full list in `docs/media/_authoring/PROMPT-R3.md`.
 
 ### R3 - Fees (re-record)
 | Id | Section | Why |
@@ -146,4 +163,4 @@ Upload changed files to `m3d1a.educationai.pk/guide/` (same names; browsers may 
 New ids: upload, then rebuild and deploy the main app (and the landing if it lists them). Nothing pushed without approval.
 
 ## Order
-R1 → R2 (the features the user named), then R8 (Exams) as soon as its three plans are deployed, then R3, R4, R5, R6, R7. Each batch waits on its feature being committed.
+R1 → R2 (the features the user named), then R3 (Fees), then R8 (Exams, once its three plans are deployed; order decided by the user 2026-12-16), then R4, R5, R6, R7. Each batch waits on its feature being committed.

@@ -150,20 +150,56 @@ class TestMappings:
         res = kp['client'].patch(url, {'due_day': 5}, format='json')
         assert res.status_code == 200, res.data
 
-    def test_bank_details_on_vouchers_start_hidden_and_the_switch_is_audited(self, kp):
-        res = kp['client'].post(MAPPINGS, {
-            'school': kp['school'].id, 'biller': kp['biller'].id, 'settlement_account': kp['bank'].id,
-        }, format='json')
-        assert res.status_code == 201, res.data
-        mapping = KuickpaySchoolMapping.objects.get(school=kp['school'])
-        assert mapping.allow_voucher_bank_details is False
+    def test_the_school_voucher_due_day_follows_this_one(self, kp):
+        school = kp['school']
+        school.finance_config = {'due_day': 5, 'voucher_note': 'Keep me'}
+        school.save()
+        data = {'school': school.id, 'biller': kp['biller'].id, 'settlement_account': kp['bank'].id}
+        # Left blank: the new mapping takes the day the school's vouchers already use.
+        mapping_id = kp['client'].post(MAPPINGS, data, format='json').data['id']
+        mapping = KuickpaySchoolMapping.objects.get(id=mapping_id)
+        assert mapping.due_day == 5
 
-        res = kp['client'].patch(f'{MAPPINGS}{mapping.id}/', {'allow_voucher_bank_details': True}, format='json')
-        assert res.status_code == 200, res.data
-        mapping.refresh_from_db()
-        assert mapping.allow_voucher_bank_details is True
-        log = AdminActionLog.objects.get(action='kuickpay_mapping_update')
-        assert log.metadata['changes']['allow_voucher_bank_details'] == [False, True]
+        url = f'{MAPPINGS}{mapping_id}/'
+        assert kp['client'].patch(url, {'due_day': 18}, format='json').status_code == 200
+        school.refresh_from_db()
+        assert school.finance_config == {'due_day': 18, 'voucher_note': 'Keep me'}
+
+        # A save that does not change the day leaves the school's alone, even if they differ already.
+        school.finance_config = {'due_day': 7}
+        school.save()
+        kp['client'].patch(url, {'due_day': 18}, format='json')
+        school.refresh_from_db()
+        assert school.finance_config['due_day'] == 7
+
+    def test_a_day_typed_on_a_new_mapping_is_saved_on_the_school(self, kp):
+        kp['client'].post(MAPPINGS, {
+            'school': kp['school'].id, 'biller': kp['biller'].id, 'settlement_account': kp['bank'].id, 'due_day': 12,
+        }, format='json')
+        kp['school'].refresh_from_db()
+        assert kp['school'].finance_config['due_day'] == 12
+
+    def test_the_tab_shows_each_schools_status(self, kp, settings):
+        school = kp['school']
+        school.contact_email, school.contact_phone = '', ''
+        school.save()
+        mapping = KuickpaySchoolMapping.objects.create(
+            school=school, biller=kp['biller'], settlement_account=kp['bank'])
+
+        def row():
+            return kp['client'].get('/api/finance/kuickpay-status/').data['mappings'][0]
+
+        settings.KUICKPAY_ENABLED = False
+        assert row()['status'] == 'DETAILS_MISSING'
+        school.contact_email, school.contact_phone = 'office@x.com', '03001234567'
+        school.save()
+        assert row()['status'] == 'SCHOOL_OFF'
+        KuickpaySchoolMapping.objects.filter(id=mapping.id).update(is_enabled=True)
+        assert row()['status'] == 'SERVER_OFF'
+        settings.KUICKPAY_ENABLED = True
+        assert row()['status'] == 'BILLER_OFF'
+        KuickpayBiller.objects.filter(id=kp['biller'].id).update(is_enabled=True)
+        assert row()['status'] == 'LIVE'
 
 
 class TestBankAccounts:

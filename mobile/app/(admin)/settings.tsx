@@ -5,10 +5,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import { allowableRoles } from '../../services/schoolUsers';
 import { Colors, FontSize, Spacing, BorderRadius } from '../../constants/colors';
 
-// The two tabs of the web Settings page (School profile, and Users and roles), and the stored reports.
+// The tabs of the web Settings page (School profile, Users and roles, Finance), and the stored reports.
 export default function Settings() {
   const router = useRouter();
-  const { effectiveRole, isSuperAdmin } = useAuth();
+  const { effectiveRole, isSuperAdmin, isModuleEnabled } = useAuth();
   const canManageUsers = !isSuperAdmin && allowableRoles(effectiveRole).length > 0;
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -28,6 +28,15 @@ export default function Settings() {
         </View>
         <Text style={styles.arrow}>›</Text>
       </TouchableOpacity>
+      {isModuleEnabled('finance') ? (
+        <TouchableOpacity accessibilityRole="button" style={styles.row} onPress={() => router.push('/(admin)/voucher-settings' as Href)}>
+          <View style={styles.who}>
+            <Text style={styles.name}>Fee vouchers</Text>
+            <Text style={styles.sub}>Ways to pay, what prints, due day and copies</Text>
+          </View>
+          <Text style={styles.arrow}>›</Text>
+        </TouchableOpacity>
+      ) : null}
       <TouchableOpacity accessibilityRole="button" style={styles.row} onPress={() => router.push('/(admin)/past-reports' as Href)}>
         <View style={styles.who}>
           <Text style={styles.name}>Past reports</Text>

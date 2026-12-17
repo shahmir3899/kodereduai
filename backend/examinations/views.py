@@ -24,6 +24,7 @@ from rest_framework.views import APIView
 from core.mixins import TenantQuerySetMixin, ensure_tenant_school_id
 from core.permissions import ADMIN_ROLES, IsSchoolAdmin, IsSchoolAdminOrReadOnly, HasSchoolAccess, ModuleAccessMixin, CanManageStudentAssessments, CanViewExamResults, CanViewStudentData, get_effective_role, get_teacher_combined_scope
 from core.class_scope import resolve_class_scope
+from core.school_time import school_today
 from core.ai_jobs import complete_ai_job, create_ai_job, fail_ai_job
 from core.embeddings import generate_text_embedding
 from lms.models import Tag, QuestionTag
@@ -1787,6 +1788,11 @@ class ExamViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelViewSet)
         status_filter = self.request.query_params.get('status')
         if status_filter:
             qs = qs.filter(status=status_filter)
+        # An exam stays SCHEDULED after its dates pass, until its results are announced, so the
+        # status alone counted finished exams as upcoming on the dashboard.
+        if self.request.query_params.get('upcoming', '').lower() == 'true':
+            today = school_today(_resolve_school_id(self.request))
+            qs = qs.filter(Q(start_date__isnull=True) | Q(start_date__gt=today), status=Exam.Status.SCHEDULED)
         exam_group = self.request.query_params.get('exam_group')
         if exam_group:
             qs = qs.filter(exam_group_id=exam_group)

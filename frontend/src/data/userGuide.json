@@ -1637,7 +1637,8 @@
               "title": "One format for every paper",
               "text": "The paper will not look like the teacher's file: every paper is printed in one format for the whole school, and only the questions are kept."
             }
-          ]
+          ],
+          "video": "ch6-upload-word-paper"
         },
         {
           "id": "6.11",
@@ -1678,7 +1679,8 @@
               "number": 5,
               "text": "Print it, save it as a PDF, download it in Word or print the answer key. 'Duplicate' in the list makes a copy."
             }
-          ]
+          ],
+          "video": "ch6-worksheets"
         },
         {
           "id": "6.12",
@@ -1803,7 +1805,7 @@
             },
             {
               "type": "body_text",
-              "text": "Set what each class pays before you collect anything. The page has four tabs: Monthly Structure, Annual Charges, Generate Records and Student Discounts."
+              "text": "Set what each class pays before you collect anything. The page has five tabs: Monthly Structure, Annual Charges, Optional Fees, Generate Records and Student Discounts."
             },
             {
               "type": "sub_section",
@@ -1826,7 +1828,26 @@
             },
             {
               "type": "body_text",
-              "text": "'By Student' lets you override one student's fee; their override beats the class fee. 'Annual Charges' works the same way for yearly fees such as admission and books."
+              "text": "'By Student' gives one student their own amount. Choose the class, tick one or more fees and click 'Edit'. Change the amounts, then click 'Review & Save'. Each fee has its own column, and the student's own amount is used instead of the class amount. 'Annual Charges' works the same way for yearly fees such as admission and books."
+            },
+            {
+              "type": "sub_section",
+              "title": "Optional Fees"
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "For courses and services only some students take, such as Robotics or the school bus. Enter the name, choose every month or once a year, and enter the price. Click 'Create and enroll students'."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "Choose a class, tick the students and click 'Enroll'. Only enrolled students are billed, and joining mid-month is a full month."
+            },
+            {
+              "type": "step",
+              "number": 6,
+              "text": "To stop a student's fee later, click 'Students' on that fee, then 'End' on the student's row."
             },
             {
               "type": "sub_section",
@@ -1834,13 +1855,13 @@
             },
             {
               "type": "step",
-              "number": 4,
-              "text": "Choose the fee type. For monthly fees, choose the month and year."
+              "number": 7,
+              "text": "Choose the fee type. For monthly fees, choose the month and year. Then choose the class and tick the fees to include."
             },
             {
               "type": "step",
-              "number": 5,
-              "text": "Check the preview, then click 'Generate' and confirm. A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped. If some students have records but no Kuickpay number, click 'Issue missing numbers'. Printing vouchers also gives any missing numbers first. When it is done, click 'Print vouchers for <month>' to print that month's vouchers; the page also switches to that month. In the Print Vouchers window you can change the month and year too. If your school uses Kuickpay, vouchers show only the Kuickpay number: bank details are hidden so parents do not transfer to the bank, which is not marked paid automatically. Ask Education AI support if you need them printed."
+              "number": 8,
+              "text": "Check the preview, then click 'Generate Monthly Fees' (annual fees ask you to confirm first). A progress bar shows the fee records being created, then the Kuickpay numbers (if your school uses Kuickpay). Keep the page open until it says All done. Students with no fee set, or who already have a record, are skipped. If some students have records but no Kuickpay number, click 'Issue missing numbers'. Printing vouchers also gives any missing numbers first. When it is done, click 'Print vouchers for <month>' to print that month's vouchers; the page also switches to that month. In the Print Vouchers window you can change the month and year too. To choose the ways to pay and what else vouchers show, see 'Fee Voucher Settings' (7.15)."
             },
             {
               "type": "sub_section",
@@ -1848,12 +1869,12 @@
             },
             {
               "type": "step",
-              "number": 6,
+              "number": 9,
               "text": "Choose a class to see each student's base fee, discount and effective fee. Click 'Assign' on a row to give a discount or scholarship, or 'Remove' to take it off."
             },
             {
               "type": "step",
-              "number": 7,
+              "number": 10,
               "text": "Click 'Bulk Assign' to give the whole class one discount or scholarship at once."
             }
           ],
@@ -1882,7 +1903,7 @@
             {
               "type": "step",
               "number": 3,
-              "text": "If the student has already paid, enter the amount paid. Click 'Create'. A warning appears if the same fee already exists."
+              "text": "If the student has already paid, enter the amount paid and choose the account. Click 'Create'. If the same fee already exists, choose to skip it, update it, or delete and recreate it."
             }
           ],
           "video": "ch7-creating-individual-fee-records"
@@ -1922,17 +1943,26 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Tick the student's row in the fee table."
+              "text": "Click 'Pay' on the student's fee ('Record Payment' on a phone). The amount still owed is filled in: change it for a part payment. Choose the method and the account, then click 'Save Payment'. It is added to what was already paid."
             },
             {
               "type": "step",
               "number": 2,
-              "text": "In the bar that appears, enter the amount paid and choose the account and payment method."
+              "text": "Or tick the fee. In the bar that appears, enter the total received and choose the account and method. Click 'Update', then 'Yes'."
             },
             {
               "type": "step",
               "number": 3,
-              "text": "Click 'Update' and confirm with 'Yes', or click 'Pay Full' to take the whole balance. The status updates by itself (Paid, Partial, Unpaid or Advance)."
+              "text": "'Pay Full' in the same bar takes the whole balance. The status updates by itself (Paid, Partial, Unpaid or Advance)."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "Click 'Print Vouchers' to print fee vouchers. Choose the month and the due date. 'Printed on these vouchers' lists the ways to pay and the note; click 'Change in Settings' to change them. Click 'Preview' to check the vouchers, then 'Download PDF'."
+            },
+            {
+              "type": "info_box",
+              "text": "Bank, Easypaisa and JazzCash transfers are not marked paid automatically. When a parent sends the screenshot and the voucher, first check that the money has reached your account. Then record the payment as in step 1: method 'Bank Transfer', and the account it was sent to."
             },
             {
               "type": "info_box",
@@ -1958,7 +1988,7 @@
             {
               "type": "step",
               "number": 1,
-              "text": "Tick the box in the table header to select every student, or tick students one by one. On a phone there is no header box: tick each student's card."
+              "text": "Tick the box in the table header to select every fee in the list, or tick them one by one. On a phone there is no header box: tick each student's card."
             },
             {
               "type": "step",
@@ -1968,7 +1998,7 @@
             {
               "type": "step",
               "number": 3,
-              "text": "Click 'Pay Full'. Every selected student is marked fully paid at once. The same bar can delete the selected records."
+              "text": "Click 'Pay Full'. Every selected fee is marked fully paid at once. The same bar can delete the selected records."
             }
           ],
           "roles": [
@@ -2173,6 +2203,102 @@
             }
           ],
           "video": "ch7-other-income"
+        },
+        {
+          "id": "7.15",
+          "title": "Fee Voucher Settings",
+          "slug": "fee-voucher-settings",
+          "roles": [
+            "SCHOOL_ADMIN",
+            "PRINCIPAL"
+          ],
+          "content": [
+            {
+              "type": "nav_path",
+              "path": "Sidebar > Settings > Finance",
+              "href": "/settings?tab=finance"
+            },
+            {
+              "type": "body_text",
+              "text": "Choose what your fee vouchers show. The sample voucher changes as you edit, and nothing except a QR code is saved until you click 'Save changes'. In the phone app, open Settings, then 'Fee vouchers'."
+            },
+            {
+              "type": "sub_section",
+              "title": "How parents can pay"
+            },
+            {
+              "type": "step",
+              "number": 1,
+              "text": "'Kuickpay number' (only if your school uses Kuickpay): fees paid this way are marked paid automatically. Untick it to leave the number off the vouchers. Parents can still see it in the app."
+            },
+            {
+              "type": "step",
+              "number": 2,
+              "text": "'Bank transfer' is separate from Kuickpay: print either one, both or neither. Under 'Choose an account to print', choose the account. You can print up to 2 bank, Easypaisa or JazzCash accounts."
+            },
+            {
+              "type": "step",
+              "number": 3,
+              "text": "If the account is not in the list, click 'New account'. Choose Bank, Easypaisa or JazzCash, enter the details and click 'Add account'. It is also added to Finance, Accounts."
+            },
+            {
+              "type": "step",
+              "number": 4,
+              "text": "'Add QR code' prints the account's own QR code. Choose a clear picture of it from your bank or wallet app. It is saved at once, and a code with another account's IBAN is refused."
+            },
+            {
+              "type": "step",
+              "number": 5,
+              "text": "Enter the 'Number for transfer screenshots'. The voucher asks parents to send the transfer screenshot and the voucher to this number."
+            },
+            {
+              "type": "step",
+              "number": 6,
+              "text": "Click 'Do not print' to take an account off the vouchers. The account stays in Finance, Accounts."
+            },
+            {
+              "type": "step",
+              "number": 7,
+              "text": "Tick 'You can also pay at the office' to add that line beside the due date."
+            },
+            {
+              "type": "info_box",
+              "text": "Transfers are not marked paid automatically: record each one yourself (see 'Recording Payments', 7.6). Before you print with a QR code, scan it on the sample voucher with a banking app and check the name it shows. With two accounts, 2 students print on each page instead of 3."
+            },
+            {
+              "type": "sub_section",
+              "title": "What prints"
+            },
+            {
+              "type": "step",
+              "number": 8,
+              "text": "Tick the parts to print: school logo, school phone and address, father/guardian name, discount on its own line, and signature line. With the discount line off, each fee prints after its discount, and the total is the same."
+            },
+            {
+              "type": "step",
+              "number": 9,
+              "text": "Add a note if you want one, such as a late fee after the due date. It can have up to 150 characters."
+            },
+            {
+              "type": "sub_section",
+              "title": "When printing"
+            },
+            {
+              "type": "step",
+              "number": 10,
+              "text": "Choose the due day of the month. If your school uses Kuickpay, Kuickpay bills use the same day."
+            },
+            {
+              "type": "step",
+              "number": 11,
+              "text": "Choose the copies, and whether to print only students who still owe money. The Print Vouchers window starts with these, and you can change them for one print."
+            },
+            {
+              "type": "step",
+              "number": 12,
+              "text": "Click 'Download sample PDF' to check the printed page, then 'Save changes'."
+            }
+          ]
         }
       ],
       "roles": [

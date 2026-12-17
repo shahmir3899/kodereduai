@@ -8,6 +8,10 @@ describe('exam list filter', () => {
     expect(examListParams('')).toEqual({});
   });
 
+  it('leaves finished exams out of Upcoming', () => {
+    expect(examListParams('SCHEDULED')).toEqual({ status: 'SCHEDULED', upcoming: true });
+  });
+
   it('spots a removed exam and builds the reactivate payload', () => {
     expect(isRemoved({ is_active: false })).toBe(true);
     expect(isRemoved({ is_active: true })).toBe(false);

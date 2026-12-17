@@ -165,8 +165,7 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, confirm, o
     school: mapping?.school_id ?? '',
     biller: mapping?.biller_id ?? '',
     settlement_account: mapping?.settlement_account_id ?? '',
-    due_day: mapping?.due_day ?? 10,
-    allow_voucher_bank_details: mapping?.allow_voucher_bank_details ?? false,
+    due_day: mapping?.due_day ?? '', // blank on a new mapping: the server uses the school's own due day
   })
   // Only asked when an existing mapping moves to another biller while the school has open bills.
   const [currentBills, setCurrentBills] = useState('')
@@ -204,8 +203,8 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, confirm, o
   const newBiller = billers.find((b) => String(b.id) === String(form.biller))
 
   const submit = async () => {
-    const data = { biller: Number(form.biller), settlement_account: Number(form.settlement_account), due_day: Number(form.due_day),
-      allow_voucher_bank_details: !!form.allow_voucher_bank_details }
+    const data = { biller: Number(form.biller), settlement_account: Number(form.settlement_account) }
+    if (mapping || form.due_day !== '') data.due_day = Number(form.due_day)
     if (!mapping) data.school = Number(form.school)
     if (needsChoice) {
       data.current_bills = currentBills
@@ -262,7 +261,7 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, confirm, o
           <SwitchChoice loading={previewLoading} preview={preview} value={currentBills} onChange={setCurrentBills} errors={errors} />
         )}
         <div>
-          <Label hint="Only this school's Bank accounts">Settlement account *</Label>
+          <Label hint="Where Kuickpay payments are recorded. It does not decide what prints on vouchers: the school chooses that in its own Settings.">Account for Kuickpay money *</Label>
           <select className="input" value={form.settlement_account}
             onChange={(e) => setForm({ ...form, settlement_account: e.target.value })} disabled={!form.school}>
             <option value="">
@@ -273,24 +272,14 @@ export function MappingFormModal({ mapping, billers, mappedSchoolIds, confirm, o
           <FieldError errors={errors} name="settlement_account" />
         </div>
         <div>
-          <Label hint="Day of the month printed as the due date (1 to 28)">Due day *</Label>
+          <Label hint={mapping
+            ? "Day of the month printed as the due date (1 to 28). Also changes the school's voucher due day."
+            : "Leave blank to use the school's own voucher due day. A day typed here replaces it (1 to 28)."}>
+            Due day{mapping ? ' *' : ''}
+          </Label>
           <input className="input" type="number" min={1} max={28} value={form.due_day}
             onChange={(e) => setForm({ ...form, due_day: e.target.value })} />
           <FieldError errors={errors} name="due_day" />
-        </div>
-        <div>
-          <label className="flex items-start gap-2 text-sm text-gray-700">
-            <input type="checkbox" className="mt-0.5" checked={!!form.allow_voucher_bank_details}
-              onChange={(e) => setForm({ ...form, allow_voucher_bank_details: e.target.checked })} />
-            <span>
-              Allow bank details on vouchers
-              <span className="block text-xs text-gray-500">
-                Off: vouchers show only the Kuickpay number while Kuickpay is on. Parents who transfer to a printed
-                bank account are not marked paid automatically. The settlement account is never printed.
-              </span>
-            </span>
-          </label>
-          <FieldError errors={errors} name="allow_voucher_bank_details" />
         </div>
         <FormError errors={errors} />
         <EnabledNote enabled={mapping?.is_enabled} />

@@ -107,6 +107,7 @@ function AdminTabs() {
       <Tabs.Screen name="settings" options={{ href: null, title: 'Settings' }} />
       <Tabs.Screen name="past-reports" options={{ href: null, title: 'Past Reports' }} />
       <Tabs.Screen name="school-profile" options={{ href: null, title: 'School Profile' }} />
+      <Tabs.Screen name="voucher-settings" options={{ href: null, title: 'Fee Vouchers' }} />
       <Tabs.Screen name="subjects" options={{ href: null, title: 'Subjects' }} />
       <Tabs.Screen name="users" options={{ href: null, title: 'Users and Roles' }} />
       <Tabs.Screen name="exam-groups" options={{ href: null, title: 'Date Sheets and Publishing' }} />

@@ -4,6 +4,7 @@ Finance views for fee structures, payments, expenses, reports, and AI chat.
 
 import calendar
 import logging
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -17,6 +18,7 @@ from django.db.models import Sum, Count, Q, Prefetch, F, IntegerField, OuterRef,
 from django.db.models.functions import Coalesce
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -1860,7 +1862,9 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
             if not due_date:
                 return Response({'detail': 'due_date must be YYYY-MM-DD.'}, status=400)
         from .kuickpay.bills import enabled_mapping, issue_bills_batch, paused_bills, students_missing_bill
-        kuickpay_live = enabled_mapping(school_id) is not None
+        config = voucher_mod.voucher_config(school.finance_config)
+        # A school that does not print the number must not wait for numbers to be issued before printing.
+        kuickpay_live = config['print_kuickpay'] and enabled_mapping(school_id) is not None
         missing = students_missing_bill(school_id, year, month, student_ids) if kuickpay_live else []
         is_json = request.query_params.get('format') == 'json'
         if missing and not is_json and len(missing) <= VOUCHER_INLINE_ISSUE_MAX:
@@ -1875,12 +1879,20 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         if is_json:
             # In-app preview: the first few vouchers as data, drawn by the web page.
             from .models import Account
-            bank = voucher_mod.voucher_bank_account(school)
+            accounts = voucher_mod.voucher_accounts(school, config)
+            bank = accounts[0] if accounts else None  # phone apps installed before there could be two
             return Response({
                 'count': len(vouchers),
                 'school_name': school.name,
-                'note': ((school.finance_config or {}).get('voucher_note') or ''),
+                'logo': school.logo or '',
+                'note': config['voucher_note'] or '',
+                'show': config['voucher_show'],
+                'office_line': config['print_office_line'],
+                'contact': voucher_mod.school_contact_line(school) if config['voucher_show']['contact'] else '',
                 'bank': {f: getattr(bank, f) for f in Account.BANK_DETAIL_FIELDS} if bank else None,
+                'accounts': [voucher_mod.account_json(a, config) for a in accounts],
+                'transfer_line': voucher_mod.transfer_line(accounts, config),
+                'strips_per_page': voucher_mod.strips_per_page(accounts),
                 'vouchers': [voucher_mod.voucher_json(v) for v in vouchers[:3]],
                 'kuickpay': {
                     'enabled': kuickpay_live,
@@ -1937,98 +1949,319 @@ class FeePaymentViewSet(ModuleAccessMixin, TenantQuerySetMixin, viewsets.ModelVi
         })
 
 
-class FeeVoucherSettingsView(ModuleAccessMixin, APIView):
-    """GET/PUT the school's voucher settings (School.finance_config).
-
-    Anyone with finance read access can read; only admins change it, matching
-    FinanceRoleAccessPermission (a finance MANAGER is read-only). The due day is also copied to
-    the Kuickpay mapping so the bank and the paper voucher never show different due dates.
-    """
+class _VoucherSettingsBase(ModuleAccessMixin, APIView):
+    """What the voucher settings endpoints share: who may use them, the school, and checking input."""
     required_module = 'finance'
     permission_classes = [IsAuthenticated, FinanceRoleAccessPermission, HasSchoolAccess]
-
-    def _payload(self, school):
-        from .vouchers import due_day_for, voucher_bank_rules
-        from schools.models import default_finance_config
-        config = {**default_finance_config(), **(school.finance_config or {})}
-        config['due_day'] = due_day_for(school)
-        locked, settlement_id = voucher_bank_rules(school)
-        banks = Account.objects.filter(
-            school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
-        ).exclude(id=settlement_id).order_by('name')
-        if locked or (settlement_id and str(config.get('voucher_bank_account_id')) == str(settlement_id)):
-            # Show what will actually print, so the screen never promises a bank box the PDF leaves out.
-            config['voucher_bank_account_id'] = None
-        return {
-            **config,
-            'bank_details_locked': locked,
-            'bank_accounts': [
-                {'id': a.id, 'name': a.name, 'bank_name': a.bank_name, 'account_title': a.account_title,
-                 'account_number': a.account_number, 'iban': a.iban}
-                for a in banks
-            ],
-            'kuickpay_enabled': KuickpaySchoolMapping.objects.filter(school_id=school.id, is_enabled=True).exists(),
-        }
 
     def _school(self, request):
         from schools.models import School
         school_id = _resolve_school_id(request)
         return School.objects.filter(id=school_id).first() if school_id else None
 
+    def _clean(self, school, data):
+        """(updates, error message): only known settings, checked. voucher_show may be partial."""
+        from .vouchers import COPIES
+        from schools.models import default_finance_config
+        updates = {}
+
+        if 'due_day' in data:
+            try:
+                due_day = int(data['due_day'])
+            except (TypeError, ValueError):
+                return None, 'Due day must be a number.'
+            if not 1 <= due_day <= 28:
+                return None, 'Due day must be between 1 and 28.'
+            updates['due_day'] = due_day
+
+        error = self._clean_accounts(school, data, updates)
+        if error:
+            return None, error
+
+        if 'voucher_note' in data:
+            voucher_note = str(data['voucher_note'] or '').strip()
+            if len(voucher_note) > 150:
+                return None, 'Note must be 150 characters or fewer.'
+            updates['voucher_note'] = voucher_note
+
+        for key in ('print_kuickpay', 'print_office_line', 'default_only_unpaid'):
+            if key in data:
+                if not isinstance(data[key], bool):
+                    return None, f'{key} must be true or false.'
+                updates[key] = data[key]
+
+        if 'default_copies' in data:
+            if data['default_copies'] not in COPIES:
+                return None, f"default_copies must be one of: {', '.join(COPIES)}."
+            updates['default_copies'] = data['default_copies']
+
+        if 'voucher_show' in data:
+            show = data['voucher_show']
+            known = default_finance_config()['voucher_show']
+            if not isinstance(show, dict) or any(k not in known or not isinstance(v, bool) for k, v in show.items()):
+                return None, f"voucher_show takes true or false for: {', '.join(known)}."
+            updates['voucher_show'] = show
+        return updates, None
+
+    @staticmethod
+    def _clean_accounts(school, data, updates):
+        """Which accounts print, and the number parents send their transfer screenshot to."""
+        from .vouchers import MAX_ACCOUNTS, voucher_config
+        config = voucher_config(school.finance_config)
+        saved_ids, saved_number = config['voucher_bank_account_ids'], config['transfer_proof_number']
+
+        ids = None
+        if 'voucher_bank_account_ids' in data:
+            ids = data['voucher_bank_account_ids']
+            if not isinstance(ids, list) or not all(str(i).isdigit() for i in ids):
+                return 'voucher_bank_account_ids must be a list of account ids.'
+            ids = list(dict.fromkeys(int(i) for i in ids))
+        elif 'voucher_bank_account_id' in data:
+            # A phone app installed before there could be two accounts: it knows only the first and sends
+            # it back with every other change, which must not drop the second.
+            one = data['voucher_bank_account_id'] or None
+            if one is not None and not str(one).isdigit():
+                return 'Pick an active bank account of this school.'
+            if (int(one) if one else None) != config['voucher_bank_account_id']:
+                ids = [int(one)] if one else []
+        if ids is not None:
+            if len(ids) > MAX_ACCOUNTS:
+                return f'A voucher has room for {MAX_ACCOUNTS} accounts.'
+            added = [i for i in ids if i not in saved_ids]
+            if Account.objects.filter(
+                id__in=added, school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
+            ).count() != len(added):
+                return 'Pick an active bank account of this school.'
+            updates['voucher_bank_account_ids'] = ids
+            updates['voucher_bank_account_id'] = ids[0] if ids else None
+
+        if 'transfer_proof_number' in data:
+            number = ' '.join(str(data['transfer_proof_number'] or '').split())
+            if number and (not re.fullmatch(r'\+?[0-9 -]{10,20}', number) or sum(ch.isdigit() for ch in number) < 10):
+                return 'Enter a full phone number for the transfer screenshot, such as 0300 1234567.'
+            updates['transfer_proof_number'] = number
+
+        # Schools that printed an account before this number existed keep printing it until they change it.
+        now_ids = updates.get('voucher_bank_account_ids', saved_ids)
+        number = updates.get('transfer_proof_number', saved_number)
+        if now_ids and not number and (saved_number or any(i not in saved_ids for i in now_ids)):
+            return ('Add the number parents send their transfer screenshot to (Settings > Finance). '
+                    'Transfers are not marked paid automatically.')
+        return None
+
+    @staticmethod
+    def _merged(config, updates):
+        from .vouchers import voucher_config
+        config = voucher_config(config)
+        show = {**config['voucher_show'], **updates.get('voucher_show', {})}
+        return {**config, **updates, 'voucher_show': show}
+
+
+class FeeVoucherSettingsView(_VoucherSettingsBase):
+    """GET/PUT the school's voucher settings (School.finance_config).
+
+    Anyone with finance read access can read; only admins change it, matching
+    FinanceRoleAccessPermission (a finance MANAGER is read-only). The due day is also copied to
+    the Kuickpay mapping so the bank and the paper voucher never show different due dates.
+    Every real change is logged (AdminActionLog): these settings decide where parents send money.
+    """
+    LOG_ACTION = 'voucher_settings_update'
+
+    def get_permissions(self):
+        # A teacher may print vouchers for their sections, so they need the due day and print defaults;
+        # get() gives them nothing else.
+        if self.request.method == 'GET' and self._is_teacher(self.request):
+            return [IsAuthenticated(), HasSchoolAccess()]
+        return super().get_permissions()
+
+    @staticmethod
+    def _is_teacher(request):
+        return request.user.is_authenticated and get_effective_role(request) == 'TEACHER'
+
+    def _payload(self, school):
+        from .kuickpay.bills import enabled_mapping
+        from . import voucher_qr
+        from .vouchers import due_day_for, school_contact_line, strips_per_page, voucher_accounts, voucher_config
+        config = voucher_config(school.finance_config)
+        config['due_day'] = due_day_for(school)
+        banks = Account.objects.filter(
+            school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
+        ).order_by('name')
+        printed = voucher_accounts(school, config)
+        # What will really print: a closed account stays in the saved list but is not offered as chosen.
+        config['voucher_bank_account_ids'] = [a.id for a in printed]
+        config['voucher_bank_account_id'] = printed[0].id if printed else None
+        config.pop('voucher_qr', None)
+        saved = school.finance_config or {}
+        kuickpay_account = KuickpaySchoolMapping.objects.filter(
+            school_id=school.id).values_list('settlement_account_id', flat=True).first()
+
+        def qr(account):
+            text = voucher_qr.saved_text(saved, account)
+            return voucher_qr.matrix(text) if text else None
+
+        return {
+            **config,
+            'bank_details_locked': False,  # read by phone apps installed while a lock existed
+            'contact_line': school_contact_line(school),
+            'strips_per_page': strips_per_page(printed),
+            'bank_accounts': [
+                {'id': a.id, 'name': a.name, 'bank_name': a.bank_name, 'account_title': a.account_title,
+                 'account_number': a.account_number, 'iban': a.iban,
+                 'qr': qr(a), 'qr_outdated': voucher_qr.is_outdated(saved, a),
+                 # Printing it is allowed, but both kinds of payment then share one bank statement.
+                 'receives_kuickpay': a.id == kuickpay_account}
+                for a in banks
+            ],
+            'kuickpay_enabled': enabled_mapping(school.id) is not None,
+            'last_change': self._last_change(school),
+        }
+
+    def _last_change(self, school):
+        from core.models import AdminActionLog
+        entry = (
+            AdminActionLog.objects.select_related('actor')
+            .filter(action=self.LOG_ACTION, school_id=school.id).order_by('-created_at', '-id').first()
+        )
+        if not entry:
+            return None
+        by = (entry.actor.get_full_name() or entry.actor.username) if entry.actor else ''
+        return {'at': entry.created_at, 'by': by}
+
+    @staticmethod
+    def _changes(school, old, new):
+        """{setting: [old, new]} for what this save really changes; accounts by name, not just id."""
+        def flat(config):
+            return {**{k: v for k, v in config.items() if k not in ('voucher_show', 'voucher_bank_account_id')},
+                    **{f'voucher_show.{k}': v for k, v in config['voucher_show'].items()}}
+
+        old, new = flat(old), flat(new)
+        changes = {key: [old.get(key), value] for key, value in new.items() if old.get(key) != value}
+        if 'voucher_bank_account_ids' in changes:
+            both = changes['voucher_bank_account_ids']
+            names = dict(Account.objects.filter(
+                school_id=school.id, id__in=[i for ids in both for i in ids],
+            ).values_list('id', 'name'))
+            changes['voucher_bank_account_ids'] = [
+                ', '.join(f'{names.get(i, "?")} (#{i})' for i in ids) or None for ids in both]
+        return changes
+
     def get(self, request):
         school = self._school(request)
         if not school:
             return Response({'detail': 'No school selected.'}, status=400)
+        if self._is_teacher(request):
+            from .vouchers import due_day_for, strips_per_page, voucher_accounts, voucher_config
+            config = voucher_config(school.finance_config)
+            return Response({
+                'due_day': due_day_for(school),
+                'strips_per_page': strips_per_page(voucher_accounts(school, config)),
+                'default_copies': config['default_copies'], 'default_only_unpaid': config['default_only_unpaid'],
+            })
         return Response(self._payload(school))
 
     def put(self, request):
         school = self._school(request)
         if not school:
             return Response({'detail': 'No school selected.'}, status=400)
-        config = dict(school.finance_config or {})
-        data = request.data
+        updates, error = self._clean(school, request.data)
+        if error:
+            return Response({'detail': error}, status=400)
 
-        if 'due_day' in data:
-            try:
-                due_day = int(data['due_day'])
-            except (TypeError, ValueError):
-                return Response({'detail': 'Due day must be a number.'}, status=400)
-            if not 1 <= due_day <= 28:
-                return Response({'detail': 'Due day must be between 1 and 28.'}, status=400)
-            config['due_day'] = due_day
-
-        if 'voucher_bank_account_id' in data:
-            from .vouchers import voucher_bank_rules
-            account_id = data['voucher_bank_account_id'] or None
-            locked, settlement_id = voucher_bank_rules(school)
-            if account_id is not None and locked:
-                return Response({'detail': 'Bank details are hidden on vouchers while Kuickpay is on. '
-                                           'Ask Education AI support to allow them.'}, status=400)
-            if account_id is not None and str(account_id) == str(settlement_id):
-                return Response({'detail': 'The Kuickpay settlement account cannot be printed on vouchers.'},
-                                status=400)
-            if account_id is not None:
-                ok = Account.objects.filter(
-                    id=account_id, school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
-                ).exists()
-                if not ok:
-                    return Response({'detail': 'Pick an active bank account of this school.'}, status=400)
-                account_id = int(account_id)
-            config['voucher_bank_account_id'] = account_id
-
-        if 'voucher_note' in data:
-            voucher_note = str(data['voucher_note'] or '').strip()
-            if len(voucher_note) > 150:
-                return Response({'detail': 'Note must be 150 characters or fewer.'}, status=400)
-            config['voucher_note'] = voucher_note
-
+        from core.audit import log_admin_action
+        from schools.models import School
+        from .vouchers import voucher_config
         with transaction.atomic():
-            school.finance_config = config
+            # Re-read under a lock: a super admin's due day change writes the same JSON.
+            school = School.objects.select_for_update().get(id=school.id)
+            saved = school.finance_config or {}
+            changes = self._changes(school, voucher_config(saved), self._merged(saved, updates))
+            # Only what the school really set is stored, so a later change of a default still reaches it.
+            if 'voucher_show' in updates:
+                updates['voucher_show'] = {**(saved.get('voucher_show') or {}), **updates['voucher_show']}
+            school.finance_config = {**saved, **updates}
             school.save(update_fields=['finance_config', 'updated_at'])
-            if 'due_day' in data:
+            if 'due_day' in updates:
                 KuickpaySchoolMapping.objects.filter(school_id=school.id).update(
-                    due_day=config['due_day'], updated_at=timezone.now(),
+                    due_day=updates['due_day'], updated_at=timezone.now(),
                 )
+            if changes:
+                log_admin_action(request, self.LOG_ACTION, school, metadata={'changes': changes}, school_id=school.id)
+        return Response(self._payload(school))
+
+
+class VoucherSampleView(_VoucherSettingsBase):
+    """POST: a PDF of one made-up voucher, drawn by the real printer code with the settings sent (saved
+    or not), so a school sees exactly what it will print. Saves nothing."""
+
+    def post(self, request):
+        from .vouchers import render_vouchers_pdf, sample_voucher
+        school = self._school(request)
+        if not school:
+            return Response({'detail': 'No school selected.'}, status=400)
+        updates, error = self._clean(school, request.data)
+        if error:
+            return Response({'detail': error}, status=400)
+        config = self._merged(school.finance_config, updates)
+        pdf = render_vouchers_pdf(
+            school, [sample_voucher(school, config)],
+            student_copies_only=config['default_copies'] == 'student', config=config,
+        )
+        return FileResponse(BytesIO(pdf), content_type='application/pdf', filename='fee-voucher-sample.pdf')
+
+
+class VoucherQRView(FeeVoucherSettingsView):
+    """The QR code printed beside one of the school's accounts. POST {account, image}: read it from a
+    picture. DELETE ?account=: remove it. Both return the voucher settings."""
+    http_method_names = ['post', 'delete', 'options']
+    parser_classes = [MultiPartParser]
+
+    def post(self, request):
+        from . import voucher_qr
+        school, account, error = self._account(request, request.data.get('account'))
+        if error:
+            return error
+        image = request.FILES.get('image')
+        if not image:
+            return Response({'detail': 'Choose a picture of the QR code.'}, status=400)
+        try:
+            text = voucher_qr.read_image(image)
+            voucher_qr.check_matches(text, account)
+        except voucher_qr.QRError as problem:
+            return Response({'detail': str(problem)}, status=400)
+        return self._save(request, school, account, {'text': text, 'for': voucher_qr.account_key(account)})
+
+    def delete(self, request):
+        school, account, error = self._account(request, request.query_params.get('account'))
+        return error or self._save(request, school, account, None)
+
+    def _account(self, request, account_id):
+        school = self._school(request)
+        if not school:
+            return None, None, Response({'detail': 'No school selected.'}, status=400)
+        account = Account.objects.filter(
+            id=account_id, school_id=school.id, is_active=True, account_type=Account.AccountType.BANK,
+        ).first() if str(account_id or '').isdigit() else None
+        if not account:
+            return None, None, Response({'detail': 'Pick an active bank account of this school.'}, status=400)
+        return school, account, None
+
+    def _save(self, request, school, account, entry):
+        from core.audit import log_admin_action
+        from schools.models import School
+        with transaction.atomic():
+            school = School.objects.select_for_update().get(id=school.id)
+            config = school.finance_config or {}
+            codes = dict(config.get('voucher_qr') or {})
+            old = codes.pop(str(account.id), None)
+            if entry:
+                codes[str(account.id)] = entry
+            if old != entry:
+                school.finance_config = {**config, 'voucher_qr': codes}
+                school.save(update_fields=['finance_config', 'updated_at'])
+                after = 'removed' if not entry else 'replaced' if old else 'added'
+                log_admin_action(request, self.LOG_ACTION, school, school_id=school.id, metadata={
+                    'changes': {f'QR code: {account.name} (#{account.id})': ['set' if old else None, after]}})
         return Response(self._payload(school))
 
 
@@ -2663,6 +2896,23 @@ class AccountViewSet(ListETagMixin, ModuleAccessMixin, TenantQuerySetMixin, view
             from rest_framework.exceptions import ValidationError
             raise ValidationError({'detail': 'No school associated with your account.'})
         serializer.save(school_id=school_id)
+
+    def perform_update(self, serializer):
+        """Bank details are printed on fee vouchers, so a change to them is logged (numbers masked)."""
+        from core.audit import log_admin_action
+
+        def shown(field, value):
+            return f'...{value[-4:]}' if value and field in ('account_number', 'iban') else value
+
+        before = {f: getattr(serializer.instance, f) for f in Account.BANK_DETAIL_FIELDS}
+        with transaction.atomic():
+            account = serializer.save()
+            changes = {
+                f: [shown(f, old), shown(f, getattr(account, f))]
+                for f, old in before.items() if old != getattr(account, f)
+            }
+            if changes:
+                log_admin_action(self.request, 'account_bank_details_update', account, metadata={'changes': changes})
 
     @staticmethod
     def _parse_iso_date(value, field_name):

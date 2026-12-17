@@ -1013,6 +1013,52 @@ Query params: `academic_year`, `source_academic_year`, `target_academic_year`, `
 }
 ```
 
+### GET /api/finance/voucher-settings/
+Made-up values. A teacher gets only `due_day`, `strips_per_page`, `default_copies` and `default_only_unpaid`.
+```json
+{
+  "due_day": 10,
+  "voucher_bank_account_ids": [
+    2
+  ],
+  "voucher_bank_account_id": 2,
+  "transfer_proof_number": "0300 1234567",
+  "voucher_note": "A late fee of Rs 200 applies after the due date.",
+  "print_kuickpay": true,
+  "print_office_line": false,
+  "voucher_show": {
+    "logo": true,
+    "contact": false,
+    "parent_name": true,
+    "discount": true,
+    "signature": true
+  },
+  "default_copies": "both",
+  "default_only_unpaid": true,
+  "bank_details_locked": false,
+  "strips_per_page": 3,
+  "contact_line": "03001234567 | House 12, Street 5, Rawalpindi",
+  "bank_accounts": [
+    {
+      "id": 2,
+      "name": "School Bank",
+      "bank_name": "Demo Bank",
+      "account_title": "Demo School",
+      "account_number": "000123",
+      "iban": "",
+      "qr": null,
+      "qr_outdated": false,
+      "receives_kuickpay": false
+    }
+  ],
+  "kuickpay_enabled": true,
+  "last_change": {
+    "at": "2026-12-17T10:15:00+05:00",
+    "by": "School Admin"
+  }
+}
+```
+
 ### GET /api/finance/fee-structures/
 Query params: `class_obj`, `student`, `academic_year`, `fee_type`, `is_active`, `page_size`
 ```json

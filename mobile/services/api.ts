@@ -427,8 +427,15 @@ export const financeApi = {
   issueVoucherNumbers: (params: Record<string, unknown>) =>
     api.post('/api/finance/fee-payments/voucher_numbers/', null, { params, timeout: 60000 }),
   getVoucherSettings: () => api.get('/api/finance/voucher-settings/'),
-  // Admin and principal only (the server refuses everyone else): due day, bank account printed, note.
+  // Admin and principal only (the server refuses everyone else); send just what changed.
   updateVoucherSettings: (data: object) => api.put('/api/finance/voucher-settings/', data),
+  // A made-up voucher drawn by the real printer code with these (unsaved) settings.
+  downloadSampleVoucher: (data: object) =>
+    api.post('/api/finance/voucher-settings/sample/', data, { responseType: 'arraybuffer', timeout: 60000 }),
+  // The server reads the QR code in the picture; the picture itself is not kept. Both return the settings.
+  uploadVoucherQr: (form: FormData) =>
+    api.post('/api/finance/voucher-settings/qr/', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 60000 }),
+  removeVoucherQr: (account: number) => api.delete('/api/finance/voucher-settings/qr/', { params: { account } }),
   createFeeEnrollment: (data: object) => api.post('/api/finance/fee-enrollments/', data),
   // Permanent delete of one fee record. The phone offers it only for a record with nothing paid.
   deleteFeePayment: (id: number) => api.delete(`/api/finance/fee-payments/${id}/`),

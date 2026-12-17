@@ -125,6 +125,8 @@ export const EXAM_FILTERS = [
 export function examListParams(filter: string): Record<string, unknown> {
   if (filter === 'REMOVED') return { is_active: false };
   if (filter === 'DATES') return { schedule_published: true };
+  // A finished exam stays SCHEDULED until its results are announced, so Upcoming also asks for the date.
+  if (filter === 'SCHEDULED') return { status: filter, upcoming: true };
   return filter ? { status: filter } : {};
 }
 

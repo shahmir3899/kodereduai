@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -40,6 +41,16 @@ describe('useBatchedMonthlyGeneration', () => {
     expect(financeApi.issueKuickpayBills).toHaveBeenCalledWith(expect.objectContaining({ year: 2026, month: 12, class_id: 3, batch_offset: 0 }))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['feePayments'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['generate-preview'] })
+  })
+
+  it('also runs under React StrictMode, as on the dev server', async () => {
+    financeApi.generateMonthly.mockResolvedValue({ data: { total: 4, done: 4, next_offset: null, result: { created: 4 } } })
+    financeApi.issueKuickpayBills.mockResolvedValue({ data: { enabled: false, total: 0, done: 0, next_offset: null, counts: {} } })
+    const strict = ({ children }) => <StrictMode>{wrapper({ children })}</StrictMode>
+    const { result } = renderHook(() => useBatchedMonthlyGeneration(), { wrapper: strict })
+    act(() => result.current.trigger(payload))
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(financeApi.generateMonthly).toHaveBeenCalledTimes(1)
   })
 
   it('stops on an error and retries from the failed batch', async () => {

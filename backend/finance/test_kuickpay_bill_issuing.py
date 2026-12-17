@@ -224,6 +224,12 @@ class TestMissingNumbers:
         resp = api.post(f'{VOUCHER_NUMBERS}?month=12&year=2026', {}, ctx['tokens']['teacher'], ctx['school'].id)
         assert resp.status_code == 200
 
+    def test_voucher_numbers_accepts_the_null_body_the_web_and_phone_send(self, api, ctx, records):
+        # axios post(url, null) sends the JSON text "null"; it used to be a 500 for every school admin.
+        resp = api.post(f'{VOUCHER_NUMBERS}?month=12&year=2026', None, ctx['tokens']['admin'], ctx['school'].id)
+        assert resp.status_code == 200, resp.content
+        assert resp.json()['issued'] > 0
+
     def test_pdf_issues_a_few_missing_numbers_itself(self, api, ctx, records):
         resp = api.get(f'{VOUCHERS}?month=12&year=2026', ctx['tokens']['admin'], ctx['school'].id)
         assert resp.status_code == 200 and resp['X-Kuickpay-Missing'] == '0'

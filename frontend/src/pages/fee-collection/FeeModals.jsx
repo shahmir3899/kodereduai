@@ -18,6 +18,7 @@ import {
   resolveClassIdToMasterClassId,
 } from '../../utils/classScope'
 import Spinner from '../../components/ui/Spinner'
+import { totalAfterPayment } from './feeUtils'
 import { useEscapeKey } from '../../hooks/useEscapeKey'
 
 const PAYMENT_METHODS = [
@@ -53,14 +54,20 @@ export function PaymentModal({ payment, form, setForm, onSubmit, onClose, isPend
           </p>
 
           <form onSubmit={onSubmit} className="space-y-4">
-            <Field label="Amount">
+            <Field label="Amount received now">
 <input
-                type="number" step="0.01"
+                type="number" step="0.01" min="0.01"
                 value={form.amount_paid}
                 onChange={(e) => setForm(f => ({ ...f, amount_paid: e.target.value }))}
                 className="input-field" required
               />
 </Field>
+            {Number(payment.amount_paid) > 0 && Number(form.amount_paid) > 0 && (
+              <p className="text-sm text-gray-600">
+                Already paid {Number(payment.amount_paid).toLocaleString()} + now {Number(form.amount_paid).toLocaleString()} ={' '}
+                <strong>{totalAfterPayment(payment, form.amount_paid).toLocaleString()} received in total</strong>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <Field label="Method">
 <select value={form.payment_method} onChange={(e) => setForm(f => ({ ...f, payment_method: e.target.value }))} className="input-field">

@@ -18,7 +18,7 @@ from .views import (
     FeePredictorView,
     DiscountViewSet, ScholarshipViewSet, StudentDiscountViewSet, StudentFeeEnrollmentViewSet,
     PaymentGatewayConfigViewSet, OnlinePaymentViewSet,
-    FeeBreakdownView, FeeVoucherSettingsView,
+    FeeBreakdownView, FeeVoucherSettingsView, VoucherSampleView, VoucherQRView,
     JazzCashCallbackView, EasypaisaCallbackView, PaymentStatusView,
 )
 
@@ -54,6 +54,8 @@ urlpatterns = [
     path('ai-chat/', FinanceAIChatView.as_view(), name='finance-ai-chat'),
     path('fee-predictor/', FeePredictorView.as_view(), name='fee-predictor'),
     path('voucher-settings/', FeeVoucherSettingsView.as_view(), name='voucher-settings'),
+    path('voucher-settings/sample/', VoucherSampleView.as_view(), name='voucher-sample'),
+    path('voucher-settings/qr/', VoucherQRView.as_view(), name='voucher-qr'),
     path('fee-breakdown/<int:student_id>/', FeeBreakdownView.as_view(), name='fee-breakdown'),
     # Payment gateway callbacks (public — no auth, verified by signature)
     path('callbacks/jazzcash/', JazzCashCallbackView.as_view(), name='jazzcash-callback'),

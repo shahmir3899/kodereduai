@@ -156,6 +156,8 @@ export default function StudentChargesGrid({ feeType }) {
     saveMutation.mutate(buildStudentChargesPayload(resolvedClassId, feeType, effectiveFrom, rows))
   }
 
+  // On a phone the pinned Total covered the second fee's boxes while editing, so it waits until the edit is done.
+  const totalClass = editMode ? 'hidden sm:table-cell' : ''
   const countsText = counts.map((x) => `${x.category.name}: ${x.count}`).join(' · ')
 
   return (
@@ -260,36 +262,36 @@ export default function StudentChargesGrid({ feeType }) {
             <table className="min-w-full">
               <thead className="bg-gray-50 sticky top-0 z-10">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-10">#</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-16">Roll</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
+                  <th className="hidden sm:table-cell px-1.5 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-10">#</th>
+                  <th className="px-1.5 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-16">Roll</th>
+                  <th className="px-1.5 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
                   {chosen.map((c) => (
-                    <th key={c.id} className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-36">
+                    <th key={c.id} className="px-1.5 sm:px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-36">
                       {c.name}
                       {c.billing_mode === 'ENROLLED' && <span className="block normal-case font-normal text-[10px] text-gray-400">charged only if enrolled</span>}
                     </th>
                   ))}
-                  {many && <th className="px-3 py-2 text-right text-xs font-medium text-gray-700 uppercase w-28 sticky right-0 bg-gray-50">Total</th>}
+                  {many && <th className={`${totalClass} px-1.5 sm:px-3 py-2 text-right text-xs font-medium text-gray-700 uppercase w-28 sticky right-0 bg-gray-50`}>Total</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {rows.map((r, idx) => (
                   <tr key={r.studentId}>
-                    <td className="px-3 py-1.5 text-sm text-gray-400">{idx + 1}</td>
-                    <td className="px-3 py-1.5 text-sm font-mono text-gray-600">{r.roll}</td>
-                    <td className="px-3 py-1.5 text-sm text-gray-900">{r.name}</td>
+                    <td className="hidden sm:table-cell px-1.5 sm:px-3 py-1.5 text-sm text-gray-400">{idx + 1}</td>
+                    <td className="px-1.5 sm:px-3 py-1.5 text-sm font-mono text-gray-600">{r.roll}</td>
+                    <td className="px-1.5 sm:px-3 py-1.5 text-sm text-gray-900">{r.name}</td>
                     {chosen.map((c) => {
                       const cell = r.cells[c.id]
                       const own = isOverride(cell)
                       const old = cell.legacy && !cell.edited
                       return (
-                        <td key={c.id} className={`px-3 py-1.5 ${own ? 'bg-blue-50/50' : ''}`}>
+                        <td key={c.id} className={`px-1.5 sm:px-3 py-1.5 ${own ? 'bg-blue-50/50' : ''}`}>
                           {editMode ? (
                             <input type="number" step="0.01" min="0" placeholder="0.00"
                               aria-label={`${c.name} for ${r.name}`}
                               value={cell.amount}
                               onChange={(e) => setCell(c.id, r.studentId, e.target.value)}
-                              className={`input-field text-sm text-right w-28 ml-auto ${old ? 'border-amber-300 bg-amber-50' : own ? 'border-blue-300 bg-blue-50' : ''}`}
+                              className={`input-field text-sm text-right w-24 sm:w-28 ml-auto ${old ? 'border-amber-300 bg-amber-50' : own ? 'border-blue-300 bg-blue-50' : ''}`}
                             />
                           ) : (
                             <span className={`block text-sm text-right ${own ? 'font-medium text-blue-700' : 'text-gray-900'}`}>
@@ -301,7 +303,7 @@ export default function StudentChargesGrid({ feeType }) {
                       )
                     })}
                     {many && (
-                      <td className="px-3 py-1.5 text-sm text-right font-semibold text-gray-900 sticky right-0 bg-white">
+                      <td className={`${totalClass} px-1.5 sm:px-3 py-1.5 text-sm text-right font-semibold text-gray-900 sticky right-0 bg-white`}>
                         Rs. {rowTotal(r).toLocaleString()}
                       </td>
                     )}

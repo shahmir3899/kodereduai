@@ -86,18 +86,18 @@ export default function OptionalFeesTab({ canEdit = true }) {
             <table className="w-full text-left text-sm">
               <thead className="bg-gray-50 text-xs uppercase text-gray-500">
                 <tr>
-                  <th className="p-2">Fee</th><th className="p-2">Type</th><th className="p-2">Price</th>
-                  <th className="p-2">Enrolled now</th><th className="p-2" />
+                  <th className="px-1 py-2 sm:p-2">Fee</th><th className="px-1 py-2 sm:p-2">Type</th><th className="px-1 py-2 sm:p-2">Price</th>
+                  <th className="px-1 py-2 sm:p-2">Enrolled now</th><th className="px-1 py-2 sm:p-2" />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((c) => (
                   <tr key={`${c.kind}-${c.id}`} className="border-t">
-                    <td className="p-2 font-medium text-gray-900">{c.name}</td>
-                    <td className="p-2">{c.kind === 'MONTHLY' ? 'Monthly' : 'Annual'}</td>
-                    <td className="p-2">{c.default_amount != null ? `Rs ${Number(c.default_amount).toLocaleString()}` : 'Per class'}</td>
-                    <td className="p-2">{c.enrolled_count ?? 0} students</td>
-                    <td className="p-2 text-right">
+                    <td className="px-1 py-2 sm:p-2 font-medium text-gray-900">{c.name}</td>
+                    <td className="px-1 py-2 sm:p-2">{c.kind === 'MONTHLY' ? 'Monthly' : 'Annual'}</td>
+                    <td className="px-1 py-2 sm:p-2">{c.default_amount != null ? `Rs ${Number(c.default_amount).toLocaleString()}` : 'Per class'}</td>
+                    <td className="px-1 py-2 sm:p-2">{c.enrolled_count ?? 0} students</td>
+                    <td className="px-1 py-2 sm:p-2 text-right">
                       <Button size="sm" variant="secondary" onClick={() => setOpen({ category: c, kind: c.kind })}>
                         Students
                       </Button>

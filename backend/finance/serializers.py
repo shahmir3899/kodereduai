@@ -58,7 +58,7 @@ class AccountSerializer(serializers.ModelSerializer):
 class AccountCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Account
-        fields = ['name', 'account_type', 'opening_balance', 'bank_name', 'account_title', 'account_number', 'iban']
+        fields = ['id', 'name', 'account_type', 'opening_balance', 'bank_name', 'account_title', 'account_number', 'iban']
 
 
 class TransferSerializer(serializers.ModelSerializer):

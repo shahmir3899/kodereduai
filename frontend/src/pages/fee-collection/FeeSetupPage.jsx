@@ -221,6 +221,8 @@ export default function FeeSetupPage() {
       })
   }, [discStudents, discFeeMap, assignmentMap, discountsList, scholarshipsList])
 
+  const discWithAssignments = discGrid.filter((s) => s.assignment).length
+
   // Mutations for student discount tab
   const assignMutation = useMutation({
     mutationFn: (payload) => discountApi.assignDiscount(payload),
@@ -581,25 +583,25 @@ export default function FeeSetupPage() {
               <table className="min-w-full">
                 <thead className="bg-gray-50 sticky top-0 z-10">
                   <tr>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-10">#</th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-16">Roll</th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
-                    <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-24">Base Fee</th>
-                    <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Discount / Scholarship</th>
-                    <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase w-24">Effective</th>
-                    <th className="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase w-20">Action</th>
+                    <th className="hidden sm:table-cell px-1 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase w-10">#</th>
+                    <th className="px-1 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase sm:w-16">Roll</th>
+                    <th className="px-1 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
+                    <th className="px-1 sm:px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase sm:w-24">Base Fee</th>
+                    <th className="px-1 sm:px-3 py-2 text-left text-xs font-medium text-gray-500 uppercase">Discount<span className="hidden sm:inline"> / Scholarship</span></th>
+                    <th className="px-1 sm:px-3 py-2 text-right text-xs font-medium text-gray-500 uppercase sm:w-24">Effective</th>
+                    <th className="px-1 sm:px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase sm:w-20">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {discGrid.map((s, idx) => (
                     <tr key={s.student_id} className={s.assignment ? 'bg-green-50/40' : ''}>
-                      <td className="px-3 py-2 text-sm text-gray-400">{idx + 1}</td>
-                      <td className="px-3 py-2 text-sm font-mono text-gray-600">{s.roll_number}</td>
-                      <td className="px-3 py-2 text-sm text-gray-900">{s.student_name}</td>
-                      <td className="px-3 py-2 text-sm text-right text-gray-700">
+                      <td className="hidden sm:table-cell px-1 sm:px-3 py-2 text-sm text-gray-400">{idx + 1}</td>
+                      <td className="px-1 sm:px-3 py-2 text-sm font-mono text-gray-600">{s.roll_number}</td>
+                      <td className="px-1 sm:px-3 py-2 text-sm text-gray-900">{s.student_name}</td>
+                      <td className="px-1 sm:px-3 py-2 text-sm text-right text-gray-700">
                         {s.baseFee ? Number(s.baseFee).toLocaleString() : <span className="text-gray-400">-</span>}
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-1 sm:px-3 py-2">
                         {s.label ? (
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${s.discount ? TONE.info : TONE.accent}`}>
                             {s.label}
@@ -611,10 +613,10 @@ export default function FeeSetupPage() {
                           <span className="ml-1 text-xs text-gray-400">+{s.allAssignments.length - 1} more</span>
                         )}
                       </td>
-                      <td className="px-3 py-2 text-sm text-right font-medium text-gray-900">
+                      <td className="px-1 sm:px-3 py-2 text-sm text-right font-medium text-gray-900">
                         {s.baseFee ? Number(s.effective).toLocaleString() : <span className="text-gray-400">-</span>}
                       </td>
-                      <td className="px-3 py-2 text-center">
+                      <td className="px-1 sm:px-3 py-2 text-center">
                         {s.assignment ? (
                           <button
                             type="button"

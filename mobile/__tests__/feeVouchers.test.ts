@@ -70,27 +70,76 @@ describe('student copies only', () => {
 
 describe('voucher settings', () => {
   const v = jest.requireActual('../services/feeVouchers');
-  const saved = { due_day: 10, voucher_bank_account_id: 4, voucher_note: 'Late fee Rs 200', bank_accounts: [{ id: 4, name: 'Meezan', account_number: '0123' }, { id: 5, name: 'HBL' }] };
-  it('fills the form from the server and spots a change', () => {
+  const saved = {
+    due_day: 10, voucher_bank_account_ids: [4], transfer_proof_number: '0300 1234567', voucher_note: 'Late fee Rs 200', kuickpay_enabled: true, contact_line: '0300 | Rawalpindi',
+    bank_accounts: [
+      { id: 4, name: 'Meezan', bank_name: 'Meezan Bank', account_title: 'Focus', account_number: '0123' },
+      { id: 5, name: 'Office', bank_name: 'easypaisa', account_number: '0345', qr: ['11', '01'] },
+    ],
+  };
+
+  it('opens settings saved before the new options existed, with nothing to save', () => {
+    const f = v.settingsForm({ due_day: 7 });
+    expect(f).toEqual({
+      due_day: 7, voucher_bank_account_ids: [], transfer_proof_number: '', voucher_note: '', print_kuickpay: true, print_office_line: false,
+      voucher_show: v.SHOW_DEFAULTS, default_copies: 'both', default_only_unpaid: true,
+    });
+    expect(v.changedSettings(f, { due_day: 7 })).toEqual({});
+  });
+
+  it('sends only what changed, with the texts trimmed', () => {
     const f = v.settingsForm(saved);
-    expect(f).toEqual({ dueDay: 10, bankId: 4, note: 'Late fee Rs 200' });
-    expect(v.settingsChanged(f, saved)).toBe(false);
-    expect(v.settingsChanged({ ...f, note: 'Late fee Rs 200  ' }, saved)).toBe(false);
-    expect(v.settingsChanged({ ...f, dueDay: 12 }, saved)).toBe(true);
-    expect(v.settingsChanged({ ...f, bankId: null }, saved)).toBe(true);
-    expect(v.settingsForm({ due_day: 7 })).toEqual({ dueDay: 7, bankId: null, note: '' });
+    expect(v.changedSettings({ ...f, voucher_note: 'Late fee Rs 200  ', transfer_proof_number: ' 0300 1234567', voucher_bank_account_ids: [4] }, saved)).toEqual({});
+    expect(v.changedSettings({
+      ...f, voucher_bank_account_ids: [5, 4], voucher_note: ' Pay on time ', print_kuickpay: false, voucher_show: { ...f.voucher_show, contact: true },
+    }, saved)).toEqual({ voucher_bank_account_ids: [5, 4], voucher_note: 'Pay on time', print_kuickpay: false, voucher_show: { contact: true } });
   });
-  it('checks the same limits as the server', () => {
-    expect(v.validateSettings({ dueDay: 28, bankId: null, note: '' })).toBeNull();
-    expect(v.validateSettings({ dueDay: 29, bankId: null, note: '' })).toMatch(/between 1 and 28/);
-    expect(v.validateSettings({ dueDay: 0, bankId: null, note: '' })).toMatch(/between 1 and 28/);
-    expect(v.validateSettings({ dueDay: 10, bankId: null, note: 'x'.repeat(151) })).toMatch(/150/);
+
+  it('labels an account and fills its box like the web and the PDF', () => {
+    expect(v.accountLabel(saved.bank_accounts[0])).toBe('Meezan (0123)');
+    expect(v.accountLabel(saved.bank_accounts[1])).toBe('Easypaisa: Office (0345)');
+    expect(v.accountLabel({ id: 1, name: 'JazzCash 2223', bank_name: 'JazzCash' })).toBe('JazzCash 2223');
+    expect(v.accountBox(saved.bank_accounts[0])).toEqual({ id: 4, title: 'Bank transfer', lines: ['Meezan Bank', 'Title: Focus', 'A/C: 0123'], qr: null });
+    expect(v.accountBox(saved.bank_accounts[1])).toEqual({ id: 5, title: 'Easypaisa', lines: ['Number: 0345'], qr: ['11', '01'] });
   });
-  it('sends what the server expects, None as null', () => {
-    expect(v.settingsPayload({ dueDay: 5, bankId: null, note: ' Pay on time ' })).toEqual({ due_day: 5, voucher_bank_account_id: null, voucher_note: 'Pay on time' });
-    expect(v.bankLabel(saved.bank_accounts[0])).toBe('Meezan (0123)');
-    expect(v.bankLabel(saved.bank_accounts[1])).toBe('HBL');
+
+  it('adds a wallet as a normal bank account, once it is filled in', () => {
+    const wallet = { type: 'JazzCash', bank_name: 'left over', account_title: ' Focus ', account_number: '0301-1112223', iban: 'PK1' };
+    expect(v.newAccountPayload(wallet)).toEqual({
+      name: 'JazzCash 2223', account_type: 'BANK', bank_name: 'JazzCash', account_title: 'Focus', account_number: '0301-1112223', iban: '',
+    });
+    expect(v.newAccountPayload({ ...wallet, account_number: '' })).toBeNull();
+    expect(v.newAccountPayload({ ...wallet, type: 'Bank', bank_name: 'HBL', account_number: '', iban: 'PK36 HABB 4567' }).name).toBe('HBL 4567');
   });
+
+  it('joins the dark squares of a QR row', () => {
+    expect(v.qrPath(['110', '101'])).toBe('M0 0h2v1h-2zM0 1h1v1h-1zM2 1h1v1h-1z');
+  });
+
+  it('fits fewer students on a page with two accounts', () => {
+    expect([v.studentsPerPage(3, false), v.studentsPerPage(2, false), v.studentsPerPage(2, true), v.studentsPerPage(undefined, true)]).toEqual([3, 2, 4, 6]);
+  });
+
+  it('sums up what prints, with the office as the last resort, and tells a teacher nothing', () => {
+    expect(v.printedLines({ ...saved, voucher_bank_account_ids: [4, 5], print_office_line: true })).toEqual([
+      'Kuickpay number', 'Bank transfer: Meezan (0123)', 'Easypaisa: Office (0345), with QR code', 'Transfer screenshots go to 0300 1234567',
+      '"You can also pay at the office"', 'Note: Late fee Rs 200',
+    ]);
+    expect(v.printedLines({ ...saved, voucher_bank_account_ids: [], voucher_note: '', print_kuickpay: false, print_office_line: true }))
+      .toEqual(['Pay at the school accounts office']);
+    expect(v.printedLines({ due_day: 10, default_copies: 'both' })).toBeNull();
+  });
+
+  it('draws the sample from unsaved choices; the total never moves', () => {
+    const f = v.settingsForm(saved);
+    const a = v.sampleVoucher(f, saved, { name: 'Focus' }, '2026-12-17');
+    expect(a.v).toMatchObject({ due_date: '2026-12-10', kuickpay_number: '0000000000000', discount: '500', total_payable: '7000' });
+    expect(a.data.accounts.map((b: { title: string }) => b.title)).toEqual(['Bank transfer']);
+    expect(a.data.transfer_line).toBe('After a transfer, send the screenshot and this voucher to 0300 1234567.');
+    const b = v.sampleVoucher({ ...f, print_kuickpay: false, voucher_show: { ...f.voucher_show, discount: false } }, saved, undefined, '2026-12-17');
+    expect(b.v).toMatchObject({ kuickpay_number: '', kuickpay_on: false, discount: '0', current_total: '6000', total_payable: '7000' });
+  });
+
   it('only-unpaid switch sets 1 or 0', () => {
     expect(v.withOnlyUnpaid({ month: 12, year: 2026, only_unpaid: 1 }, false)).toEqual({ month: 12, year: 2026, only_unpaid: 0 });
     expect(v.withOnlyUnpaid({ month: 12, year: 2026 }, true)).toEqual({ month: 12, year: 2026, only_unpaid: 1 });

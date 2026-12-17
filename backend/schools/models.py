@@ -158,11 +158,22 @@ def default_inventory_config():
 
 
 def default_finance_config():
-    """Default finance configuration per school (fee vouchers)."""
+    """Default finance configuration per school (fee vouchers). Read it through
+    finance.vouchers.voucher_config, which fills in keys a saved row does not have yet."""
     return {
         "due_day": 10,
-        "voucher_bank_account_id": None,
+        "voucher_bank_account_ids": [],  # at most two, bank or wallet
+        # Where a parent sends the screenshot of a transfer, so staff can record it by hand.
+        "transfer_proof_number": "",
         "voucher_note": "",
+        "print_kuickpay": True,
+        "print_office_line": False,
+        "voucher_show": {
+            "logo": True, "contact": False, "parent_name": True, "discount": True, "signature": True,
+        },
+        # What the print window starts with; whoever prints can still choose otherwise.
+        "default_copies": "both",
+        "default_only_unpaid": True,
     }
 
 
